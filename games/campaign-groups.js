@@ -345,7 +345,7 @@
       // 내가 맡은 칸은 쓰는 중인 내용을 덮어쓰지 않음. 다만 공동 칸 값이 다른 데서 바뀌었으면(윤리문제 다시 확정·선생님 수정) 내 칸도 따라 바꿈(2026-11-23)
       if (mine) {
         var last = SHLAST[id];
-        if (!SHT && document.activeElement !== e && v && e.value !== v && (last === undefined || e.value === last || !e.value)) setVal(e, v);
+        if (!SHT && !SHD[id] && !(Date.now() - (SHT0[id] || 0) < 15000) && document.activeElement !== e && v && e.value !== v && (last === undefined || e.value === last || !e.value)) setVal(e, v);
         SHLAST[id] = v; return;
       }
       if (e.value !== v) setVal(e, v);
@@ -357,22 +357,29 @@
     if (e.type === 'hidden') { var g = shGroup(e.id); if (g) { g.style.outline = ''; g.querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c.dataset.v === v); }); } }
   }
   function shObj() { var o = {}, er = effRole(), sh = (ME && GS[ME.group_no]) || {}; SH_FIELDS.forEach(function (id) { var e = $(id); if (e && canEdit(id, er) && e.value !== String(sh[id] == null ? '' : sh[id])) o[id] = e.value; }); return o; }   // 내가 쓸 수 있는 칸 중 바뀐 칸만(서기·조장이 같이 써도 서로 덮어쓰지 않게)
-  function clerkTyped(id) {
-    if (!ME || !canEdit(id) || submitted()) return;
-    var o = shObj(); GS[ME.group_no] = Object.assign({}, GS[ME.group_no] || {}, o);
+  // (2026-11-30) 고친 칸을 따로 기억했다가 보냄. 전에는 '로컬 값과 다른 칸'만 보내서, 쓰는 즉시 로컬에 반영된 칸이 빠지고
+  // 저장이 늦어지다가 30초 갱신 때 DB의 옛 값이 들어와 쓰던 글이 날아갔음
+  var SHD = {}, SHB = {}, SHT0 = {};   // SHT0: 칸마다 내가 마지막으로 고친 시각 — 15초 안에는 DB에서 온 옛 값으로 덮지 않음
+  function shPick(set) { var o = {}, er = effRole(); Object.keys(set).forEach(function (id) { var e = $(id); if (e && canEdit(id, er)) o[id] = e.value; }); return o; }
+  function clerkTyped(ids) {
+    if (!ME || submitted()) return;
+    ids = [].concat(ids).filter(function (id) { return canEdit(id); }); if (!ids.length) return;
+    var o = {}; ids.forEach(function (id) { SHD[id] = SHB[id] = 1; SHT0[id] = Date.now(); var e = $(id); o[id] = e ? e.value : ''; });
+    GS[ME.group_no] = Object.assign({}, GS[ME.group_no] || {}, o);
     if (MODE === 'preview') { PV.shared = Object.assign({}, PV.shared || {}, o); return; }
     var now = Date.now(), gap = 1000;   // 1초에 한 번씩 조원 화면으로 보냄(실시간 메시지 한도 여유 있게)
     clearTimeout(BCT);
     if (now - BCLAST >= gap) sendSh(); else BCT = setTimeout(sendSh, gap - (now - BCLAST));
     clearTimeout(SHT); SHT = setTimeout(saveShared, 1500);
   }
-  function sendSh() { BCLAST = Date.now(); if (CH) try { CH.send({ type: 'broadcast', event: 'sh', payload: { o: shObj() } }); } catch (e) {} }
+  function sendSh() { BCLAST = Date.now(); var o = shPick(SHB); SHB = {}; if (CH && Object.keys(o).length) try { CH.send({ type: 'broadcast', event: 'sh', payload: { o: o } }); } catch (e) {} }
   function saveShared() {
     SHT = null;
     if (!ME || MODE !== 'live') return;
-    var o = shObj(); if (!Object.keys(o).length) return;
+    var keep = SHD, o = shPick(keep); SHD = {}; if (!Object.keys(o).length) return;
     sb().rpc('campaign_shared_merge', { p_ws: ID.worksheetId, p_cls: cls(), p_g: ME.group_no, p_patch: o })
-      .then(function (r) { if (r && r.error) toast('저장하지 못했어요. 다시 써 보세요'); });
+      .then(function (r) { if (r && r.error) { Object.keys(keep).forEach(function (k) { SHD[k] = 1; }); clearTimeout(SHT); SHT = setTimeout(saveShared, 5000); toast('저장하지 못했어요. 다시 저장할게요'); } },
+        function () { Object.keys(keep).forEach(function (k) { SHD[k] = 1; }); clearTimeout(SHT); SHT = setTimeout(saveShared, 5000); });
   }
 
   // ---------- 내가 찾은 자료 · 역할 결과물 진행 상황 ----------
@@ -647,7 +654,7 @@
             if (x.type === 'hidden') { x.value = ''; var g = shGroup(x.id); if (g) g.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('on'); }); x.dispatchEvent(new Event('input', { bubbles: true })); }
             else setVal(x, '');
           });
-          clerkTyped('s' + k + 'src');
+          clerkTyped(['s' + k + 'type', 's' + k + 'src', 's' + k + 'sum']);
           renderPool(members(ME.group_no));
         });
       }
@@ -670,7 +677,7 @@
           if (f.type === 'hidden') { f.value = p[1] || ''; var g = shGroup(f.id); if (g) g.querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c.dataset.v === f.value); }); f.dispatchEvent(new Event('input', { bubbles: true })); }
           else setVal(f, p[1] || '');
         });
-        clerkTyped('s' + k + 'src');
+        clerkTyped(['s' + k + 'type', 's' + k + 'src', 's' + k + 'sum']);
         renderPool(members(ME.group_no));
       });
     }

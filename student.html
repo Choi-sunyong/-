@@ -389,7 +389,16 @@ async function sdtSaveRun(){
   if(job.rec!=null)payload.rec=job.rec; // 녹화는 보낼 때만 넣음 — 안 넣으면 서버의 rec 칸은 그대로 남음
   try{
     // 임시 저장 때 전체 답안을 되돌려 받지 않음(토론장처럼 답안이 큰 학습지에서 DB 부하가 2배가 됨)
-    const{data,error}=await sb.from('worksheet_submissions').upsert(payload,{onConflict:'worksheet_id,student_id'}).select('id,worksheet_id,student_id,submitted,group_code,updated_at').maybeSingle();
+    // (2026-12-01) 두 기기에서 같은 학습지를 열어 두면, 예전 내용이 떠 있는 기기가 저장하면서 다른 기기에서 쓴 글을 덮어썼음.
+    // 이미 저장된 줄이 있으면 '내가 마지막으로 본 저장 시각'과 같을 때만 고치고, 그 사이 다른 기기가 저장했으면 이 기기는 저장을 멈추고 새로고침을 안내함
+    if(q.stale){q.busy=false;sdtStaleNote();return;}
+    let data,error;
+    if(curSub&&curSub.id&&curSub.updated_at&&curSub.worksheet_id===job.wsId&&curSub.student_id===job.stuId){
+      ({data,error}=await sb.from('worksheet_submissions').update(payload).eq('worksheet_id',job.wsId).eq('student_id',job.stuId).eq('updated_at',curSub.updated_at).select('id,worksheet_id,student_id,submitted,group_code,updated_at').maybeSingle());
+      if(!error&&!data){q.stale=true;q.busy=false;sdtStaleNote();return;}
+    }else{
+      ({data,error}=await sb.from('worksheet_submissions').upsert(payload,{onConflict:'worksheet_id,student_id'}).select('id,worksheet_id,student_id,submitted,group_code,updated_at').maybeSingle());
+    }
     if(error)throw error;
     curSub=Object.assign({},curSub||{},payload,data||{});ok=true;
   }catch(e){}
@@ -405,6 +414,15 @@ async function sdtSaveRun(){
 // 화면을 떠날 때 기다리던 내용이 있으면(실패 대기 중이 아니면) 바로 한 번 보냄
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&sdtSaveQ.pending&&!sdtSaveQ.fail){sdtSaveQ.nextAt=0;sdtSaveKick();}});
 // 이 기기에도 답안 사본을 남김(학습지·학생별 최신 1개). 서버 저장이 실패하거나 끊겨도 다음에 열 때 이어서 쓸 수 있게
+// 다른 기기에서 이 학습지를 저장한 뒤라 이 화면은 더 저장하지 않음 — 화면 위에 계속 보이는 안내
+function sdtStaleNote(){
+  let b=document.getElementById('sdtStale');if(b)return;
+  b=document.createElement('div');b.id='sdtStale';
+  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99999;background:#b91c1c;color:#fff;font-size:14px;font-weight:700;padding:12px 18px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;max-width:92vw';
+  b.innerHTML='<span>다른 기기에서 이 학습지를 저장했어요. 이 화면에서 쓴 내용은 저장되지 않아요.</span><button type="button" style="border:0;border-radius:999px;background:#fff;color:#b91c1c;font:inherit;font-weight:800;padding:6px 14px;cursor:pointer">새로고침</button>';
+  b.querySelector('button').onclick=()=>location.reload();
+  document.body.appendChild(b);
+}
 function sdtLocalBak(wsId,answers){
   const k='ws_bak_'+wsId+'_'+(selStudent&&selStudent.id);
   if(answers===undefined){try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}}

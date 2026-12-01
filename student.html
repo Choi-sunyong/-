@@ -743,7 +743,11 @@ async function openWorksheet(wsId){
   if(subErr){app.innerHTML=`<div class="card" style="text-align:center;line-height:1.7;">저장된 답안을 불러오지 못했어요.<br>인터넷 연결을 확인하고 다시 눌러 주세요.<br><button class="btn" style="margin-top:12px;" onclick="openWorksheet(${Number(wsId)})">다시 불러오기</button></div>`;return;}
   // 이 기기에 남은 답안이 서버보다 나중 것이고 더 길면(저장 실패·끊김 등) 그걸로 이어서 씀
   if(!sub?.submitted){const lb=sdtLocalBak(wsId);if(lb&&lb.answers){const sz=JSON.stringify(sub?.answers||{}).length,lz=JSON.stringify(lb.answers).length,st=Date.parse(sub?.updated_at||0)||0;
-    if(lz>sz&&(lb.at>st+5000||sz<40))sub=Object.assign({},sub||{},{answers:lb.answers,_fromLocal:true});}}
+    if(lz>sz&&(lb.at>st+5000||sz<40))sub=Object.assign({},sub||{},{answers:lb.answers,_fromLocal:true});
+    // (2026-12-01) 칸마다 비교: 서버 글이 기기 사본의 앞부분과 같고 사본이 더 길면(저장이 덜 된 채 끝난 글) 사본으로 채움 — 다른 기기로 이어 쓰다가 앞 차시 글이 잘린 채 남던 문제
+    else if(sub&&sub.answers&&sub.answers.fields&&lb.answers.fields){const sf=sub.answers.fields,lf=lb.answers.fields;let fix=null;
+      Object.keys(lf).forEach(k=>{const lv=String(lf[k]==null?'':lf[k]),sv=String(sf[k]==null?'':sf[k]);if(lv.length>sv.length&&lv.slice(0,sv.length)===sv){fix=fix||Object.assign({},sf);fix[k]=lv;}});
+      if(fix)sub=Object.assign({},sub,{answers:Object.assign({},sub.answers,{fields:fix}),_fromLocal:true});}}}
   curWorksheet=w;curSub=sub;curAnswers=sub?.answers?{...sub.answers}:{};
   if(SDT_PURCHASE)document.title=siteTitle();
   curStepIdx=sub?.current_step||0;

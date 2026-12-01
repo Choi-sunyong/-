@@ -223,6 +223,8 @@ button.pill{cursor:pointer}button.pill:not(.ok):hover{box-shadow:0 0 0 2px #D2D2
 .form input,.form select{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px;height:50px}
 .form .bt{display:flex;gap:8px;justify-content:flex-end;padding:10px 12px}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1D1D1F;color:#fff;font-size:14px;font-weight:600;padding:11px 20px;border-radius:12px;z-index:99;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+
+.sh-u{width:100%;box-sizing:border-box;margin-top:12px;border:1px solid #E5E5EA;border-radius:10px;padding:10px 12px;font-size:13px;color:#3C3C43;background:#F7F7F9}
 </style>
 </head>
 <body>
@@ -282,7 +284,7 @@ function paRenderList(){
 }
 async function paOpen(id,quiet){
   const w=paList.find(x=>x.id===id);if(!w)return;
-  const chg=!paCur||paCur.id!==id;paCur=w;if(chg){paCartLoad();paCredLoad().then(()=>setTimeout(paCartSync,300));}await paDocLoad(id);
+  const chg=!paCur||paCur.id!==id;paCur=w;if(chg){paCartLoad();paCredLoad().then(()=>setTimeout(paCartSync,300));paShareLast='';if(!paShareTok)paShareLoad().then(()=>paShareSync());}await paDocLoad(id);
   const r=await paSb.from('worksheet_submissions').select('student_id,submitted,answers,submitted_at,updated_at').eq('worksheet_id',id);
   paSubs={};(r.data||[]).forEach(s=>paSubs[s.student_id]=s);
   {const E=paEntries(),D=paDoneSet(w);w._n=E.length;w._d=E.filter(e=>D.has(e.sid)).length;}
@@ -380,6 +382,7 @@ function paTable(lines,warn,third,flush,o){ // third: 'shop' | 'who' / o: {sid, 
   `</tbody><tfoot><tr><td></td><td>합계</td><td></td><td></td><td>${lines.filter(l=>!l.ship).length}종</td><td></td><td>${paWon(tot)}</td></tr></tfoot></table>`;
 }
 function paRenderMain(){
+  setTimeout(paShareSync,0);
   const m=document.getElementById('main');
   if(!paCur){m.innerHTML='<div class="empty">신청 없음</div>';return;}
   const w=paCur,L=paLocked(w),ents=paEntries(),warn=paWarnings(ents);
@@ -387,7 +390,7 @@ function paRenderMain(){
   all.forEach(r=>{const k=r.shop||'기타';shop[k]=(shop[k]||0)+r.qty*r.price;});
   const shops=['11번가','G마켓'].concat(Object.keys(shop).filter(k=>k!=='11번가'&&k!=='G마켓'));
   let h=`<div class="head"><div><input class="ttl" id="ttl" value="${paEsc(w.title)}" aria-label="신청 이름" autocomplete="off"></div>
-    <div class="acts"><button type="button" class="tgl${L?' off':''}" id="lkB" aria-pressed="${!L}" aria-label="신청 받기"><span class="tx">${L?'OFF':'ON'}</span><i class="kn"></i></button><button type="button" class="btn" id="pqB">품의 설정</button><button type="button" class="btn" id="acB">계정</button><button type="button" class="btn" id="pinB">명단</button><button type="button" class="btn" id="lnB">학생 링크</button><button type="button" class="btn" id="svB">학생 화면</button>${(()=>{const n=paTrash().length;return `<button type="button" class="btn trb" id="trB"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>휴지통${n?` <b>${n}</b>`:''}</button>`;})()}
+    <div class="acts"><button type="button" class="tgl${L?' off':''}" id="lkB" aria-pressed="${!L}" aria-label="신청 받기"><span class="tx">${L?'OFF':'ON'}</span><i class="kn"></i></button><button type="button" class="btn" id="pqB">품의 설정</button><button type="button" class="btn" id="acB">계정</button><button type="button" class="btn" id="pinB">명단</button><button type="button" class="btn" id="lnB">학생 링크</button><button type="button" class="btn" id="svB">학생 화면</button><button type="button" class="btn" id="shB">공유</button>${(()=>{const n=paTrash().length;return `<button type="button" class="btn trb" id="trB"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>휴지통${n?` <b>${n}</b>`:''}</button>`;})()}
     <div class="menu" id="exM" hidden><button type="button" data-ex="edu">에듀파인 품목 복사</button><button type="button" data-ex="csv">엑셀로 받기</button></div></div></div>
 `;
   h+=`<div class="stats"><div><div class="k">총액</div><div class="n">${paWon(tot)}원</div></div><div><div class="k">신청</div><div class="n">${ents.length}건</div></div>`;
@@ -929,6 +932,26 @@ async function paEduXlsDown(sid){const d=paDocList(paEntries().filter(e=>e.sid==
 /* ---------- 내보내기, 잠금, 새 신청 ---------- */
 function paExportEnts(){const E=paEntries();return paSel.size?E.filter(e=>paSel.has(e.sid)):E;}
 function paStudentUrl(){return location.origin+'/student.html?t='+encodeURIComponent(paUser.id)+'&ws='+paCur.id+'&p=1&v=8';}
+// ---- 다른 선생님과 결과 공유: 보기 전용 링크(로그인 없음). 이 화면에서 계산한 결과 사본을 올리고, 화면이 바뀔 때마다 새로 올림 ----
+let paShareTok=null,paShareT=null,paShareLast='';
+async function paShareLoad(){paShareTok={};const r=await paSb.from('purchase_shares').select('worksheet_id,token').eq('user_id',paUser.id);(r.data||[]).forEach(x=>paShareTok[x.worksheet_id]=x.token);}
+function paShareUrl(tok){return location.origin+'/purchase-share.html?k='+tok;}
+function paShareSnap(){const w=paCur,ents=paEntries(),D=paDoneSet(w),TP=((paDocVals[w.id]||{}).topics)||{};
+  return {title:w.title,rows:ents.map(e=>({who:paStuLabel(e.stu),topic:TP[e.sid]||e.topic,done:D.has(e.sid),total:e.total,
+    lines:e.lines.map(l=>({name:l.ship?'배송비':l.name,spec:paSpec(l),shop:l.shop||'기타',unit:l.unit,price:l.price,qty:l.qty,ship:!!l.ship,link:l.ship?'':String(l.link||'')}))}))};}
+function paShareSync(now){if(!paCur||!paShareTok||!paShareTok[paCur.id])return;clearTimeout(paShareT);paShareT=setTimeout(async()=>{
+  const w=paCur,snap=paShareSnap(),j=JSON.stringify(snap);if(j===paShareLast)return;
+  const r=await paSb.from('purchase_shares').update({snap,title:w.title,updated_at:new Date().toISOString()}).eq('worksheet_id',w.id).eq('user_id',paUser.id);if(!r.error)paShareLast=j;},now?0:1200);}
+async function paShareOpen(){if(!paCur)return;if(!paShareTok)await paShareLoad();const w=paCur;let tok=paShareTok[w.id];
+  if(!tok){const r=await paSb.from('purchase_shares').insert({worksheet_id:w.id,title:w.title,snap:paShareSnap()}).select('token').single();if(r.error){paToast('공유 실패');return;}tok=paShareTok[w.id]=r.data.token;paShareLast='';}
+  const u=paShareUrl(tok),m=document.createElement('div');m.className='ac-bg cf-bg';
+  m.innerHTML=`<div class="ac cf"><div class="cf-t">공유 링크</div><input class="sh-u" readonly value="${paEsc(u)}"><div class="cf-b"><button type="button" class="btn pri" data-sh="copy">복사</button><button type="button" class="btn red" data-sh="off">공유 끄기</button><button type="button" class="btn" data-sh="x">닫기</button></div></div>`;
+  const close=()=>{m.classList.add('out');setTimeout(()=>m.remove(),180);};
+  m.addEventListener('click',async e=>{const b=e.target.closest('[data-sh]');if(!b){if(e.target===m)close();return;}const k=b.dataset.sh;
+    if(k==='copy'){try{await navigator.clipboard.writeText(u);paToast('공유 링크 복사됨');}catch(_){m.querySelector('.sh-u').select();}}
+    else if(k==='off'){if(!await paConfirm('공유를 끌까요?','끄기',true))return;const r=await paSb.from('purchase_shares').delete().eq('worksheet_id',w.id).eq('user_id',paUser.id);if(r.error){paToast('실패');return;}delete paShareTok[w.id];paToast('공유 꺼짐');close();}
+    else close();});
+  document.body.appendChild(m);paShareSync(true);}
 async function paCopyLink(){const u=paStudentUrl();try{await navigator.clipboard.writeText(u);paToast('학생 링크 복사됨');}catch(e){prompt('',u);}}
 async function paCopyEdu(){const L=paMerge(paExportEnts().flatMap(e=>e.lines));paClip(paItemsTsv(L),'품목 복사됨, '+L.length+'줄');}
 function paCsv(){
@@ -1097,6 +1120,7 @@ document.addEventListener('click',e=>{
   if(t.closest('#pinB')){paPinOpen();return;}
   if(t.closest('#lkB')){paToggleLock();return;}
   if(t.closest('#lnB')){paCopyLink();return;}
+  if(t.closest('#shB')){paShareOpen();return;}
   if(t.closest('#svB')){window.open(paStudentUrl(),'_blank');return;}
   if(t.closest('#trB')){paTrashOpen();return;}
   const m=document.getElementById('exM');if(m&&!m.hidden&&!t.closest('#exM'))m.hidden=true;

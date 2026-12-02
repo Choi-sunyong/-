@@ -45,6 +45,7 @@ html.pur .btn:active,html.pur .back:active{transform:translateY(3px) scale(.98)}
 @keyframes purFirstB{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 #purTut{position:fixed;inset:0;z-index:999;opacity:0;transition:opacity .25s}#purTut.on{opacity:1}#purTut.out{opacity:0}
 #purTut .pt-dim{position:fixed;inset:0;background:rgba(30,22,18,.72)}#purTut.has .pt-dim{opacity:0}
+html .pt-tap{animation:ptTap .55s ease-out both!important}@keyframes ptTap{0%{transform:scale(1)}40%{transform:scale(.94)}100%{transform:scale(1)}}
 html .pt-off{transition:none!important}
 html .pt-spot{position:relative;z-index:998;box-shadow:0 0 0 10px #fff,0 0 0 100vmax rgba(30,22,18,.72)!important;transition:none!important;outline:3px solid #FFD45C;outline-offset:10px;animation:ptRing 1.6s ease-in-out infinite}
 html .pt-spot .pt-fly{position:absolute;z-index:3;width:92px;height:92px;right:8%;top:-70px;clip-path:inset(0 0 36px 0);pointer-events:none;filter:drop-shadow(0 6px 6px rgba(0,0,0,.3));animation:ptIn .45s cubic-bezier(.34,1.56,.64,1) both,ptBob 1.8s ease-in-out .45s infinite}
@@ -1060,28 +1061,42 @@ const PUR_TUT=[
   {m:'secret',el:'.pur-pin',t:'고유번호는 나만 아는 숫자 4자리야. 처음 쓴 번호가 내 번호가 되니까 꼭 기억해!'},
   {m:'point',el:'.pur-go',t:'다 썼으면 입장을 눌러.'},
   {m:'ok',t:'들어가면 실제 화면에서 품목 넣는 걸 같이 해 볼 거야. 그럼 입장해 봐!'}];
-let purTutI=0,purTutTimer=null;
-function purTutStart(){try{localStorage.setItem('pur_tut_go','1');}catch(e){}PUR_TUT.forEach(x=>{const i=new Image();i.src='/img/mascot/'+x.m+'.webp?v=2';});
+// 다시 들어가는 법(학습지 안 사용법에서 넘어옴): 실제 입장 화면에서 보여 주고 다시 학습지로
+const PUR_TUT_RE=[
+  {m:'phone',t:'며칠 뒤에 선생님이 준 링크를 다시 열면 이 화면이 나와.'},
+  {m:'point',el:'#purIdBlk',t:'처음처럼 학년·반·번호·이름을 똑같이 쓰고',pre:()=>purReFill(false)},
+  {m:'secret',el:'.pur-pin',t:'처음 정한 고유번호 4자리를 넣어. 잊어버렸으면 선생님께 말해.',pre:()=>purReFill(true)},
+  {m:'point',el:'.pur-go',t:'입장을 누르면 내 신청이 다시 열려.',tap:true}];
+let purTutI=0,purTutTimer=null,purTS=PUR_TUT,purTutRe=false;
+function purReFill(pin){const m=(()=>{try{return JSON.parse(localStorage.getItem('pur_ident')||'{}')||{};}catch(e){return {};}})();
+  if(m.g)purPickG(+m.g);[['purC',m.c],['purN',m.n],['purNm',m.nm]].forEach(([id,v])=>{const e=document.getElementById(id);if(e&&v!=null)e.value=v;});
+  if(pin)[0,1,2,3].forEach(i=>{const b=document.getElementById('purPin'+i);if(b)setTimeout(()=>{b.value='0';},180*i+300);});} // 점으로만 보임(실제 번호 아님)
+function purReentry(){renderPurEntry();purTutStart(PUR_TUT_RE);}
+// 끝나면 입력한 고유번호는 지우고 학습지로 돌아감(이미 들어와 있던 그대로)
+function purReBack(){[0,1,2,3].forEach(i=>{const b=document.getElementById('purPin'+i);if(b)b.value='';});proceedAfterStudentKnown();}
+window.addEventListener('message',e=>{const f=document.getElementById('cwFrame');if(!f||e.source!==f.contentWindow||!e.data||e.data.type!=='sittdartha_tutreentry')return;if(SDT_PURCHASE&&selStudent)purReentry();});
+function purTutStart(steps){purTutRe=Array.isArray(steps);purTS=purTutRe?steps:PUR_TUT;if(!purTutRe){try{localStorage.setItem('pur_tut_go','1');}catch(e){}}purTS.forEach(x=>{const i=new Image();i.src='/img/mascot/'+x.m+'.webp?v=2';});
   let o=document.getElementById('purTut');if(o)o.remove();
   o=document.createElement('div');o.id='purTut';o.innerHTML='<div class="pt-dim"></div><button type="button" class="pt-skip">건너뛰기</button><div class="pt-wrap"><div class="pt-box"><div class="pt-mw"><img class="pt-m" alt=""></div><div class="pt-col"><div class="pt-txt"></div><div class="pt-ft"><span class="pt-dots"></span><span class="pt-nx">다음</span></div></div></div></div>';
   document.body.appendChild(o);if(document.activeElement)document.activeElement.blur();{const er=document.getElementById('purErr');if(er)er.textContent='';}
   o.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(e.target.closest('.pt-skip')){purTutEnd();return;}purTutNext();},true);
   purTutI=0;requestAnimationFrame(()=>{o.classList.add('on');purTutShow();});}
-function purTutShow(){const o=document.getElementById('purTut');if(!o)return;const st=PUR_TUT[purTutI],img=o.querySelector('.pt-m'),tx=o.querySelector('.pt-txt');
+function purTutShow(){const o=document.getElementById('purTut');if(!o)return;const st=purTS[purTutI],img=o.querySelector('.pt-m'),tx=o.querySelector('.pt-txt');
   // 가리킬 칸이 있으면 그 칸 자체를 띄워 밝게 (화면 좌표 계산 없이 칸에 붙어 다님)
   document.querySelectorAll('.pt-spot').forEach(x=>{x.classList.add('pt-off');x.classList.remove('pt-spot');setTimeout(()=>x.classList.remove('pt-off'),400);});document.querySelectorAll('.pt-fly').forEach(x=>x.remove());
+  if(st.pre)st.pre();
   const el=st.el&&document.querySelector(st.el);
   if(el){el.classList.add('pt-spot');o.classList.add('has');el.scrollIntoView({block:'center',behavior:'smooth'});}
   else o.classList.remove('has');
   img.classList.remove('pop');void img.offsetWidth;img.src='/img/mascot/'+st.m+'.webp?v=2';img.classList.add('pop');
-  o.querySelector('.pt-dots').innerHTML=PUR_TUT.map((_,k)=>'<i class="'+(k===purTutI?'on':'')+'"></i>').join('');
-  o.querySelector('.pt-nx').textContent=purTutI===PUR_TUT.length-1?'시작하기':'다음';
+  o.querySelector('.pt-dots').innerHTML=purTS.map((_,k)=>'<i class="'+(k===purTutI?'on':'')+'"></i>').join('');
+  o.querySelector('.pt-nx').textContent=purTutI===purTS.length-1?(purTutRe?'입장':'시작하기'):'다음';
   clearInterval(purTutTimer);let n=0;tx.textContent='';tx.dataset.full=st.t;
   purTutTimer=setInterval(()=>{n+=1;tx.textContent=st.t.slice(0,n);if(n>=st.t.length)clearInterval(purTutTimer);},28);}
 function purTutNext(){const o=document.getElementById('purTut');if(!o)return;const tx=o.querySelector('.pt-txt');
   if(tx.textContent.length<(tx.dataset.full||'').length){clearInterval(purTutTimer);tx.textContent=tx.dataset.full;return;} // 글자 나오는 중이면 한 번에 다 보여 줌
-  if(purTutI>=PUR_TUT.length-1){purTutEnd();return;}purTutI++;purTutShow();}
-function purTutEnd(){clearInterval(purTutTimer);document.querySelectorAll('.pt-spot').forEach(x=>{x.classList.add('pt-off');x.classList.remove('pt-spot');setTimeout(()=>x.classList.remove('pt-off'),400);});document.querySelectorAll('.pt-fly').forEach(x=>x.remove());const o=document.getElementById('purTut');if(!o)return;o.classList.remove('on');o.classList.add('out');setTimeout(()=>o.remove(),280);window.scrollTo({top:0,behavior:'smooth'});}
+  const cs=purTS[purTutI];if(purTutI>=purTS.length-1){if(cs.tap){const b=document.querySelector(cs.el);if(b)b.classList.add('pt-tap');setTimeout(()=>purTutEnd(true),600);return;}purTutEnd(true);return;}purTutI++;purTutShow();}
+function purTutEnd(done){clearInterval(purTutTimer);if(purTutRe){purTutRe=false;if(!done){try{localStorage.removeItem('pur_tut_resume');}catch(e){}}setTimeout(purReBack,done?150:0);}document.querySelectorAll('.pt-spot').forEach(x=>{x.classList.add('pt-off');x.classList.remove('pt-spot');setTimeout(()=>x.classList.remove('pt-off'),400);});document.querySelectorAll('.pt-fly').forEach(x=>x.remove());const o=document.getElementById('purTut');if(!o)return;o.classList.remove('on');o.classList.add('out');setTimeout(()=>o.remove(),280);window.scrollTo({top:0,behavior:'smooth'});}
 function purPickG(g){window.__purG=g;document.querySelectorAll('.pur-gb').forEach(b=>b.classList.toggle('on',+b.dataset.g===g));}
 async function purEnter(){
   if(document.getElementById('purTut'))return; // 안내 중엔 입장 막음

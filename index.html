@@ -6693,7 +6693,7 @@ const AG_SYS=()=>`너는 교사용 업무 앱 '싯다르타' 안의 AI 비서 '�
 - {"type":"list_events","from":"YYYY-MM-DD","to":"YYYY-MM-DD"} 내 일정·할 일 조회 (결과를 받아 본 뒤 다시 답함)
 - {"type":"update_event","id":"...","title":"...","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM","color":"#RRGGBB","done":true} 바꿀 항목만 넣음 (id는 list_events 결과에서). 색도 바꿀 수 있다.
 - {"type":"delete_event","id":"..."} 삭제 (id는 list_events 결과에서)
-- {"type":"set_dday","date":"YYYY-MM-DD","title":"..."} 대시보드 디데이 설정
+- {"type":"set_dday","date":"YYYY-MM-DD","title":"..."} 대시보드 디데이 설정(최대 2개, 넘으면 가장 오래된 것 교체)
 - {"type":"open","tab":"dashboard|records|schedule|timetable|memo|contacts|classmgmt|taskmgmt|office|attfinder|toolbox|autologin"} 화면 이동
 - {"type":"get_record","name":"학생 이름"} 학생의 저장된 생기부(나이스 학교생활기록부 원문: 창체·세특·행동특성 등 지난 학년 기록 전부) 조회. 학생의 지난 활동·3분 스피치·세특 내용·진로를 묻거나 그걸 바탕으로 주제·탐구를 추천할 때는 추측하지 말고 반드시 이걸 먼저 한다(결과를 받아 본 뒤 다시 답함). 여러 학생이면 이름마다 하나씩. 원문에서 칸 이름은 문단 앞에 [1 진로활동 33]처럼 붙어 있다. 생기부의 특정 부분(예: 3분 스피치)을 뽑아 달라고 하면 그 활동이 나오는 문단에서 해당 활동 문장만 원문 그대로 옮긴다(고치거나 요약·추측 금지). 표기가 달라도(띄어쓰기, '3분 진로 스피치', '진로디딤 3분 스피치') 같은 활동으로 보고, 진로활동뿐 아니라 자율·자치활동 등 다른 칸도 찾아본 뒤 정말 없을 때만 '기록 없음'이라 한다. 학번은 생기부 원문이 아니라 students의 number를 쓴다.
 - {"type":"record_extract","class":"반 이름(예: 2학년 4반)","terms":["3분 스피치","3분 진로 스피치"],"title":"3분 스피치"} 한 반 학생들의 생기부에서 특정 활동 부분만 원문 그대로 모아 학번순 표로 보여 주고 인쇄 화면을 띄움(기록 없는 학생은 아래에 따로). '생기부에서 ○○ 부분만 뽑아/모아/인쇄해' 같은 요청은 반드시 이걸 쓰고 app_task로 직접 만들지 않는다. terms에는 그 활동이 생기부에 적힐 법한 다른 표기도 함께 넣는다(띄어쓰기는 저절로 무시됨).
@@ -6761,8 +6761,9 @@ async function agRun(a){
     const{error}=await sb.from('personal_events').delete().eq('id',a.id).eq('user_id',user.id);if(error)throw new Error(error.message);return '삭제됨';
   }
   if(a.type==='set_dday'){
-    await sb.from('personal_events').delete().eq('user_id',user.id).eq('kind','dday');
-    const{error}=await sb.from('personal_events').insert({user_id:user.id,event_date:a.date,title:a.title,kind:'dday'});if(error)throw new Error(error.message);return '디데이 설정됨';
+    const ddRows=await ddFetch();
+    if(ddRows.length>=2)await sb.from('personal_events').delete().eq('id',ddRows[ddRows.length-1].id).eq('user_id',user.id);
+    const{error}=await sb.from('personal_events').insert({user_id:user.id,event_date:a.date,title:a.title,kind:'dday'});if(error)throw new Error(error.message);loadDdayWidget();return '디데이 설정됨';
   }
   if(a.type==='remember'){const t=String(a.text||'').trim();if(!t)return '내용 없음';await agMemoLoad();await agMemoPut((agMemo?agMemo+'\n':'')+'- '+t);return '지침에 저장함';}
   if(a.type==='query'){
@@ -8426,49 +8427,86 @@ async function loadWeatherWidget(){
   }
 }
 
-// ===== D-Day (학사일정 연동) =====
+// ===== D-Day (학사일정 연동, 최대 2개) =====
+function ddDiff(dateStr){const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(dateStr+'T00:00:00')-t)/86400000);}
+function ddLabel(diff){return diff===0?'D-DAY':diff>0?`D-${diff}`:`D+${-diff}`;}
+function ddSort(rows){return [...(rows||[])].sort((a,b)=>{const x=ddDiff(a.event_date),y=ddDiff(b.event_date);const ka=x<0?100000-x:x,kb=y<0?100000-y:y;return ka-kb;});}
+async function ddFetch(){
+  const{data}=await sb.from('personal_events').select('*').eq('user_id',user.id).eq('kind','dday').order('created_at',{ascending:false});
+  return data||[];
+}
 async function loadDdayWidget(){
   const box=document.getElementById('ddayBox');if(!box)return;
   if(!user){box.innerHTML='<p style="font-size:13px;color:rgba(255,255,255,.75);">로그인이 필요해요</p>';return;}
-  const{data,error}=await sb.from('personal_events').select('*').eq('user_id',user.id).eq('kind','dday').order('created_at',{ascending:false}).limit(1);
+  let rows=[];try{rows=(await ddFetch()).slice(0,2);}catch(e){}
   const box2=document.getElementById('ddayBox');if(!box2)return;
-  if(error||!data||!data.length){box2.innerHTML='<p style="font-size:13px;color:rgba(255,255,255,.75);">날짜 우클릭으로 D-Day를 설정해보세요</p>';return;}
-  const ev=data[0];
-  const today=new Date();today.setHours(0,0,0,0);
-  const target=new Date(ev.event_date+'T00:00:00');
-  const diff=Math.round((target-today)/86400000);
-  const label=diff===0?'D-DAY':diff>0?`D-${diff}`:`D+${-diff}`;
-  const m=parseInt(ev.event_date.slice(5,7)),d=parseInt(ev.event_date.slice(8,10));
-  box2.innerHTML=`<div style="text-align:center;">
-    <div class="tmon-font" style="font-size:34px;font-weight:800;color:#fff;line-height:1;">${label}</div>
-    <div style="font-size:13px;font-weight:600;color:rgba(255,255,255,.85);margin-top:4px;">${ev.title} (${m}월 ${d}일)</div>
-  </div>`;
+  if(!rows.length){box2.innerHTML='<p style="font-size:13px;color:rgba(255,255,255,.75);">D-Day 없음</p>';return;}
+  const two=rows.length>1;
+  const item=ev=>{const m=parseInt(ev.event_date.slice(5,7)),d=parseInt(ev.event_date.slice(8,10));
+    return `<div style="text-align:center;min-width:0;flex:1;">
+    <div class="tmon-font" style="font-size:${two?30:34}px;font-weight:800;color:#fff;line-height:1;">${ddLabel(ddDiff(ev.event_date))}</div>
+    <div style="font-size:13px;font-weight:600;color:rgba(255,255,255,.85);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(ev.title)} (${m}월 ${d}일)</div></div>`;};
+  box2.innerHTML=ddSort(rows).map(item).join('<div style="width:1px;align-self:stretch;margin:4px 0;background:rgba(255,255,255,.45);flex-shrink:0;"></div>');
 }
 
 function closeDdayPickerModal(){document.getElementById('ddayPickerModal')?.remove();}
-
-async function selectDday(dateStr,title){
-  await sb.from('personal_events').delete().eq('user_id',user.id).eq('kind','dday');
-  const{error}=await sb.from('personal_events').insert({user_id:user.id,event_date:dateStr,title,kind:'dday'});
-  if(error){alert('설정 실패: '+error.message);return;}
-  closeDdayPickerModal();
+function ddRefreshAll(){
   loadDdayWidget();
   if(document.getElementById('schCalDaysGrid'))loadSchDdayCount();
+  if(typeof schCategoryFilter!=='undefined'&&schCategoryFilter==='dday')renderSchDdayList();
 }
-function showDdayContextMenu(e,ymd,title){
+// replaceId: 2개 꽉 찼을 때 바꿀 D-Day id
+async function selectDday(dateStr,title,replaceId){
+  title=(title||'').trim()||'D-Day';
+  if(replaceId){await sb.from('personal_events').delete().eq('id',replaceId).eq('user_id',user.id);}
+  else{
+    const rows=await ddFetch();
+    if(rows.length>=2){const old=rows[rows.length-1];await sb.from('personal_events').delete().eq('id',old.id).eq('user_id',user.id);}
+  }
+  const{error}=await sb.from('personal_events').insert({user_id:user.id,event_date:dateStr,title,kind:'dday'});
+  if(error){alert('설정 실패: '+error.message);return;}
+  closeDdayPickerModal();closeDdayContextMenu();
+  ddRefreshAll();
+}
+async function ddRemove(id){
+  await sb.from('personal_events').delete().eq('id',id).eq('user_id',user.id);
+  closeDdayContextMenu();ddRefreshAll();
+}
+let ddCtxDate='';
+function ddCtxSave(replaceId){selectDday(ddCtxDate,document.getElementById('ddCtxTitle')?.value,replaceId);}
+async function showDdayContextMenu(e,ymd,title){
   e.preventDefault();
   closeDdayContextMenu();
-  const dateStr=`${ymd.slice(0,4)}-${ymd.slice(4,6)}-${ymd.slice(6,8)}`;
+  if(!user)return;
+  ddCtxDate=`${ymd.slice(0,4)}-${ymd.slice(4,6)}-${ymd.slice(6,8)}`;
+  const m=parseInt(ymd.slice(4,6)),d=parseInt(ymd.slice(6,8));
   const menu=document.createElement('div');
   menu.id='ddayCtxMenu';
-  const x=Math.min(e.clientX,window.innerWidth-180);
-  const y=Math.min(e.clientY,window.innerHeight-60);
-  menu.style.cssText=`position:fixed;left:${x}px;top:${y}px;background:#fff;border:1px solid #e0e0ee;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);z-index:9999;padding:4px;font-size:13px;`;
-  menu.innerHTML=`<div style="padding:9px 14px;cursor:pointer;border-radius:6px;white-space:nowrap;" onmouseover="this.style.background='#f5f5f7'" onmouseout="this.style.background=''" onclick="selectDday('${dateStr}','${title}');closeDdayContextMenu();">📌 이 날짜를 D-Day로 설정</div>`;
+  menu.onclick=ev=>ev.stopPropagation();
+  menu.style.cssText=`position:fixed;left:0;top:0;width:280px;background:#fff;border:1px solid #e3e6ee;border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.18);z-index:9999;padding:16px;font-size:14px;visibility:hidden;`;
   document.body.appendChild(menu);
-  setTimeout(()=>document.addEventListener('click',closeDdayContextMenu,{once:true}),0);
+  const rows=ddSort(await ddFetch());
+  if(!document.getElementById('ddayCtxMenu'))return;
+  const same=rows.find(r=>r.event_date===ddCtxDate);
+  const btn=(label,onclick,primary)=>`<button onclick="${onclick}" style="flex:1;min-width:0;height:38px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;${primary?'background:#2563EB;color:#fff;border:1px solid #2563EB;':'background:#fff;color:#334155;border:1px solid #d6dbe6;'}">${label}</button>`;
+  let actions='';
+  if(rows.length<2){actions=`<div style="display:flex;gap:8px;">${btn('D-Day 설정','ddCtxSave()',true)}</div>`;}
+  else{
+    actions=`<div style="font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px;">바꿀 D-Day</div><div style="display:flex;gap:8px;">${rows.slice(0,2).map(r=>btn(`${ddLabel(ddDiff(r.event_date))} ${escHtml(r.title)}`,`ddCtxSave('${r.id}')`,false)).join('')}</div>`;
+  }
+  const list=rows.length?`<div style="border-top:1px solid #eef0f4;margin-top:14px;padding-top:12px;display:flex;flex-direction:column;gap:6px;">${rows.slice(0,2).map(r=>`<div style="display:flex;align-items:center;gap:8px;height:30px;"><span style="font-weight:800;color:#2563EB;width:52px;flex-shrink:0;text-align:center;">${ddLabel(ddDiff(r.event_date))}</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#334155;">${escHtml(r.title)}</span><button onclick="ddRemove('${r.id}')" style="height:28px;padding:0 10px;border-radius:7px;border:1px solid #fecaca;background:#fff;color:#dc2626;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">해제</button></div>`).join('')}</div>`:'';
+  menu.innerHTML=`<div style="font-size:15px;font-weight:800;color:#0f172a;margin-bottom:10px;">${m}월 ${d}일 D-Day${same?' <span style="font-size:12px;font-weight:700;color:#2563EB;">설정됨</span>':''}</div>
+    <input id="ddCtxTitle" value="${escHtml(title||'').replace(/"/g,'&quot;')}" placeholder="이름" onkeydown="if(event.key==='Enter'){event.preventDefault();${rows.length<2?'ddCtxSave()':''}}if(event.key==='Escape')closeDdayContextMenu();" style="width:100%;box-sizing:border-box;height:38px;padding:0 12px;border:1px solid #d6dbe6;border-radius:9px;font-size:14px;margin-bottom:10px;font-family:inherit;outline:none;">
+    ${actions}${list}`;
+  const w=menu.offsetWidth,h=menu.offsetHeight;
+  menu.style.left=Math.max(8,Math.min(e.clientX,window.innerWidth-w-8))+'px';
+  menu.style.top=Math.max(8,Math.min(e.clientY,window.innerHeight-h-8))+'px';
+  menu.style.visibility='visible';
+  const inp=document.getElementById('ddCtxTitle');inp?.focus();inp?.select();
+  setTimeout(()=>document.addEventListener('mousedown',ddCtxOutside),0);
 }
-function closeDdayContextMenu(){document.getElementById('ddayCtxMenu')?.remove();}
+function ddCtxOutside(ev){const m=document.getElementById('ddayCtxMenu');if(m&&m.contains(ev.target))return;closeDdayContextMenu();}
+function closeDdayContextMenu(){document.getElementById('ddayCtxMenu')?.remove();document.removeEventListener('mousedown',ddCtxOutside);}
 
 // ===== 할 일 (Tasks, 전체 미완료) =====
 async function loadTasksWidget(){
@@ -9951,23 +9989,16 @@ function refreshSchStatCardActive(){
 async function renderSchDdayList(){
   const box=document.getElementById('schEventList');if(!box)return;
   box.innerHTML='<p style="font-size:12px;color:#bbb;">불러오는 중...</p>';
-  const{data}=await sb.from('personal_events').select('*').eq('user_id',user.id).eq('kind','dday').order('created_at',{ascending:false}).limit(1);
+  const rows=ddSort((await ddFetch()).slice(0,2));
   const titleEl=document.getElementById('schListTitle');
   const box2=document.getElementById('schEventList');if(!box2)return;
-  if(!data||!data.length){
-    if(titleEl)titleEl.textContent='D-Day (0개)';
-    box2.innerHTML='<p style="font-size:12px;color:#bbb;">설정된 D-Day가 없어요. 캘린더 날짜를 우클릭해서 설정할 수 있어요.</p>';
-    return;
-  }
-  if(titleEl)titleEl.textContent='D-Day (1개)';
-  const ev=data[0];
-  const dl=Math.ceil((new Date(ev.event_date)-new Date(new Date().toDateString()))/86400000);
-  const label=dl>0?`D-${dl}`:dl===0?'D-Day':`D+${Math.abs(dl)}`;
-  const em=parseInt(ev.event_date.slice(5,7)),ed=parseInt(ev.event_date.slice(8,10));
-  box2.innerHTML=`<div style="display:flex;align-items:baseline;gap:9px;background:#fee2e2;border-radius:10px;padding:10px 12px;">
-    <span style="font-size:16px;font-weight:800;color:#dc2626;flex-shrink:0;">${label}</span>
-    <span style="font-size:13px;font-weight:600;color:#7f1d1d;">${ev.title} (${em}월 ${ed}일)</span>
-  </div>`;
+  if(titleEl)titleEl.textContent=`D-Day (${rows.length}개)`;
+  if(!rows.length){box2.innerHTML='<p style="font-size:12px;color:#bbb;">D-Day 없음</p>';return;}
+  box2.innerHTML=rows.map(ev=>{const em=parseInt(ev.event_date.slice(5,7)),ed=parseInt(ev.event_date.slice(8,10));
+    return `<div style="display:flex;align-items:center;gap:9px;background:#fee2e2;border-radius:10px;padding:10px 12px;margin-bottom:6px;">
+    <span style="font-size:16px;font-weight:800;color:#dc2626;flex-shrink:0;">${ddLabel(ddDiff(ev.event_date))}</span>
+    <span style="flex:1;min-width:0;font-size:13px;font-weight:600;color:#7f1d1d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(ev.title)} (${em}월 ${ed}일)</span>
+    <button onclick="ddRemove('${ev.id}')" style="height:26px;padding:0 10px;border-radius:7px;border:1px solid #fca5a5;background:#fff;color:#dc2626;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;flex-shrink:0;">해제</button></div>`;}).join('');
 }
 
 function onSchSearchInput(){

@@ -13118,7 +13118,7 @@ function renderDashboard(){
     <section class="cs2-card">
       <div class="cs2-hd"><h3>항목별</h3>${tabIds.length>1?`<div class="rec-modes">${tabIds.map(t=>`<button class="${effectiveDashTab===t?'on':''}" onclick="saveDashTabInputs();dashSelTab='${t}';renderDashboard();">${labels[t]}</button>`).join('')}</div>`:`<span class="cs2-lb">${labels[tabIds[0]]||''}</span>`}<span class="cs2-saved" id="cs2SavedB">저장됨</span></div>
       <div class="cs2-grid cs2-bot">
-        <div class="cs2-f"><label class="cs2-lb" for="dash-example">우수사례 참고문</label><textarea id="dash-example" class="rec-ta" oninput="saveDashTabInputs();cs2Saved('B')">${escHtml(getCommonSetting(effectiveDashTab,'example'))}</textarea></div>
+        <div class="cs2-f"><label class="cs2-lb" for="dash-example">우수사례 참고문</label><textarea id="dash-example" class="rec-ta" onpaste="sdtPasteJoin(event)" oninput="saveDashTabInputs();cs2Saved('B')">${escHtml(getCommonSetting(effectiveDashTab,'example'))}</textarea></div>
         <div class="cs2-f"><label class="cs2-lb" for="dash-guide">추가 명령어</label><textarea id="dash-guide" class="rec-ta" oninput="saveDashTabInputs();cs2Saved('B')">${escHtml(getCommonSetting(effectiveDashTab,'guide'))}</textarea></div>
         <div class="cs2-f"><span class="cs2-lb">공통 파일</span><div class="cs2-files">${fileBtn('dashFileDropZone','triggerDashFile()','onDashFileDrop(event)')}<div id="dashFileList"></div></div></div>
       </div>
@@ -13168,6 +13168,45 @@ let dashSelTab='setech',dashEffTab=null;
 const dashFiles={};
 const reviewFiles=[];// 검토 기준 파일
 
+// 우수사례 참고문 → 프롬프트 블록 (문체를 따르게 하되 내용은 베끼지 않게)
+function sdtExBlock(ex){
+  ex=(ex||'').trim();if(!ex)return '';
+  return `[우수사례 참고문체 — 문체 기준]:\n${ex}\n(위 참고문의 어조, 문장 끝맺음, 문장 길이, 문장을 잇는 방식, 칭찬과 기대를 담는 정도를 그대로 따를 것. 참고문의 내용, 활동, 구체적 표현은 가져오지 말 것)\n`;
+}
+// 붙여넣기 줄바꿈 정리: PDF 등에서 복사해 줄마다 끊긴 글을 문단으로 이어 붙임
+const SDT_JOIN_NOSPACE='을를이가은는의에와과로도만께서며고게기지여해했하함음임됨되된될적성력히라란던든할으어아요니던며써씩';
+function sdtJoinWrapped(text){
+  const t=String(text||'').replace(/\r\n?/g,'\n');
+  if(!t.includes('\n'))return t;
+  return t.split(/\n[ \t]*\n+/).map(block=>{
+    const lines=block.split('\n').map(l=>l.replace(/[ \t]+$/,''));
+    if(lines.length<2)return block.trim();
+    const maxLen=Math.max(...lines.map(l=>l.trim().length));
+    let out='';
+    lines.forEach((ln,i)=>{
+      const cur=ln.trim();if(!cur)return;
+      if(!out){out=cur;return;}
+      const prev=lines[i-1]?.trim()||'';
+      if(/[.!?。]$/.test(prev)&&prev.length<maxLen*0.7){out+='\n\n'+cur;return;}
+      const a=out.slice(-1),b=cur[0];
+      const ko=ch=>/[가-힣]/.test(ch);
+      out+=(ko(a)&&ko(b)&&SDT_JOIN_NOSPACE.includes(b))?cur:' '+cur;
+    });
+    return out;
+  }).filter(Boolean).join('\n\n');
+}
+function sdtPasteJoin(e){
+  const raw=(e.clipboardData||window.clipboardData)?.getData('text');
+  if(!raw||!/\n/.test(raw))return;
+  const fixed=sdtJoinWrapped(raw);
+  if(fixed===raw)return;
+  e.preventDefault();
+  const el=e.target;el.focus();
+  if(!document.execCommand('insertText',false,fixed)){
+    const a=el.selectionStart,b=el.selectionEnd;el.value=el.value.slice(0,a)+fixed+el.value.slice(b);
+    el.selectionStart=el.selectionEnd=a+fixed.length;el.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+}
 function saveDashTabInputs(){
   const exEl=document.getElementById('dash-example'),gEl=document.getElementById('dash-guide');
   if(!exEl||!gEl)return; // 공통 설정 화면이 아니면 저장하지 않음(빈 값으로 덮어쓰기 방지)
@@ -17016,7 +17055,7 @@ ${commonGuide?`[공통 추가 명령어 — 위 최우선 지시 다음으로 �
 [긍정 키워드]: ${formatKwList(posK)}
 [부정 키워드]: ${formatKwList(negK)}
 [활동 메모]: ${data.memo||'없음'}
-${isSetech?setechScorePromptLine(s,label)+recAttPromptLine(s,label)+recLeaderPromptLine(s,label):recRolePromptLine(s,tabType)+recAttPromptLine(s,'@'+tabType)}${careerPromptLine(career)}${commonExample?`[우수사례 참고문체]:\n${commonExample}\n`:''}
+${isSetech?setechScorePromptLine(s,label)+recAttPromptLine(s,label)+recLeaderPromptLine(s,label):recRolePromptLine(s,tabType)+recAttPromptLine(s,'@'+tabType)}${careerPromptLine(career)}${sdtExBlock(commonExample)}
 ${verifiedContent?`[검증된 첨부파일 내용 - 선생님이 직접 확인한 내용이므로 그대로 신뢰하고 활용할 것]:\n${verifiedContent}\n`:''}
 ${pptxBlock?`${pptxBlock}\n(위 PPTX 추출 텍스트는 슬라이드에 실제로 적힌 내용 그대로이므로 정확하게 신뢰하고 활용할 것)\n`:''}
 ${(!verifiedContent&&files.old&&files.old.base64)?`[기존 생기부 첨부됨${focusOld?` - 중점: ${focusOld}`:' - 이 파일을 실제로 확인하되, 글씨가 명확히 안 보이거나 확신이 안 서는 구체적 내용(주제명, 답변 내용 등)은 절대 지어내지 말 것. 확실히 읽은 내용만 언급하고, 불확실하면 안전하게 일반적인 표현으로 작성할 것'}]\n`:''}
@@ -17787,7 +17826,7 @@ ${data.achievement?`[학업 성취도]: ${data.achievement}\n`:''}${data.attitud
 ${pptxBlock?`${pptxBlock}\n(위 PPTX 추출 텍스트는 슬라이드에 실제로 적힌 내용 그대로이므로 정확하게 신뢰하고 활용할 것)\n`:''}
 ${(!verifiedContent&&files.old&&files.old.base64)?`[기존 생기부 파일 첨부됨${focusOld?` - 중점 분석: ${focusOld}`:' - 이 파일을 실제로 확인하되, 글씨가 명확히 안 보이거나 확신이 안 서는 구체적 내용(주제명, 답변 내용 등)은 절대 지어내지 말 것. 확실히 읽은 내용만 언급하고, 불확실하면 안전하게 일반적인 표현으로 작성할 것'}]\n`:''}
 ${verifiedContent?'':(files.refs||[]).filter(r=>r&&r.base64).map((r,i)=>{const f=document.getElementById(`focusRef${i}`)?.value||'';return `[참고자료${i+1} 첨부됨${f?` - 중점: ${f}`:' - 이 파일을 실제로 확인하되, 글씨가 명확히 안 보이거나 확신이 안 서는 구체적 내용(주제명, 답변 내용 등)은 절대 지어내지 말 것. 확실히 읽은 내용만 언급하고, 불확실하면 안전하게 일반적인 표현으로 작성할 것'}]\n`;}).join('')}
-${(()=>{const ex=getCommonSetting('haengdong','example')||style.example;return ex?`[우수사례 참고문체]:\n${ex}\n`:'';})()}
+${sdtExBlock(getCommonSetting('haengdong','example')||style.example)}
 ${(()=>{const g=getCommonSetting('haengdong','guide')||style.guide;return g?`[추가 명령어]: ${g}\n`:'';})()}
 ${feedback?`[피드백 반영]: ${feedback}\n`:''}
 [조건]

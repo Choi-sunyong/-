@@ -21,7 +21,10 @@ button{cursor:pointer}
 .main{flex:999 1 640px;min-width:0;padding:32px 40px 60px;max-width:1160px}
 .newb{display:flex;align-items:center;gap:8px;height:44px;border:0;background:none;color:#0071E3;font-size:15px;font-weight:600;padding:0 4px}
 .list{margin-top:8px;display:flex;flex-direction:column;gap:4px}
-.li{position:relative;display:block;width:100%;text-align:left;padding:12px 44px 12px 14px;border-radius:12px;border:0;background:transparent}
+.li{position:relative;display:block;width:100%;text-align:left;padding:12px 44px 12px 14px;border-radius:12px;border:0;background:transparent;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.li *{cursor:inherit}
+.li.drag{z-index:5;cursor:grabbing;box-shadow:0 10px 24px rgba(0,0,0,.16);background:#fff}.li.drag.on{background:#0071E3}
+body.dragging,body.dragging *{cursor:grabbing!important;user-select:none!important}
 .more{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:inherit;display:flex;align-items:center;justify-content:center;opacity:0}
 .li:hover .more,.li.on .more{opacity:1}
 .more:hover{background:rgba(0,0,0,.08)}.li.on .more:hover{background:rgba(255,255,255,.2)}
@@ -276,8 +279,35 @@ async function paLoadList(){
   if(ids.length){const s=await paSb.from('worksheet_submissions').select('worksheet_id,student_id,submitted,answers').in('worksheet_id',ids);const seen={};
     (s.data||[]).forEach(x=>{if(!paOk(x))return;const st=paStuOf(x.student_id),k=x.worksheet_id+'|'+(/^\d{5}$/.test(paKey(st))?paKey(st):x.student_id);if(seen[k])return;seen[k]=1;cnt[x.worksheet_id]=(cnt[x.worksheet_id]||0)+1;const w0=paList.find(w=>w.id===x.worksheet_id);if(w0&&paDoneSet(w0).has(String(x.student_id)))dn[x.worksheet_id]=(dn[x.worksheet_id]||0)+1;});}
   paList.forEach(w=>{w._n=cnt[w.id]||0;w._d=dn[w.id]||0;});
+  await paOrderApply();
   paRenderList();
 }
+// ---- 왼쪽 신청 목록 순서: 잡아 끌어서 바꿈, app_kv에 저장 ----
+let paOrder=null;
+async function paOrderApply(){
+  if(paOrder==null){try{const r=await paSb.from('app_kv').select('value').eq('user_id',paUser.id).eq('key','purchase_order').maybeSingle();paOrder=Array.isArray(r.data&&r.data.value)?r.data.value.map(String):[];}catch(e){paOrder=[];}}
+  const pos={};paOrder.forEach((id,i)=>pos[id]=i);
+  paList.sort((a,b)=>{const pa=pos[String(a.id)],pb=pos[String(b.id)];if(pa==null&&pb==null)return 0;if(pa==null)return -1;if(pb==null)return 1;return pa-pb;}); // 새로 만든 신청은 맨 위
+}
+function paOrderSave(){paOrder=paList.map(w=>String(w.id));paSb.from('app_kv').upsert({user_id:paUser.id,key:'purchase_order',value:paOrder,updated_at:new Date().toISOString()},{onConflict:'user_id,key'}).then(r=>{if(r&&r.error)paToast('순서 저장 실패');});}
+let paDrag=null,paDragNoClick=false;
+document.addEventListener('pointerdown',e=>{const li=e.target.closest('#list .li');if(!li||e.button!==0||e.target.closest('.more'))return;
+  paDrag={li,y0:e.clientY,dy:e.clientY-li.getBoundingClientRect().top,on:false,id:e.pointerId};});
+document.addEventListener('pointermove',e=>{const d=paDrag;if(!d||e.pointerId!==d.id)return;
+  if(!d.on){if(Math.abs(e.clientY-d.y0)<6)return;d.on=true;d.li.classList.add('drag');document.body.classList.add('dragging');try{d.li.setPointerCapture(e.pointerId);}catch(_){}}
+  e.preventDefault();const list=d.li.parentNode,want=e.clientY-d.dy;
+  const sib=[...list.querySelectorAll('.li')].filter(x=>x!==d.li);let before=null;
+  for(const x of sib){const r=x.getBoundingClientRect();if(e.clientY<r.top+r.height/2){before=x;break;}}
+  if(before!==d.li.nextElementSibling&&!(before==null&&d.li===list.lastElementChild)){ // 자리 바뀌면 옆 칸이 부드럽게 밀려남
+    const R=new Map(sib.map(x=>[x,x.getBoundingClientRect().top]));list.insertBefore(d.li,before);
+    sib.forEach(x=>{const dd=R.get(x)-x.getBoundingClientRect().top;if(dd){x.style.transition='none';x.style.transform=`translateY(${dd}px)`;requestAnimationFrame(()=>{x.style.transition='transform .18s ease';x.style.transform='';});}});}
+  d.li.style.transform='';const nat=d.li.getBoundingClientRect().top;d.li.style.transform=`translateY(${want-nat}px) scale(1.02)`;});
+function paDragEnd(e){const d=paDrag;if(!d||(e&&e.pointerId!==d.id))return;paDrag=null;if(!d.on)return;
+  paDragNoClick=true;setTimeout(()=>paDragNoClick=false,50);
+  d.li.style.transition='transform .15s ease';d.li.style.transform='';setTimeout(()=>{d.li.style.transition='';d.li.classList.remove('drag');},160);document.body.classList.remove('dragging');
+  const ids=[...document.querySelectorAll('#list .li')].map(x=>x.dataset.id),old=paList.map(w=>String(w.id)).join();
+  paList.sort((a,b)=>ids.indexOf(String(a.id))-ids.indexOf(String(b.id)));if(paList.map(w=>String(w.id)).join()!==old)paOrderSave();}
+document.addEventListener('pointerup',paDragEnd);document.addEventListener('pointercancel',paDragEnd);
 function paRenderList(){
   document.getElementById('list').innerHTML=paList.map(w=>{const L=paLocked(w);
     return `<div class="li${paCur&&paCur.id===w.id?' on':''}" data-id="${w.id}" role="button" tabindex="0"><b>${paEsc(w.title)}</b><span><i class="dot${L?' gray':''}"></i>${L?'마감':'받는 중'}, ${w._n}명${w._d?', 완료 '+w._d:''}</span><button type="button" class="more" data-del="${w.id}" aria-label="삭제"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;}).join('');
@@ -1106,7 +1136,7 @@ document.addEventListener('click',e=>{
   if(t.closest('#reqB')){paRequest();return;}
   const rq=t.closest('[data-req]');if(rq){if(paCartBusy)return;paSel.clear();paSel.add(rq.dataset.req);paRequest();return;}
   const stu=t.closest('[data-stu]');if(stu){const k=stu.dataset.stu;paOpenStu.has(k)?paOpenStu.delete(k):paOpenStu.add(k);paRenderMain();return;}
-  const li=t.closest('.li');if(li){const id=paList.find(x=>String(x.id)===li.dataset.id)?.id;if(id!=null)paOpen(id);return;}
+  const li=t.closest('.li');if(li){if(paDragNoClick)return;const id=paList.find(x=>String(x.id)===li.dataset.id)?.id;if(id!=null)paOpen(id);return;}
   if(t.closest('#pqB')){paDocSetOpen();return;}
   const v=t.closest('[data-v]');if(v){paView=v.dataset.v;paRenderMain();return;}
   if(t.closest('#exB')){document.getElementById('exM').hidden=!document.getElementById('exM').hidden;return;}

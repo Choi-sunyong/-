@@ -1730,7 +1730,7 @@ function sgAvgApply(v){
 }
 function sgTable(list){
   const gs=list.map(r=>gradeOf(r.id)).filter(g=>g&&(!g.special||g.special==='none'));
-  const ts=gs.map(totalOf).filter(v=>typeof v==='number');
+  const ts=list.map(r=>totalOf(gradeOf(r.id))).filter(v=>typeof v==='number');
   const avg=ts.length?(ts.reduce((a,b)=>a+b,0)/ts.length).toFixed(1):'–';
   const nSubC=list.filter(r=>(subOf(r.id)||{}).submitted).length,nFin=list.filter(r=>(gradeOf(r.id)||{}).final).length;
   const el=k=>{const v=gs.map(g=>g[k]).filter(v=>v!=null).map(Number);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):'–';};
@@ -1755,7 +1755,7 @@ function drawStaff(){setTimeout(sgResume,0);
   const nSub=all.filter(x=>x.sub&&x.sub.submitted).length;
   const nPending=all.filter(x=>x.sub&&x.sub.submitted&&!(gradeOf(x.r.id)||{}).ai).length;
   const nPendCls=all.filter(x=>x.r.class_name===T.cls&&x.sub&&x.sub.submitted&&!(gradeOf(x.r.id)||{}).ai).length;
-  const sgAvg=(()=>{const ts=all.map(x=>gradeOf(x.r.id)).filter(g=>g&&(!g.special||g.special==='none')).map(totalOf).filter(v=>typeof v==='number');return ts.length?` · 채점 ${ts.length}명 평균 ${(ts.reduce((a,b)=>a+b,0)/ts.length).toFixed(1)}점`:'';})();
+  const sgAvg=(()=>{const ts=all.map(x=>totalOf(gradeOf(x.r.id))).filter(v=>typeof v==='number');return ts.length?` · 채점 ${ts.length}명 평균 ${(ts.reduce((a,b)=>a+b,0)/ts.length).toFixed(1)}점`:'';})();
   $('app').innerHTML=`<div class="top"><span class="brand">윤리 토론장</span><span class="who">선생님 화면 · 제출 ${nSub}/${T.roster.length}명</span><span class="sp"></span>
       <button class="btn ghost sm" onclick="arSetOpen()" title="환경설정" aria-label="환경설정" style="padding:0 9px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button><button class="btn ghost sm" onclick="startDemo()">학생 화면 체험</button></div>
     <div class="tabs ctabs">${classes.map(c=>`<button class="tab ${c===T.cls?'on':''}" title="${openFor(c)?'토론 열림':'토론 닫힘'}" onclick="T.cls='${esc(c)}';drawStaff()"><i class="dot ${openFor(c)?'open':''}"></i>${esc(c)}</button>`).join('')}<span class="hint" style="align-self:center;margin-left:4px"><i class="dot open"></i>토론 열림</span></div>
@@ -2028,6 +2028,7 @@ async function saveGrade(id){
   const m=$('gMsg');if(m)m.textContent='저장하는 중...';
   const where=await writeGrade(id,g);
   if(m)m.textContent=where==='db'?'저장했어요':'이 기기에만 저장했어요';
+  if(T.gl)sgLiveDraw();
   setTimeout(()=>closeStu(),500);
 }
 function gradeInput(st){
@@ -2170,6 +2171,7 @@ function sgLiveDraw(){
   if(!b){b=document.createElement('div');b.id='gLive';document.body.appendChild(b);sgLiveFit(b);sgLiveHook(b);}
   b.classList.toggle('fin',!!G.fin);
   const ls=b.querySelector('.gls'),keep=ls?ls.scrollTop:0;
+  G.done.forEach(x=>{if(!x.ok)return;const g=gradeOf(x.id);if(!g)return;const sp=g.special&&g.special!=='none';x.tot=totalOf(g);x.lv=sp?'':[g.e1,g.e2,g.e3].join('·');});
   const nDone=G.done.length,sc=G.done.filter(x=>typeof x.tot==='number'),avg=sc.length?(sc.reduce((a,x)=>a+x.tot,0)/sc.length).toFixed(1):'–';
   const sec=G.t0?Math.round((Date.now()-G.t0)/1000):0;
   b.innerHTML=`<div class="gh"><span class="gdot"></span><span class="gt">AI 채점 · ${esc(G.label)}</span><span class="gc">${nDone} / ${G.n}</span></div>

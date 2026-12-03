@@ -2055,6 +2055,26 @@ body.nav-grabbing,body.nav-grabbing *{cursor:grabbing!important;user-select:none
 .nav-jig .nav-rail-btn:nth-child(2n) .ic{animation-delay:-.13s;animation-duration:.3s;}
 .nav-jig .nav-rail-btn:nth-child(3n) .ic{animation-delay:-.07s;animation-duration:.24s;}
 @keyframes navJig{from{transform:rotate(-4deg);}to{transform:rotate(4deg);}}
+
+/* ===== 휴대폰 전용 화면 ===== */
+#mTabs{display:none}
+body.m-shell #mTabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:900;background:rgba(255,255,255,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid #e5e5ea;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+#mTabs button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 4px;color:#8e8e93;font-size:10.5px;font-weight:600;font-family:inherit}
+#mTabs button .ic{display:flex;height:24px;align-items:center}#mTabs button .ic svg{width:22px;height:22px}
+#mTabs button.on{color:#2563eb}
+body.m-shell .mc-bar{display:none}
+body.m-shell .mc{bottom:calc(58px + env(safe-area-inset-bottom))}
+body.m-app .nav-rail{display:none!important}
+body.m-app .app2{display:block;height:auto;min-height:100vh}
+body.m-app .app2-content{overflow:visible;min-height:100vh;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+#mMore{position:fixed;inset:0;z-index:950;background:rgba(0,0,0,0);transition:background .2s}#mMore.on{background:rgba(0,0,0,.35)}
+#mMore .mm-sh{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s cubic-bezier(.2,.9,.3,1)}
+#mMore.on .mm-sh{transform:none}
+#mMore .mm-grab{width:38px;height:5px;border-radius:3px;background:#d1d1d6;margin:0 auto 14px}
+#mMore .mm-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#mMore .mm-grid button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;border-radius:14px;color:#1c1c1e;font-size:12px;font-weight:600;font-family:inherit}
+#mMore .mm-grid button .ic{width:48px;height:48px;border-radius:14px;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#3a3a3c}
+#mMore .mm-grid button.on .ic{background:#2563eb;color:#fff}
 </style>
 </head>
 <body>
@@ -3000,8 +3020,30 @@ async function mcDelete(){
   mcCloseSheet();mcReload();
 }
 
+// ===== 휴대폰 전용 화면: 아래 탭 + 전체 메뉴 (2026-12) =====
+const M_TABS=[{id:'mcal',lb:'달력',ic:'schedule'},{id:'timetable',lb:'시간표',ic:'timetable'},{id:'dashboard',lb:'홈',ic:'dashboard'},{id:'contacts',lb:'연락처',ic:'contacts'},{id:'more',lb:'전체'}];
+function mIsPhone(){if(SDT_PANE)return false;try{return matchMedia('(max-width: 760px)').matches;}catch(e){return false;}}
+function mTabNow(){let t='mcal';try{t=localStorage.getItem('mTab')||'mcal';}catch(e){}return t==='mcal'||NAV_ITEMS.some(n=>n.id===t)?t:'mcal';}
+function mGo(id){try{localStorage.setItem('mTab',id);}catch(e){}mCloseMore();mRender();window.scrollTo(0,0);}
+function mRender(){const t=mTabNow();document.body.classList.add('m-shell');
+  if(t==='mcal'){document.body.classList.remove('m-app');mountMobileCal();}
+  else{document.body.classList.remove('mc-body');document.body.classList.add('m-app');
+    document.getElementById('root').innerHTML=`<div class="app2" id="app2"><div class="nav-rail" id="navRail"></div><div class="app2-content" id="app2Content"></div></div>`;
+    switchTopNav(t);}
+  mTabBar();}
+function mTabBar(){let b=document.getElementById('mTabs');if(!b){b=document.createElement('nav');b.id='mTabs';document.body.appendChild(b);}
+  const t=mTabNow(),inMain=M_TABS.some(x=>x.id===t);
+  b.innerHTML=M_TABS.map(x=>{const on=x.id===t||(x.id==='more'&&!inMain);
+    const ic=x.id==='more'?'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>':navIconSvg(x.ic);
+    return `<button type="button" class="${on?'on':''}" onclick="${x.id==='more'?'mOpenMore()':`mGo('${x.id}')`}"><span class="ic">${ic}</span><span class="lb">${x.lb}</span></button>`;}).join('');}
+function mOpenMore(){mCloseMore();const t=mTabNow(),d=document.createElement('div');d.id='mMore';
+  d.innerHTML=`<div class="mm-sh"><div class="mm-grab"></div><div class="mm-grid">${[{id:'mcal',lb:'달력',ic:'schedule'}].concat(navItemsOrdered().map(n=>({id:n.id,lb:n.lb,ic:n.id}))).map(n=>`<button type="button" class="${n.id===t?'on':''}" onclick="mGo('${n.id}')"><span class="ic">${navIconSvg(n.ic)}</span><span class="lb">${n.lb}</span></button>`).join('')}<button type="button" onclick="mCloseMore();openSettings()"><span class="ic">${navIconSvg('settings')}</span><span class="lb">설정</span></button></div></div>`;
+  d.addEventListener('click',e=>{if(e.target===d)mCloseMore();});document.body.appendChild(d);requestAnimationFrame(()=>d.classList.add('on'));}
+function mCloseMore(){const d=document.getElementById('mMore');if(d){d.classList.remove('on');setTimeout(()=>d.remove(),200);}}
+
 function renderApp(){
-  if(mcIsMobile()){mountMobileCal();return;}
+  if(mIsPhone()){mRender();return;}
+  document.body.classList.remove('m-shell','m-app');{const tb=document.getElementById('mTabs');if(tb)tb.remove();}
   document.body.classList.remove('mc-body');
   document.getElementById('root').innerHTML=`
   <div class="app2" id="app2">
@@ -3012,7 +3054,6 @@ function renderApp(){
   switchTopNav(topNav);
   if(SDT_PANE){document.body.classList.add('sdt-pane');}
   else{sdtRailInit();sdtSpOn=false;sdtSpId=null;let sp=localStorage.getItem('sdtSplit');if(sp==='1')sp='autologin';if(sp&&NAV_ITEMS.some(n=>n.id===sp))sdtSpOpen(sp);}
-  try{if(matchMedia('(max-width: 760px)').matches&&localStorage.getItem('mcFull')==='1')document.getElementById('root').insertAdjacentHTML('beforeend','<button class="mc-fab" onclick="mcBackToMobile()">모바일 캘린더</button>');}catch(e){}
 }
 
 // 왼쪽 메뉴 순서: 끌어서 바꿈. 계정에 저장(app_kv 'nav_order')해서 다른 기기에서도 같은 순서
@@ -3218,6 +3259,7 @@ function switchTopNav(id){
   if(sdtSpOn&&sdtSpId==='autologin'&&id==='autologin')sdtSpClose();
   if(id!==sdtSpId)sdtSpPrev=id;
   topNav=id;if(!SDT_PANE)localStorage.setItem('topNav',id);
+  if(document.body.classList.contains('m-app')){try{localStorage.setItem('mTab',id);}catch(e){}mTabBar();}
   anPlace();
   renderNavRail();
   if(id!=='records')wsFromTask=false;

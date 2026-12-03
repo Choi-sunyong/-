@@ -281,10 +281,24 @@ async function giAsk(system,user,maxTokens){
   return String(j.text||'');
 }
 function giJson(t){const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('AI 응답을 읽지 못했어요');return JSON.parse(m[0]);}
-function giFix(o,k){const lv=GI_RUB[k].lv.map(x=>x[0]);o=o||{};let v=+o.level;if(!lv.includes(v))v=lv.reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a);
+function giFix(o,k){const lv=GI_RUB[k].lv.map(x=>x[0]);o=o||{};let v=+o.level;if(!lv.includes(v))v=lv.reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)||(Math.abs(b-v)===Math.abs(a-v)&&b<a)?b:a);
   return{level:v,reason:String(o.reason||''),comment:String(o.comment||''),quotes:(o.quotes||[]).slice(0,2).map(String)};}
 function giMarks(arr){return (arr||[]).filter(x=>x&&x.q&&GI_KEYS.includes(x.k)).slice(0,12).map(x=>({k:x.k,c:x.c==='bad'?'bad':'good',q:String(x.q).slice(0,120),why:String(x.why||'').slice(0,40)}));}
 function giAvoid(){const a=[];Object.values(giState.students).forEach(o=>GI_KEYS.forEach(k=>{const c=(o.comments&&o.comments[k])||(o.ai&&o.ai[k]&&o.ai[k].comment);if(c)a.push(c);}));return a.slice(-24);}
+function giBig(t){t=String(t||'').replace(/\s/g,'');const S=new Set();for(let i=0;i<t.length-1;i++)S.add(t.slice(i,i+2));return S;}
+function giSim(a,b){const A=giBig(a),B=giBig(b);if(!A.size||!B.size)return 0;let n=0;A.forEach(x=>{if(B.has(x))n++;});return n/(A.size+B.size-n);}
+async function giCmtOnly(sid,k,a,avoid){
+  const R=GI_RUB[k],lvD=(R.lv.find(x=>x[0]===a.level)||[])[1]||'';
+  const sys=`너는 고등학교 '윤리문제 탐구' 1차 수행평가의 채점 보조자다. 이미 정해진 점수와 이유에 맞춰 이 평가요소의 학생용 코멘트만 새로 쓴다. 점수는 바꾸지 않는다.
+평가요소: ${R.name} (${R.max}점 만점)
+정해진 수준: ${a.level}점 — ${lvD}
+판단 이유: ${a.reason||''}
+규칙: 판단 이유를 중심으로 학생 글의 구체적 내용을 짚는다. 개조식, 모든 문장을 '~음', '~함', '~임', '~필요가 있음' 같은 명사형 어미로 끝낸다. 2~3문장, 120자 안팎. 최고 수준이면 잘한 점만. 상투 표현 금지. 아래 다른 학생 코멘트와 같은 문장이나 같은 짜임으로 쓰지 않는다:
+${avoid.map(x=>'- '+x).join('\n')}
+코멘트 문장만 출력한다.`;
+  const t=await giAsk(sys,giInput(sid),600);
+  return String(t||'').replace(/^["'“”\s]+|["'“”\s]+$/g,'').trim();
+}
 function giInput(sid){
   const f=giF(sid),v=k=>String(f[k]||'').trim()||'(비어 있음)';
   return `[관심 분야] ${v('field')}
@@ -318,7 +332,9 @@ ${GI_KEYS.map(k=>`${k} ${GI_RUB[k].name} (${GI_RUB[k].max}점)\n${GI_RUB[k].lv.m
 
 판단 원칙:
 - 각 요소는 해당 [근거] 묶음으로 판단한다. 다른 묶음의 내용으로 점수를 올리거나 내리지 않는다.
-- 채점 강도는 준엄격이다. 출발점은 '보통' 수준(e1 5점, e2 5점, e3 1점, e4 2점)이다. 기준표 최고 수준의 요소가 학생 글에 구체적으로 확인될 때만 올리고, 기준 요소가 분명히 빠졌을 때만 내린다. 확신이 없으면 보통 수준에 둔다. 글 길이가 아니라 구체성을 본다.
+- 기준은 위 학습지다. 학생이 각 칸에서 요구받은 것을 했는지로 판단하고, 학습지가 요구하지 않은 것을 요구하며 감점하지 않는다.
+- 정해 둔 출발 점수는 없다. 각 요소마다 수준별 기준 문구를 차례로 대 보고 학생 글에 가장 잘 맞는 수준을 고른다. 최고 수준은 그 문구의 요소가 모두 확인될 때만 준다. 글 길이가 아니라 구체성을 본다.
+- 사례, 통계, 사상가 주장이 실제와 다르거나 출처가 의심스러워 보여도 사실 여부를 단정해 점수를 내리지 않는다. 그런 경우 note에 적는다.
 - e1: 7점은 출처가 구체적인(기관, 기사 제목, 날짜, 수치 등) 자료가 2가지 이상 있고, 핵심 내용이 그 딜레마가 실제로 일어나는 일임을 보여 주며, 관심 분야(진로)와 연결된 사례에서 충돌하는 가치를 구체적으로 짚었을 때. 자료가 1가지뿐이거나 출처가 '네이버', '뉴스' 수준이면 5점 이하. 한쪽 입장이 빠졌거나 사례가 매우 단순하면 1점.
 - e2: 7점은 두 사상가(또는 이론)의 주장을 정확히 적용해 이 딜레마에 대해 각각 어떤 결론이 나오는지 보이고, 장단점 비교로 두 관점을 실제로 견주었을 때. 사상가 주장이 부정확하거나 해결 방안이 딜레마와 따로 놀면 3점 이하.
 - e3: 3점은 충돌하는 두 가치를 입장과 근거로 구체화하고, 발생 원인에서 쟁점이 왜 생기는지를 자료에 비추어 설명했을 때. 원인이 '서로 생각이 달라서' 같은 일반론이면 1점.
@@ -334,11 +350,12 @@ ${GI_KEYS.map(k=>`${k} ${GI_RUB[k].name} (${GI_RUB[k].max}점)\n${GI_RUB[k].lv.m
 async function giAI(sid,quiet){
   const b=document.getElementById('ai_'+sid);if(b){b.disabled=true;b.textContent='읽는 중…';}
   try{
-    const avoid=giAvoid();
-    const sys=GI_SYS()+(avoid.length?`\n\n다른 학생에게 이미 쓴 코멘트(같은 문장이나 같은 짜임으로 쓰지 말 것):\n${avoid.map(x=>'- '+x).join('\n')}`:'');
-    const j=giJson(await giAsk(sys,giInput(sid),3000));
+    // 다른 학생 코멘트는 채점 판단에 섞지 않음(점수 쏠림 방지). 겹치면 점수는 두고 코멘트만 다시 씀
+    const j=giJson(await giAsk(GI_SYS(),giInput(sid),3000));
     const ai={note:String(j.note||''),marks:giMarks(j.marks),at:new Date().toISOString()};
     GI_KEYS.forEach(k=>ai[k]=giFix(j[k],k));
+    const avoid=giAvoid();
+    for(const k of GI_KEYS){if(avoid.some(o=>giSim(o,ai[k].comment)>0.55)){const c=await giCmtOnly(sid,k,ai[k],avoid).catch(()=>'');if(c)ai[k].comment=c;}}
     const o=(giState.students[sid]=giState.students[sid]||{});o.ai=ai;
     GI_KEYS.forEach(k=>{if(o[k]==null||o[k]==='')o[k]=ai[k].level;});
     giSave();if(!quiet)giRender();return true;

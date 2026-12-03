@@ -302,7 +302,8 @@ document.addEventListener('visibilitychange',function(){if(document.hidden)tick(
 /* ---------- 목록 화면 ---------- */
 // 신청 상태 (접수됨 / 수정 요청 중 / 품의 완료 / 취소됨 / 고치는 중)
 function stateBadge(){
-  if(st.locked)return '<div class="sb gray"><b>품의 완료</b><span>더 고칠 수 없습니다</span></div>';
+  if(st.locked&&(st.done||!st.closed))return '<div class="sb gray"><b>품의 완료</b><span>더 고칠 수 없습니다</span></div>';
+  if(st.locked)return '<div class="sb gray"><b>신청 마감</b></div>'; // 선생님이 받기를 끈 상태(이 학생은 아직 품의 전)
   if(st.tnote){var tm=st.tnote.msg?'<span>'+esc(st.tnote.msg)+'</span>':'';if(st.tnote.k==='fix')return '<div class="sb tfx"><b>선생님 수정 요청</b>'+tm+(editable()&&!st.preview?'<button type="button" class="fixgo" data-a="goFix">수정하러 가기</button>':'')+'</div>';return '<div class="sb red"><b>'+(st.tnote.k==='del'?'신청 삭제됨':'신청 거절됨')+'</b>'+tm+'</div>';}
   if(st.editing)return '<div class="sb edit"><b>수정 중</b></div>';
   if(st.cancelled&&st.submitted)return '<div class="sb red"><b>취소됨</b></div>';
@@ -476,10 +477,10 @@ var TUT=[
   {m:'phone',el:'.sb',pre:function(){tutSt({submitted:true,subAt:tutNow()});},t:'들어오면 맨 위 표시부터 봐. 아직 \'접수 완료\'면 선생님이 확인하는 중이야.',resume:true},
   {m:'think',el:'.sb',pre:function(){tutSt({submitted:true,editing:true,tnote:{k:'fix',msg:'옵션 개수를 다시 확인해 주세요'}});},t:'링크나 가격이 이상하면 이렇게 \'선생님 수정 요청\'이 떠. 이유를 보고 \'수정하러 가기\'로 고쳐서 다시 내면 돼.'},
   {m:'oops',el:'.sb',pre:function(){tutSt({submitted:true,tnote:{k:'reject',msg:'11번가, G마켓 상품이 아니에요'}});},t:'11번가·G마켓 상품이 아니거나 문제가 있으면 신청이 거절될 수도 있어.'},
-  {m:'stamp',el:'.sb',pre:function(){tutSt({submitted:true,locked:true});},t:'\'품의 완료\'가 떠야 진짜 끝이야. 그러니까 낸 뒤에도 가끔 들어와서 위를 확인해!'},
+  {m:'stamp',el:'.sb',pre:function(){tutSt({submitted:true,locked:true,done:true});},t:'\'품의 완료\'가 떠야 진짜 끝이야. 그러니까 낸 뒤에도 가끔 들어와서 위를 확인해!'},
   {m:'hello',pre:function(){tutSt({});},t:'이제 진짜로 해 봐! 연습한 건 지울게.'}];
 // 안내용으로 신청 상태(접수·수정 요청·거절·품의 완료)를 잠깐 바꿔 보여 줌 — 끝나면 원래대로
-var TUT_STK=['submitted','subAt','tnote','locked','editing','cancelled','pend','pendAt'];
+var TUT_STK=['submitted','subAt','tnote','locked','done','closed','editing','cancelled','pend','pendAt'];
 function tutStGet(){var o={};TUT_STK.forEach(function(k){o[k]=st[k];});return JSON.parse(JSON.stringify(o));}
 function tutStPut(o){TUT_STK.forEach(function(k){st[k]=o&&k in o?o[k]:(k==='tnote'||k==='pend'?null:k==='subAt'||k==='pendAt'?'':false);});}
 function tutSt(o){tutStPut(o);if(cur){cur=null;$('vItem').hidden=true;$('vList').hidden=false;}renderList();}
@@ -687,7 +688,7 @@ function shopBadge(){var f=$('fL');if(!f)return;var box=f.parentNode,b=box.query
 function checkLock(){
   if(!st.wsId)return Promise.resolve();
   return fetch(SB+'/rest/v1/worksheets?select=title,custom_html&id=eq.'+encodeURIComponent(st.wsId),{headers:{apikey:KEY,Authorization:'Bearer '+KEY}})
-    .then(function(r){return r.ok?r.json():[];}).then(function(d){var w=d&&d[0];if(!w)return;st.title=w.title||st.title;var h=String(w.custom_html||'').slice(0,4000),dn=((h.match(/data-done=["']([^"']*)["']/)||[])[1]||'').split(/\s+/);st.locked=/data-locked=["']1["']/.test(h)||(st.stuId!=null&&st.submitted&&dn.indexOf(String(st.stuId))>=0);}).catch(function(){});
+    .then(function(r){return r.ok?r.json():[];}).then(function(d){var w=d&&d[0];if(!w)return;st.title=w.title||st.title;var h=String(w.custom_html||'').slice(0,4000),dn=((h.match(/data-done=["']([^"']*)["']/)||[])[1]||'').split(/\s+/);st.done=st.stuId!=null&&st.submitted&&dn.indexOf(String(st.stuId))>=0;st.closed=/data-locked=["']1["']/.test(h);st.locked=st.closed||st.done;}).catch(function(){});
 }
 window.addEventListener('message',function(ev){
   var d=ev.data||{};

@@ -1712,6 +1712,16 @@ async function renderStaff(){
   clearInterval(T.polling);T.polling=setInterval(async()=>{if(T.open||T.bulk||T.view==='mon'||document.hidden)return;try{if(await staffRefresh())drawStaff();}catch(e){}},90000);  // 2026-11-10: 15초→90초 (학생 목록의 단계·제출 표시는 최대 1분 30초 늦게 바뀔 수 있음)
 }
 // 평균 칸을 눌러 목표 평균을 바로 고침 → 저장 즉시 이 반을 그 목표로 다시 AI 채점(확정한 학생 점수는 그대로) (2026-12-03)
+// 닫은 AI 채점 창을 다시 엶: 이 반의 채점된 학생을 최근 채점 순으로 (2026-12-03)
+function sgLiveOpen(){
+  if(T.gl&&!T.gl.fin){sgLiveDraw();return;}
+  const at=r=>{const g=gradeOf(r.id)||{};return Date.parse(g.gradedAt||(g.ai&&g.ai.at)||'')||0;};
+  const rs=T.roster.filter(r=>r.class_name===T.cls&&gradeOf(r.id)&&totalOf(gradeOf(r.id))!=null).sort((a,b)=>at(b)-at(a));
+  if(!rs.length)return;
+  $('gLive')?.remove();
+  T.gl={label:T.cls,n:rs.length,fin:true,follow:true,t0:0,done:rs.map(r=>({id:r.id,name:r.name,num:r.number,ok:true,at:0}))};
+  sgLiveDraw();
+}
 function sgAvgEdit(){
   const t=$('sgAvgT');if(!t||t.querySelector('input'))return;
   t.innerHTML=`<input id="sgAvgIn" type="text" inputmode="decimal" maxlength="4" autocomplete="off" value="${arTgtAvg()}"><span>목표 평균</span>`;
@@ -1734,7 +1744,7 @@ function sgTable(list){
   const avg=ts.length?(ts.reduce((a,b)=>a+b,0)/ts.length).toFixed(1):'–';
   const nSubC=list.filter(r=>(subOf(r.id)||{}).submitted).length,nFin=list.filter(r=>(gradeOf(r.id)||{}).final).length;
   const el=k=>{const v=gs.map(g=>g[k]).filter(v=>v!=null).map(Number);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):'–';};
-  const head=`<div class="sgsum"><div id="sgAvgT" class="sgavg" onclick="sgAvgEdit()"><b>${avg}</b><span>평균 (목표 ${arTgtAvg()})</span></div><div><b>${el('e1')}</b><span>입장·근거 /9</span></div><div><b>${el('e2')}</b><span>재토론 /8</span></div><div><b>${el('e3')}</b><span>성찰 /3</span></div><div><b>${ts.length}<small>/${nSubC}</small></b><span>채점</span></div><div><b>${nFin}</b><span>확정</span></div></div>`;
+  const head=`<div class="sgsum"><div id="sgAvgT" class="sgavg" onclick="sgAvgEdit()"><b>${avg}</b><span>평균 (목표 ${arTgtAvg()})</span></div><div><b>${el('e1')}</b><span>입장·근거 /9</span></div><div><b>${el('e2')}</b><span>재토론 /8</span></div><div><b>${el('e3')}</b><span>성찰 /3</span></div><div class="sgavg" onclick="sgLiveOpen()"><b>${ts.length}<small>/${nSubC}</small></b><span>채점</span></div><div><b>${nFin}</b><span>확정</span></div></div>`;
   const rows=list.map(r=>{const sub=subOf(r.id),st=stOf(sub),[lb,cl]=stageLabel(st,sub),t=st&&topicOf(st),g=gradeOf(r.id),tot=totalOf(g),sp=g&&g.special&&g.special!=='none';
     const lv=k=>g&&!sp&&g[k]!=null?g[k]:'';
     return `<tr class="click${g&&g.final?' fin':''}" onclick="openStu('${esc(String(r.id))}')"><td class="c n">${esc(r.number)}</td><td class="nm">${esc(r.name)}</td>

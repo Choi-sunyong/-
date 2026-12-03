@@ -1984,7 +1984,7 @@ function openStu(id){
     ${R.levels.map(([pt,d])=>`<label class="lv ${a&&+a.level===pt?'ai':''}"><input type="radio" name="g_${k}" value="${pt}" ${+g[k]===pt?'checked':''} onchange="setG('${k}',${pt})"><span class="pt">${pt}</span><span>${esc(d)}</span></label>`).join('')}
     ${a?`<div class="aibox"><b>AI 제안 ${esc(a.level)}점</b> · ${esc(a.reason||'')}${(a.quotes||[]).map(q=>`<q>${esc(q)}</q>`).join('')}</div>`:''}
     <label class="fl" style="font-size:13px">학생에게 보여 줄 코멘트</label>
-    <textarea class="sgauto" rows="2" style="font-size:13.5px;resize:none;overflow:hidden" oninput="T.draft.comments=T.draft.comments||{};T.draft.comments['${k}']=this.value;sgAutoH(this)">${esc((g.comments&&g.comments[k]!=null)?g.comments[k]:(a&&a.comment)||'')}</textarea>
+    <textarea class="sgauto" rows="2" style="font-size:13.5px;resize:none;overflow:hidden" oninput="T.draft.comments=T.draft.comments||{};T.draft.comments['${k}']=this.value;sgAutoH(this);sgAutoSave()">${esc((g.comments&&g.comments[k]!=null)?g.comments[k]:(a&&a.comment)||'')}</textarea>
     <div class="sgwhy"><input id="sgWhy_${k}" placeholder="이유" onkeydown="if(event.key==='Enter'){event.preventDefault();sgRewrite('${esc(String(id))}','${k}')}"><button class="btn ghost sm" id="sgWhyB_${k}" onclick="sgRewrite('${esc(String(id))}','${k}')">코멘트 반영</button></div></div>`;};
   const d=document.createElement('div');d.className='drawer';d.id='drawer';d.onclick=e=>{if(e.target===d)closeStu();};
   d.innerHTML=`<div class="pane"><div class="top"><span class="brand">${esc(r.number)}번 ${esc(r.name)}</span><span class="who">${esc(r.class_name)}${sub&&sub.submitted_at?' · 제출 '+new Date(sub.submitted_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span><span class="sp"></span><button class="btn ghost sm" onclick="closeStu()">닫기</button></div>
@@ -1995,15 +1995,14 @@ function openStu(id){
     <div class="split"><div class="card rec">${st&&CUR_MARKS.length?`<div class="hl-leg"><span class="hl-c good">우수 <b id="hlNg">0</b></span><span class="hl-c bad">미흡 <b id="hlNb">0</b></span></div>`:st&&ai&&MODE==='staff'?`<div class="hl-leg"><span class="hint">형광펜이 나오기 전에 AI 채점을 받은 학생이에요.</span><span class="sp" style="flex:1"></span><button class="btn ghost sm" id="mkBtn" onclick="marksOne('${esc(String(id))}')">형광펜 칠하기</button></div>`:''}${st?recordHtml(st,true):'<p class="hint">아직 시작하지 않았어요.</p>'}${st?leaveHtml(st):''}${st?recSummaryHtml(st,id):''}</div>
     <div class="card sticky" id="gradeCard">
       <div class="row"><h2 style="margin:0">채점</h2><span class="sp" style="flex:1"></span><button class="btn ghost sm" ${st&&MODE==='staff'?'':'disabled'} id="aiOneBtn" onclick="sgOne('${esc(String(id))}')">${ai?'AI 제안 다시 받기':'AI 제안 받기'}</button></div>
-      <p class="hint" style="margin:4px 0 0">파란 칸이 AI가 제안한 수준이에요. 최종 점수는 선생님이 골라 확정해 주세요.</p>
       ${st?`<p class="hint" style="margin:6px 0 0">준비지 작성 ${st.prepStart&&st.prepSubmittedAt?Math.max(1,Math.round((new Date(st.prepSubmittedAt)-st.prepStart)/60000))+'분':'시간 기록 없음'} · 준비지 붙여넣기 ${st.prepPastes||0}회 · 토론 중 붙여넣기 ${st.pastes||0}회${(st.prepEdits||[]).length?` · <b style="color:var(--warn)">제출 후 준비지 수정 ${st.prepEdits.length}번</b> (${st.prepEdits.map(e=>`${esc(REC_STAGE[e.stage]||e.stage)} ${new Date(e.t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}`).join(', ')})`:''}</p>`:''}
       ${ai&&ai.note?`<div class="aibox" style="background:#FDF0E1"><b>확인해 볼 점</b> · ${esc(ai.note)}</div>`:''}
       <div style="margin-top:12px">${el('e1')}${el('e2')}${el('e3')}</div>
       <div class="el"><b>특수 처리</b>${SPECIAL.map(([k,l,p])=>`<label class="lv"><input type="radio" name="g_sp" ${g.special===k?'checked':''} onchange="setG('special','${k}')"><span class="pt">${p==null?'':p}</span><span>${l}</span></label>`).join('')}</div>
-      <div class="bar"><span class="score" id="gTot"></span><span class="sp"></span><span class="hint" id="gMsg"></span><button class="btn" onclick="saveGrade('${esc(String(id))}')">점수 확정</button></div></div></div></div>`;
+      <div class="bar"><span class="score" id="gTot"></span><span class="sp"></span><span class="hint" id="gMsg">${g.final?'확정됨':''}</span></div></div></div></div>`;
   closeStu(true);document.body.appendChild(d);document.body.classList.add('noscroll');document.documentElement.classList.add('noscroll');T.draft=g;updTot();
 }
-function closeStu(keep){const d=$('drawer');if(d)d.remove();if(!keep&&T.gl&&!T.gl.fin){const pinned=!T.gl.follow;sgHoloOff();T.gl.follow=true;T.open=null;setTimeout(()=>{if(pinned&&T.gl&&!T.gl.fin)sgFollow();else sgLiveDraw();},0);}document.body.classList.remove('noscroll');document.documentElement.classList.remove('noscroll');if(!keep){T.open=null;drawStaff();if(T.gl)sgLiveDraw();}}
+function closeStu(keep){if(T.saveT){clearTimeout(T.saveT);T.saveT=null;if(T.saveRun)T.saveRun();}const d=$('drawer');if(d)d.remove();if(!keep&&T.gl&&!T.gl.fin){const pinned=!T.gl.follow;sgHoloOff();T.gl.follow=true;T.open=null;setTimeout(()=>{if(pinned&&T.gl&&!T.gl.fin)sgFollow();else sgLiveDraw();},0);}document.body.classList.remove('noscroll');document.documentElement.classList.remove('noscroll');if(!keep){T.open=null;drawStaff();if(T.gl)sgLiveDraw();}}
 // 선생님이 고른 점수 + 짧은 이유로 코멘트를 다시 씀
 async function sgRewrite(id,k){
   const inp=$('sgWhy_'+k),btn=$('sgWhyB_'+k),ta=document.querySelector(`#drawer textarea[oninput*="['${k}']"]`);if(!inp||!ta)return;
@@ -2019,6 +2018,7 @@ ${SG_FLOW}
 교사가 적은 이유: ${why||'(없음)'}
 규칙:
 - 교사의 점수와 이유를 그대로 따른다. 이유를 코멘트의 중심 내용으로 삼고, 학생 기록에서 그 이유를 뒷받침하는 구체적 내용을 짚는다. 교사 판단과 반대되는 말은 쓰지 않는다.
+- [지금 코멘트]는 이전 판단에 맞춰 쓴 것이라 참고만 한다. 교사가 정한 수준과 맞지 않는 내용(예: 최고 수준인데 감점 이유나 개선 방향이 들어 있음)은 버리고 새로 쓴다.
 - 개조식, 모든 문장을 '~음', '~함', '~임', '~필요가 있음' 같은 명사형 어미로 끝낸다(존댓말 금지). 3문장 안팎, 100~140자.
 - 순서: 잘한 점(있으면) → 감점 이유(학생 글을 짚어) → 개선 방향('~할 필요가 있음', '~했다면 더 설득력 있었을 것임', '~이 보완되면 좋겠음' 같은 결의 표현). 최고 수준이면 잘한 점만.
 - 상투 표현('전반적으로', '돋보임', '인상적임') 금지. 학생 글을 인용할 땐 작은따옴표.
@@ -2027,11 +2027,24 @@ ${SG_FLOW}
   try{
     const txt=await callAI(sys,[{role:'user',content:`[학생 기록]\n${gradeInput(st)}\n\n[지금 코멘트]\n${prev}`}],600,0.3);
     const c=String(txt||'').replace(/^["'“”\s]+|["'“”\s]+$/g,'').trim();
-    if(c){ta.value=c;T.draft.comments=T.draft.comments||{};T.draft.comments[k]=c;sgAutoH(ta);ta.classList.remove('sgnew');void ta.offsetWidth;ta.classList.add('sgnew');}
+    if(!c)throw new Error('AI가 빈 답을 줬어요');
+    if(String(T.open)===String(id)&&T.draft){T.draft.comments=T.draft.comments||{};T.draft.comments[k]=c;
+      const ta2=document.querySelector(`#drawer textarea[oninput*="['${k}']"]`)||ta;ta2.value=c;sgAutoH(ta2);ta2.classList.remove('sgnew');void ta2.offsetWidth;ta2.classList.add('sgnew');inp.value='';sgAutoSave();}
   }catch(e){alert('코멘트를 다시 쓰지 못했어요: '+(e.message||e));}
   btn.disabled=false;btn.textContent='코멘트 반영';ta.classList.remove('sgbusy');
 }
-function setG(k,v){T.draft[k]=v;updTot();}
+function setG(k,v){T.draft[k]=v;updTot();sgAutoSave();}
+// 선생님이 점수·특수 처리·코멘트를 고치면 바로 확정 저장 (2026-12-03: 확정 버튼을 안 눌러 고친 게 날아가던 문제)
+function sgAutoSave(now){
+  const id=T.open;if(id==null||!T.draft||MODE!=='staff')return;
+  clearTimeout(T.saveT);
+  const run=async()=>{T.saveT=null;const g=Object.assign({},T.draft,{final:true,gradedAt:new Date().toISOString()});
+    const m=String(T.open)===String(id)?$('gMsg'):null;
+    if(totalOf(g)==null){if(m)m.textContent='';return;}
+    if(m)m.textContent='저장 중…';const where=await writeGrade(id,g);
+    if(m&&String(T.open)===String(id))m.textContent=where==='db'?'확정됨':'이 기기에만 저장됨';if(T.gl)sgLiveDraw();};
+  T.saveRun=run;if(now)return run();T.saveT=setTimeout(run,600);
+}
 function updTot(){const e=$('gTot');if(!e)return;const t=totalOf(T.draft);e.textContent=t==null?'점수를 모두 고르면 합계가 나와요':`합계 ${t}점 / 20점`;}
 async function tUnlock(id,what){
   let sub=subOf(id);if(sub&&sub._light){try{sub=await arFull(id);}catch(e){alert('기록을 불러오지 못했어요: '+(e.message||e));return;}}

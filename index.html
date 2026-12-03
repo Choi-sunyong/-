@@ -336,6 +336,11 @@ body.cal-ev-dragging,body.cal-ev-dragging *{cursor:grabbing!important;user-selec
 .todo-check:checked::after{content:'';position:absolute;left:5px;top:1.5px;width:4.5px;height:8.5px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg);}
 .sch-day-input::placeholder{color:rgba(0,0,0,.4);opacity:1;}
 .dash-day-input::placeholder{color:#8a8a8a;opacity:1;}
+/* 대시보드 오른쪽 교사·학생 시간표: 달력 아래 끝까지 채움 */
+#homeColTt>.mini-card{flex:1 1 0;display:flex;flex-direction:column;min-height:0}
+#homeColTt #myTimetableGrid,#homeColTt #gradeTimetableBox{flex:1;min-height:0}
+#homeColTt .tt-grid{grid-template-rows:auto repeat(7,minmax(0,1fr))}
+#homeColTt .tt-cell{min-height:0;padding-top:4px;padding-bottom:4px}
 .tt-grid{--tt-glow:88,150,205;display:grid;grid-template-columns:52px repeat(5,1fr);font-size:12px;background:linear-gradient(135deg,#f2f8fc 0%,#dcedf8 45%,#c2ddef 100%);border-radius:10px;overflow:hidden;max-width:92%;margin:0 auto;}
 .tt-grid.purple{--tt-glow:158,105,209;background:linear-gradient(135deg,#f8f4fc 0%,#ece0f7 45%,#dcc5f0 100%);}
 .tt-cell{border:none;border-bottom:1.5px solid #333;border-right:1.5px solid #333;padding:9px 4px;min-height:48px;text-align:center;cursor:pointer;display:flex;align-items:center;justify-content:center;background:transparent;font-size:13px;}
@@ -8602,7 +8607,7 @@ function mountHomeDashboard(){
   if(!calYear){calYear=now.getFullYear();calMonth=now.getMonth()+1;}
   document.getElementById('app2Content').innerHTML=`
   <div class="home-wrap">
-    <div class="home-grid" style="grid-template-columns:60fr 20fr 20fr;grid-template-rows:auto auto;grid-template-areas:'weather meal tt' 'cal mid tt';gap:16px;margin-bottom:16px;align-items:stretch;">
+    <div class="home-grid" style="grid-template-columns:60fr 20fr 20fr;grid-template-rows:auto auto;grid-template-areas:'weather meal tt' 'cal mid tt';gap:16px;margin-bottom:0;align-items:stretch;">
       <div class="home-card" id="weatherCard" style="grid-area:weather;margin-bottom:0;padding:13px 16px;background:linear-gradient(90deg,#eef8ff 0%,#cfe9fb 45%,#9cd2f2 75%,#79c2ec 100%);border:1px solid #bfe0f7;transition:background 1.2s ease;min-width:0;overflow:hidden;align-self:start;">
         <div style="display:flex;align-items:center;gap:18px;background:rgba(15,20,35,.14);border-radius:14px;padding:10px 16px;">
           <div style="flex-shrink:0;text-align:center;">
@@ -8675,6 +8680,7 @@ function mountHomeDashboard(){
     </div>
   </div>`;
   renderCalDowRow();
+  try{new ResizeObserver(()=>syncHomeColHeights()).observe(document.getElementById('weatherCard'));}catch(e){} // 날씨가 늦게 채워져 높이가 바뀌면 다시 맞춤
   loadCalendarMonth();
   loadDashStudentWidget();
   loadMealWidget();
@@ -8822,7 +8828,7 @@ async function loadCalendarMonth(){
     // 띠 마진만큼 못 늘려서 다음 주(행)로 밑줄이 넘쳐 흐르는 문제를 막음
     const rowMinH=104+(laneCountByRow[row0]||0)*CAL_PILL_SLOT_H;
     const lastRowStyle=row0===totalRows-1?'border-bottom:none;':'';
-    const gridPos=`grid-row:${row0+1};grid-column:${(idx%7)+1};min-height:${rowMinH}px;${lastRowStyle}`;
+    const gridPos=`grid-row:${row0+1};grid-column:${(idx%7)+1};min-height:calc(var(--dash-row,104px) + ${rowMinH-104}px);${lastRowStyle}`; // --dash-row: 화면 높이에 맞춰 syncHomeColHeights가 정함
     if(c.other){
       const oDateDash=`${c.oy}-${String(c.om).padStart(2,'0')}-${String(c.dnum).padStart(2,'0')}`;
       const oPills=renderOtherMonthPillsHtml(byDate[c.ymd]);
@@ -8844,10 +8850,18 @@ async function loadCalendarMonth(){
   }).join('') + bars.map(b=>renderRunBarHtml(b,'dash')).join('');
   syncHomeColHeights();
 }
-function syncHomeColHeights(){
+function syncHomeColHeights(fit){
   const cal=document.getElementById('homeColCal');
   const mid=document.getElementById('homeColMid');
   if(!cal||!mid)return;
+  // 대시보드가 화면 높이에 딱 맞게(옆 스크롤 없이): 달력 한 주 칸 높이를 남는/넘치는 만큼 조절
+  if(fit!==false){const g=document.getElementById('calDaysGrid');let sc=cal.parentElement;
+    while(sc&&sc!==document.body){const oy=getComputedStyle(sc).overflowY;if((oy==='auto'||oy==='scroll')&&sc.clientHeight)break;sc=sc.parentElement;}
+    if(!sc||sc===document.body)sc=document.scrollingElement;
+    if(g&&sc){const rows=Math.max(1,Math.round(g.children.length?Math.max(...[...g.querySelectorAll('.cal-day')].map(d=>parseInt(d.style.gridRow)||1)):5));
+      const top=sc===document.scrollingElement?0:sc.getBoundingClientRect().top,bottom=cal.getBoundingClientRect().bottom-top+sc.scrollTop,pad=16;
+      const cur=parseFloat(g.style.getPropertyValue('--dash-row'))||104,nb=Math.max(64,Math.min(170,cur+(sc.clientHeight-pad-bottom)/rows));
+      if(Math.abs(nb-cur)>0.5){g.style.setProperty('--dash-row',nb+'px');}}}
   const calH=cal.offsetHeight;
   mid.style.height=calH+'px';
   const weather=document.getElementById('weatherCard');
@@ -8861,7 +8875,7 @@ function syncHomeColHeights(){
 }
 if(!window._homeColHeightResizeBound){
   window._homeColHeightResizeBound=true;
-  window.addEventListener('resize',()=>syncHomeColHeights());
+  window.addEventListener('resize',()=>{const g=document.getElementById('calDaysGrid');if(g)g.style.removeProperty('--dash-row');syncHomeColHeights();});
 }
 
 let calDayNewKind='todo';

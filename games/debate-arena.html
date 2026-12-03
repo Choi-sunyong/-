@@ -500,6 +500,7 @@ const isPractice=()=>CFG.mode==='practice';
 const topicList=()=>isPractice()?TOPICS_PRACTICE:TOPICS;
 // 상대방을 맡을 AI: claude(구독→Anthropic API) / gemma(Gemma 4, Gemini API 키) / gemini. 설정 없으면 연습은 gemma, 수행평가는 claude
 const ENGINES=[['claude','Claude'],['gemma','Gemma 4'],['gemini','Gemini']];
+const arTgtAvg=()=>+CFG.avg>0?+CFG.avg:15;  // AI 채점 목표 평균(20점 만점), 환경설정에서 바꿈 (2026-12-03)
 const aiEngine=()=>CFG.engine||(isPractice()?'gemma':'claude');
 const RUBRIC={
   e1:{name:'입장과 근거 및 예상 반론 준비하기',max:9,levels:[
@@ -624,7 +625,7 @@ function readCfg(html){
     items.forEach(it=>{
       if(it.q==='__arena_open')cfg.open=(it.a||[]).map(String);
       else if(it.q==='__arena_openj'){try{cfg.open=(JSON.parse(it.a[0])||[]).map(String);}catch(e){}}
-      else if(it.q==='__arena_set'){try{const o=JSON.parse(it.a[0]);cfg._set=true;['minT','maxT','mins'].forEach(k=>{if(+o[k]>0)cfg[k]=+o[k];});}catch(e){}}
+      else if(it.q==='__arena_set'){try{const o=JSON.parse(it.a[0]);cfg._set=true;['minT','maxT','mins','avg'].forEach(k=>{if(+o[k]>0)cfg[k]=+o[k];});}catch(e){}}
       else if(it.q==='__arena_mode')cfg.mode=String((it.a||[])[0]||'');
       else if(it.q==='__arena_engine')cfg.engine=String((it.a||[])[0]||'');
       else if(it.q==='__arena_leave')cfg.leave=String((it.a||[])[0]||'');
@@ -650,7 +651,7 @@ function cfgChunk(L){
 function cfgList(c){return cfgChunk(cfgList0(c));}
 function cfgList0(c){
   const L=[];if(c.mode)L.push({q:'__arena_mode',a:[c.mode]});if(c.engine)L.push({q:'__arena_engine',a:[c.engine]});if(c.leave)L.push({q:'__arena_leave',a:[c.leave]});if(c.live)L.push({q:'__arena_live',a:[c.live]});if(c.reveal)L.push({q:'__arena_reveal',a:[c.reveal]});if(c.custom)L.push({q:'__arena_custom',a:[c.custom]});if(c.intro)L.push({q:'__arena_intro',a:[c.intro]});if(c.auto||(c.sched||[]).length)L.push({q:'__arena_auto',a:[JSON.stringify({on:c.auto==='on',sched:c.sched||[],times:c.times||{}})]});if(c.extra&&Object.keys(c.extra).length)L.push({q:'__arena_extra',a:[JSON.stringify(c.extra)]});if(c.solo&&Object.keys(c.solo).length)L.push({q:'__arena_solo',a:[JSON.stringify(c.solo)]});if((c.open||[]).length)L.push(c.open.length<=6?{q:'__arena_open',a:c.open.slice()}:{q:'__arena_openj',a:[JSON.stringify(c.open)]});
-  L.push({q:'__arena_set',a:[JSON.stringify({minT:c.minT,maxT:c.maxT,mins:c.mins})]});return L;
+  L.push({q:'__arena_set',a:[JSON.stringify({minT:c.minT,maxT:c.maxT,mins:c.mins,avg:c.avg})]});return L;
 }
 // 시간표 자동이 켜져 있으면 시간표만 따름(수동으로 연 반도 수업 끝나면 닫힘). 보충은 학생별 개별 열기로
 function openFor(cls){if(CFG.auto==='on')return autoOpenFor(cls);return (CFG.open||[]).includes('*')||(CFG.open||[]).includes(cls);}
@@ -1775,6 +1776,7 @@ function arSetOpen(){
         <label class="cf"><span>라운드당 최소 발언</span><span class="num"><input type="number" id="cfMin" min="1" max="10" value="${minT()}">번</span></label>
         <label class="cf"><span>라운드당 최대 발언</span><span class="num"><input type="number" id="cfMax" min="2" max="15" value="${maxT()}">번</span></label>
         <label class="cf"><span>라운드 권장 시간</span><span class="num"><input type="number" id="cfMins" min="3" max="40" value="${roundMins()}">분</span></label>
+        <label class="cf"><span>AI 채점 목표 평균</span><span class="num"><input type="number" id="cfAvg" min="8" max="20" step="0.5" value="${arTgtAvg()}">점</span></label>
         <label class="cf"><span>상대방 AI</span><select id="cfEng">${ENGINES.map(([k,l])=>`<option value="${k}" ${aiEngine()===k?'selected':''}>${l}</option>`).join('')}</select></label>
       </div>
       <div class="cfg-t">
@@ -1909,9 +1911,10 @@ function extraAdd(id){const i=$('exCf');if(!i||i.value.split(' ').join('').trim(
 function cfgPing(){try{monJoin();if(monAsk){if(monAsk.httpSend)monAsk.httpSend('cfg',{at:Date.now()}).catch(()=>{});else monAsk.send({type:'broadcast',event:'cfg',payload:{}});}}catch(e){}}
 function saveSettings(){
   const v=id=>Math.round(+($(id)||{}).value||0);
-  let mn=v('cfMin'),mx=v('cfMax'),mi=v('cfMins');
+  let mn=v('cfMin'),mx=v('cfMax'),mi=v('cfMins'),av=+(($('cfAvg')||{}).value||15);
+  if(!(av>=8&&av<=20)){alert('목표 평균은 8점에서 20점 사이로 적어 주세요.');return;}
   if(!(mn>=1&&mx>=mn&&mi>=3)){alert('최소 발언은 1 이상, 최대 발언은 최소 발언 이상, 시간은 3분 이상으로 적어 주세요.');return;}
-  saveCfg(Object.assign({},CFG,{minT:mn,maxT:mx,mins:mi,engine:($('cfEng')||{}).value||aiEngine(),live:($('cfLive')||{}).checked?'on':'off',leave:($('cfLeave')||{}).checked?'on':'off',reveal:($('cfReveal')||{}).checked?'on':'off',custom:($('cfCustom')||{}).checked?'on':'off'}),$('gateMsg'));
+  saveCfg(Object.assign({},CFG,{minT:mn,maxT:mx,mins:mi,avg:av,engine:($('cfEng')||{}).value||aiEngine(),live:($('cfLive')||{}).checked?'on':'off',leave:($('cfLeave')||{}).checked?'on':'off',reveal:($('cfReveal')||{}).checked?'on':'off',custom:($('cfCustom')||{}).checked?'on':'off'}),$('gateMsg'));
 }
 function startDemo(){clearInterval(T.polling);MODE='demo';S=freshState();ID=Object.assign({},ID,{student:{name:'선생님'}});render();}
 
@@ -2045,7 +2048,7 @@ ${SG_FLOW}
 - 채점 강도는 준엄격이다. 출발점은 언제나 '보통' 수준(e1 7점, e2 6점, e3 1점)이다. 거기서 위로 올릴 근거가 학생 글에 분명히 있을 때만 올리고, 기준 요소가 분명히 빠졌을 때만 내린다. 확신이 없으면 보통 수준에 둔다.
 - 최고 수준(e1 9점, e2 8점, e3 3점)은 그 수준의 기준 문구에 든 요소가 '전부' 학생 글에서 직접 확인될 때만 준다. 하나라도 약하거나 일반론이면 최고 수준이 아니다. 성실하고 무난한 글은 최고 수준이 아니라 보통 수준이다.
 - 세 요소 모두 최고 수준(20점 만점)은 아주 드물다(반에 한두 명). 세 요소를 다시 확인하고, 그래도 모두 해당할 때만 준다.
-- 점수 분포 목표: 반 평균이 20점 만점에 15점 안팎. 대략 e1은 9점 20%·7점 55%·5점 20%·3점 5%, e2는 8점 15%·6점 60%·4점 20%·2점 5%, e3은 3점 50%·1점 50%. 이 비율은 '보통 학생이 어디에 오는지'에 대한 감각이다.
+- 점수 분포 목표: ${arTgtAvg()===15?"반 평균이 20점 만점에 15점 안팎. 대략 e1은 9점 20%·7점 55%·5점 20%·3점 5%, e2는 8점 15%·6점 60%·4점 20%·2점 5%, e3은 3점 50%·1점 50%. 이 비율은 '보통 학생이 어디에 오는지'에 대한 감각이다.":`반 평균이 20점 만점에 ${arTgtAvg()}점 안팎. ${arTgtAvg()>15?'기준표 수준을 지키되, 보통 학생도 한 단계 위 수준의 요소가 보이면 너그럽게 올려 준다':'기준표 수준을 지키되, 한 단계 위 수준은 그 요소가 분명할 때만 주고 애매하면 아래 수준에 둔다'}. 이 평균은 '보통 학생이 어디에 오는지'에 대한 감각이다.`}
 - e1 9점은 근거가 이 쟁점에만 해당하는 구체적 사례·통계·개념으로 뒷받침되고, 예상 반론이 상대가 실제로 들고나올 구체적 논거일 때만 준다. 일반론('~하면 좋다', '피해가 생긴다') 수준의 근거나 한 줄짜리 반론이면 7점 이하.
 - e2 8점은 재토론에서 반대편 논리를 정확히 펼치고, 조정 메모에서 준비지와 비교해 입장·근거가 실제로 달라진 내용이 구체적으로 확인될 때만 준다. 조정 메모가 '상대도 일리 있다' 수준의 인정에 그치고 무엇을 바꿨는지 없으면 4점 이하.
 - e3 3점은 (1) 바뀜/유지의 이유가 토론에서 실제로 오간 특정 논점을 짚고, (2) 그 이유가 구체적이며, (3) 최종 입장과 일관될 때만 준다. 토론 내용과 상관없는 일반 의견이나 새 아이디어만 덧붙였거나, 이유가 모호하면 1점.

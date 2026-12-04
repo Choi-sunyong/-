@@ -47,6 +47,13 @@
   .kv dd{margin:0;white-space:pre-wrap;line-height:1.75;font-size:15.5px;color:var(--ink)}
   .rsec{padding:16px 0 4px;border-top:1px solid var(--line)}
   .rsec:first-of-type{border-top:0;padding-top:0}
+  .rjump{cursor:pointer;padding:0 2px;background:linear-gradient(transparent 58%,#FFE88A 58%);border-radius:2px}
+  .rjump.on{background:linear-gradient(transparent 40%,#F5C842 40%)}
+  .kv{border-radius:8px;scroll-margin-top:18px;transition:background .4s,box-shadow .4s}
+  .kv.hl{background:#FFF8D6;box-shadow:0 0 0 5px #FFF8D6,0 0 0 6px #F5D76E}
+  .kv.pulse{animation:giPulse 1.2s ease-out}
+  @keyframes giPulse{0%{box-shadow:0 0 0 5px #FFE88A,0 0 0 9px #F5C842}100%{box-shadow:0 0 0 5px #FFF8D6,0 0 0 6px #F5D76E}}
+  q.qj{cursor:pointer}q.qj:hover{text-decoration:underline}
   .rsec>h3{margin:0 0 12px;font-size:15px;font-weight:800;color:var(--ink)}
   .kv dd.empty{color:#C5CBD6}
   .el h3{font-size:14px;font-weight:800;margin:0 0 6px;display:flex;align-items:center;gap:8px}
@@ -323,7 +330,7 @@ function giHl(raw,marks){
   R.forEach(r=>{out+=giEsc(raw.slice(p,r.s))+`<mark class="hl-${r.m.c==='bad'?'bad':'good'}" title="${giEsc((GI_RUB[r.m.k]?GI_RUB[r.m.k].short+' ':'')+(r.m.why||''))}">${giEsc(raw.slice(r.s,r.e))}</mark>`;p=r.e;});
   return out+giEsc(raw.slice(p));
 }
-function giKv(lb,v,marks){return `<dl class="kv"><dt>${lb}</dt><dd class="${giHas(v)?'':'empty'}">${giHas(v)?giHl(v,marks):'(비어 있음)'}</dd></dl>`;}
+function giKv(lb,v,marks,ks){return `<dl class="kv"${ks?` data-k="${ks}"`:''}><dt>${lb}</dt><dd class="${giHas(v)?'':'empty'}">${giHas(v)?giHl(v,marks):'(비어 있음)'}</dd></dl>`;}
 function giSrcs(f){return [1,2,3,4].filter(i=>giHas(f['s'+i+'src'])||giHas(f['s'+i+'sum']));}
 
 /* ---------- 화면 (윤리 토론장 채점 화면과 같은 구성, 2026-12-04) ---------- */
@@ -334,24 +341,40 @@ function giSubOk(id){const sb=giSubs[id];return !!(sb&&sb.submitted);}
 function giStCell(sb){return !sb?['미시작','no']:sb.submitted?['제출 완료','done']:['작성 중','mid2'];}
 function giRecHtml(s){
   const f=giF(s.id),o=giState.students[s.id]||{},ai=o.ai||null,mk=(ai&&ai.marks)||[];
-  const src=giSrcs(f).map(i=>giKv('자료 '+i+(giHas(f['s'+i+'type'])?' ('+giEsc(f['s'+i+'type'])+')':''),[f['s'+i+'src'],f['s'+i+'sum']].filter(giHas).join('\n'),mk)).join('')||giKv('뒷받침 자료','');
-  const th=n=>giKv(n+'번째 사상가'+(giHas(f['t'+n+'name'])?' '+giEsc(f['t'+n+'name']):''),[giHas(f['t'+n+'claim'])?'핵심 주장: '+f['t'+n+'claim']:'',giHas(f['t'+n+'sol'])?'해결 방안: '+f['t'+n+'sol']:''].filter(Boolean).join('\n'),mk);
-  const cp=n=>giHas(f['c'+n+'name'])||giHas(f['c'+n+'pro'])||giHas(f['c'+n+'con'])?giKv('비교 '+giEsc(f['c'+n+'name']||n),[giHas(f['c'+n+'pro'])?'장점: '+f['c'+n+'pro']:'',giHas(f['c'+n+'con'])?'단점: '+f['c'+n+'con']:''].filter(Boolean).join('\n'),mk):'';
+  const src=giSrcs(f).map(i=>giKv('자료 '+i+(giHas(f['s'+i+'type'])?' ('+giEsc(f['s'+i+'type'])+')':''),[f['s'+i+'src'],f['s'+i+'sum']].filter(giHas).join('\n'),mk,'e1')).join('')||giKv('뒷받침 자료','',null,'e1');
+  const th=n=>giKv(n+'번째 사상가'+(giHas(f['t'+n+'name'])?' '+giEsc(f['t'+n+'name']):''),[giHas(f['t'+n+'claim'])?'핵심 주장: '+f['t'+n+'claim']:'',giHas(f['t'+n+'sol'])?'해결 방안: '+f['t'+n+'sol']:''].filter(Boolean).join('\n'),mk,'e2');
+  const cp=n=>giHas(f['c'+n+'name'])||giHas(f['c'+n+'pro'])||giHas(f['c'+n+'con'])?giKv('비교 '+giEsc(f['c'+n+'name']||n),[giHas(f['c'+n+'pro'])?'장점: '+f['c'+n+'pro']:'',giHas(f['c'+n+'con'])?'단점: '+f['c'+n+'con']:''].filter(Boolean).join('\n'),mk,'e2'):'';
   return `${mk.length?`<div class="hl-leg"><span class="g1">우수 ${mk.filter(m=>m.c!=='bad').length}</span><span class="b1">미흡 ${mk.filter(m=>m.c==='bad').length}</span></div>`:''}
-    <section class="rsec"><h3>1. 딜레마 사례 파악</h3>${giKv('관심 분야',f.field,mk)}${giKv('딜레마 사례',f.case,mk)}${giKv('충돌하는 가치',[f.valA,f.valB].filter(giHas).join('  vs  '),mk)}
-    ${giKv('입장 A',[f.posA,giHas(f.grA)?'근거: '+f.grA:''].filter(giHas).join('\n'),mk)}${giKv('입장 B',[f.posB,giHas(f.grB)?'근거: '+f.grB:''].filter(giHas).join('\n'),mk)}
-    ${src}${giKv('딜레마의 발생 원인',f.cause,mk)}</section>
-    <section class="rsec"><h3>2. 해결방안</h3>${th(1)}${th(2)}${cp(1)}${cp(2)}${giKv('내가 지지하는 관점',f.support,mk)}${giKv('지지하는 이유',f.reason,mk)}</section>
-    <section class="rsec"><h3>3. 윤리강령 선언문</h3>${giKv('나만의 윤리강령 선언문',f.pledge,mk)}</section>`;
+    <section class="rsec"><h3>1. 딜레마 사례 파악</h3>${giKv('관심 분야',f.field,mk,'e1')}${giKv('딜레마 사례',f.case,mk,'e1')}${giKv('충돌하는 가치',[f.valA,f.valB].filter(giHas).join('  vs  '),mk,'e1 e3')}
+    ${giKv('입장 A',[f.posA,giHas(f.grA)?'근거: '+f.grA:''].filter(giHas).join('\n'),mk,'e3')}${giKv('입장 B',[f.posB,giHas(f.grB)?'근거: '+f.grB:''].filter(giHas).join('\n'),mk,'e3')}
+    ${src}${giKv('딜레마의 발생 원인',f.cause,mk,'e3')}</section>
+    <section class="rsec"><h3>2. 해결방안</h3>${th(1)}${th(2)}${cp(1)}${cp(2)}${giKv('내가 지지하는 관점',f.support,mk,'e2')}${giKv('지지하는 이유',f.reason,mk,'e2')}</section>
+    <section class="rsec"><h3>3. 윤리강령 선언문</h3>${giKv('나만의 윤리강령 선언문',f.pledge,mk,'e4')}</section>`;
 }
 function giElHtml(id,k,o,ai){
   const R=GI_RUB[k],a=ai&&ai[k],cur=o.sp?null:o[k],cm=o.comments&&o.comments[k]!=null?o.comments[k]:(a&&a.comment)||'';
-  return `<div class="el"><b>${R.name}</b> <span class="hint">(${R.max}점)</span>
+  return `<div class="el"><b class="rjump" data-k="${k}" onclick="giJump('${k}')">${R.name}</b> <span class="hint">(${R.max}점)</span>
     ${R.lv.map(([pt,d])=>`<label class="lv ${a&&+a.level===pt?'ai':''}"><input type="radio" name="g_${k}" ${cur!=null&&cur!==''&&+cur===pt?'checked':''} onchange="giSet(${id},'${k}',${pt})"><span class="pt">${pt}</span><span>${giEsc(d)}</span></label>`).join('')}
-    ${a?`<div class="aibox"><b>AI 제안 ${giEsc(a.level)}점</b> · ${giEsc(a.reason||'')}${(a.quotes||[]).map(q=>`<q>${giEsc(q)}</q>`).join('')}</div>`:''}
+    ${a?`<div class="aibox"><b>AI 제안 ${giEsc(a.level)}점</b> · ${giEsc(a.reason||'')}${(a.quotes||[]).map(q=>`<q class="qj" onclick="giQJump(this,'${k}')">${giEsc(q)}</q>`).join('')}</div>`:''}
     <label class="fl" style="font-size:13px">학생에게 보여 줄 코멘트</label>
     <textarea class="cmt sgauto" id="giCm_${k}" rows="2" style="resize:none;overflow:hidden" oninput="giCmt(${id},'${k}',this.value);giAutoH(this)">${giEsc(cm)}</textarea>
     <div class="sgwhy"><input id="giWhy_${k}" placeholder="이유" onkeydown="if(event.key==='Enter'){event.preventDefault();giRewrite(${id},'${k}')}"><button class="btn ghost sm" id="giWhyB_${k}" onclick="giRewrite(${id},'${k}')">코멘트 반영</button></div></div>`;
+}
+function giJump(k){
+  const els=[...document.querySelectorAll('#drawer .kv[data-k~="'+k+'"]')];if(!els.length)return;
+  document.querySelectorAll('#drawer .kv.hl').forEach(x=>x.classList.remove('hl','pulse'));
+  document.querySelectorAll('#drawer .rjump.on').forEach(x=>x.classList.remove('on'));
+  const b=document.querySelector('#drawer .rjump[data-k="'+k+'"]');if(b)b.classList.add('on');
+  els.forEach(x=>{x.classList.add('hl');void x.offsetWidth;x.classList.add('pulse');});
+  els[0].scrollIntoView({behavior:'smooth',block:'start'});
+}
+function giQJump(el,k){
+  const q=giHlNorm(el.textContent);const key=q.slice(0,14);
+  const dd=[...document.querySelectorAll('#drawer .kv dd')].find(d=>key&&d.textContent.includes(key));
+  if(!dd){giJump(k);return;}
+  document.querySelectorAll('#drawer .kv.hl').forEach(x=>x.classList.remove('hl','pulse'));
+  const kv=dd.closest('.kv');kv.classList.add('hl');void kv.offsetWidth;kv.classList.add('pulse');
+  kv.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function giAutoH(t){t.style.height='auto';t.style.height=(t.scrollHeight+2)+'px';}
 function giTotTxt(id){const sc=giScore(id);return sc.full?`합계 ${sc.total}점 / 20점`:'점수를 모두 고르면 합계가 나와요';}

@@ -20195,10 +20195,33 @@ async function wsOpenGroupSettings(w){
   </div>`;
   (document.getElementById('app')||document.body).appendChild(d);
 }
+// 채점 도구가 있는 수행평가(1차 inquiry1, 3차 campaign3 등): 톱니를 누르면 팝업 없이 바로 환경설정 창(채점, 3차는 모둠 구성) (2026-12-04)
+function wsGsSrc(w,tab){
+  const gh=String(w.custom_html||'').slice(0,400);
+  if(tab==='group')return '/campaign-groups.html?ws='+w.id;
+  return (/data-ws-grade=["']campaign3["']/.test(gh)?'/grade-campaign.html':/data-ws-grade=["']inquiry1["']/.test(gh)?'/grade-inquiry.html':'/grade.html')+'?ws='+w.id;
+}
+function wsGsOpen(w,tab){
+  const gh=String(w.custom_html||'').slice(0,400),hasGroup=/data-ws-grade=["']campaign3["']/.test(gh);
+  let t=tab;if(!t){try{t=localStorage.getItem('wsGsTab_'+w.id)||'grade';}catch(e){t='grade';}}if(t==='group'&&!hasGroup)t='grade';
+  try{localStorage.setItem('wsGsTab_'+w.id,t);}catch(e){}
+  closeModal();
+  const tb=(k,l)=>`<button class="ct2-btn" onclick="wsGsOpen((wsScreenData||[]).find(x=>x.id===${w.id}),'${k}')" style="${t===k?'background:#1a1a2e;color:#fff;border-color:#1a1a2e;':''}">${l}</button>`;
+  const d=document.createElement('div');d.className='modal-bg';d.id='mc';d.onclick=e=>{if(e.target===d)closeModal();};
+  d.innerHTML=`<div class="modal" style="width:min(1440px,97vw);max-width:none;padding:16px 18px 14px;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><h3 style="margin:0 6px 0 0;">환경설정</h3>
+      ${hasGroup?tb('grade','채점')+tb('group','모둠 구성'):''}<span style="flex:1"></span>
+      ${wsMonCanLive(w)?`<span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;">모니터링<span id="wsSetMon">${wsMonPill(w.id)}</span></span>`:''}
+      <button class="ct2-btn" onclick="closeModal()">닫기</button></div>
+    <iframe src="${wsGsSrc(w,t)}" allow="fullscreen" allowfullscreen style="width:100%;height:82vh;border:0;border-radius:12px;background:#F5F5F7;display:block;"></iframe>
+  </div>`;
+  (document.getElementById('app')||document.body).appendChild(d);
+}
 function wsOpenCardSettings(id,btn){
   document.getElementById('wsSetPop')?.remove();
   const w=(wsScreenData||[]).find(x=>x.id===id);if(!w)return;
-  if(/data-ws-grade=["']campaign3["']|data-ws-survey/.test(String(w.custom_html||'').slice(0,400))){wsOpenGroupSettings(w);return;}
+  if(/data-ws-grade=/.test(String(w.custom_html||'').slice(0,400))){wsGsOpen(w);return;}
+  if(/data-ws-survey/.test(String(w.custom_html||'').slice(0,400))){wsOpenGroupSettings(w);return;}
   // 토론장: 메뉴가 '토론장 설정' 하나뿐이면 팝업 없이 바로 환경설정 창을 엶 (2026-12-03)
   if(wsIsArena(w)&&!wsMonCanLive(w)){try{localStorage.setItem('arena_settings_open',String(id))}catch(e){};openWorksheetTeacherView(id);return;}
   const d=document.createElement('div');d.id='wsSetPop';

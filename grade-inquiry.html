@@ -71,12 +71,12 @@
   .cmt{width:100%;margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;line-height:1.5;resize:vertical;min-height:58px;background:#fff;color:var(--ink)}
   .cmt:focus{outline:none;border-color:var(--ink)}
   .fl{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-top:6px}
-  mark{border-radius:2px;padding:0 1px;cursor:help}
-  mark.hl-good{background:#D7F5DD}
-  mark.hl-bad{background:#FDDCDC}
-  .hl-leg{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-bottom:10px}
-  .hl-leg span{padding:2px 8px;border-radius:999px;font-weight:700}
-  .hl-leg .g1{background:#D7F5DD;color:#1d6b35}.hl-leg .b1{background:#FDDCDC;color:#a61b1b}
+  mark.hl-good,mark.hl-bad{background:none;padding:0;font-weight:600;cursor:help}
+  mark.hl-good{color:#15803D}mark.hl-bad{color:#C62828}
+  .gate{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;background:#fff;border:1px solid var(--line);margin-bottom:12px}
+  .gate b{font-size:14px}
+  .hl-leg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;padding:8px 10px;background:#FAFBFC;border:1px solid var(--line);border-radius:10px;margin-bottom:14px}
+  .hl-c{font-weight:700;margin-right:10px}.hl-c.good{color:#15803D}.hl-c.bad{color:#C62828}
   select{font:inherit;font-size:13.5px;font-weight:600;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:84px}
   .tot{font-size:17px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
   .tot.part{color:#C5CBD6}
@@ -229,7 +229,7 @@ textarea.sgnew{animation:gRise .8s cubic-bezier(.22,.9,.25,1)}
 </head>
 <body>
 <div class="wrap">
-<div class="top"><span class="brand" id="ttl">1차 수행평가 채점</span><span class="who" id="who"></span><span class="sp"></span><span id="saveMsg"></span><label class="tg" id="giMonW" hidden><input type="checkbox" id="giMon" onchange="giMonSet(this)"><i></i>모니터링</label><button class="btn ghost sm" onclick="giReload()">새로고침</button></div>
+<div class="top"><span class="brand" id="ttl">1차 수행평가 채점</span><span class="who" id="who"></span><span class="sp"></span><span id="saveMsg"></span><label class="tg" id="giMonW" hidden><input type="checkbox" id="giMon" onchange="giMonSet(this)"><i></i>모니터링</label><button class="btn ghost sm" onclick="giReload()">새로고침</button><button class="btn ghost sm" id="giDemo" hidden onclick="giDemo()">학생 화면 체험</button></div>
 <div class="tabs" id="tabs"></div>
 <div class="tbar"><button class="btn sm" id="bulkBtn" onclick="giBulk()" disabled>AI 채점</button><button class="btn ghost sm" onclick="giCsv()">점수 CSV 내려받기</button><span id="bulkMsg"></span></div>
 <main id="main"><div class="center">불러오는 중…</div></main>
@@ -299,7 +299,7 @@ async function giReload(first){
   const cls=[...new Set(giStu.map(s=>s.class_name))].sort();
   if(!cls.includes(giCls))giCls=cls.find(c=>giStu.some(s=>s.class_name===c&&giSubs[s.id]))||cls[0]||'';
   document.getElementById('tabs').innerHTML=cls.map(c=>`<button class="tab${c===giCls?' on':''}" onclick="giTab('${giEsc(c)}')">${giEsc(c)}</button>`).join('');
-  giRender();
+  giRender();setTimeout(giResume,0);
 }
 function giTab(c){giCls=c;document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.textContent===c));giRender();}
 function giSave(){
@@ -344,7 +344,7 @@ function giRecHtml(s){
   const src=giSrcs(f).map(i=>giKv('자료 '+i+(giHas(f['s'+i+'type'])?' ('+giEsc(f['s'+i+'type'])+')':''),[f['s'+i+'src'],f['s'+i+'sum']].filter(giHas).join('\n'),mk,'e1')).join('')||giKv('뒷받침 자료','',null,'e1');
   const th=n=>giKv(n+'번째 사상가'+(giHas(f['t'+n+'name'])?' '+giEsc(f['t'+n+'name']):''),[giHas(f['t'+n+'claim'])?'핵심 주장: '+f['t'+n+'claim']:'',giHas(f['t'+n+'sol'])?'해결 방안: '+f['t'+n+'sol']:''].filter(Boolean).join('\n'),mk,'e2');
   const cp=n=>giHas(f['c'+n+'name'])||giHas(f['c'+n+'pro'])||giHas(f['c'+n+'con'])?giKv('비교 '+giEsc(f['c'+n+'name']||n),[giHas(f['c'+n+'pro'])?'장점: '+f['c'+n+'pro']:'',giHas(f['c'+n+'con'])?'단점: '+f['c'+n+'con']:''].filter(Boolean).join('\n'),mk,'e2'):'';
-  return `${mk.length?`<div class="hl-leg"><span class="g1">우수 ${mk.filter(m=>m.c!=='bad').length}</span><span class="b1">미흡 ${mk.filter(m=>m.c==='bad').length}</span></div>`:''}
+  return `${mk.length?`<div class="hl-leg"><span class="hl-c good">우수 <b id="hlNg">0</b></span><span class="hl-c bad">미흡 <b id="hlNb">0</b></span></div>`:ai?`<div class="hl-leg"><span class="sp" style="flex:1"></span><button class="btn ghost sm" id="mkBtn" onclick="giMarksOne(${s.id})">형광펜 칠하기</button></div>`:''}
     <section class="rsec"><h3>1. 딜레마 사례 파악</h3>${giKv('관심 분야',f.field,mk,'e1')}${giKv('딜레마 사례',f.case,mk,'e1')}${giKv('충돌하는 가치',[f.valA,f.valB].filter(giHas).join('  vs  '),mk,'e1 e3')}
     ${giKv('입장 A',[f.posA,giHas(f.grA)?'근거: '+f.grA:''].filter(giHas).join('\n'),mk,'e3')}${giKv('입장 B',[f.posB,giHas(f.grB)?'근거: '+f.grB:''].filter(giHas).join('\n'),mk,'e3')}
     ${src}${giKv('딜레마의 발생 원인',f.cause,mk,'e3')}</section>
@@ -383,6 +383,7 @@ function giOpenStu(id){
   const sb=giSubs[id],o=giState.students[id]||{},ai=o.ai||null,stale=ai&&sb&&sb.updated_at>ai.at;
   const d=document.createElement('div');d.className='drawer';d.id='drawer';d.onclick=e=>{if(e.target===d)giCloseStu();};
   d.innerHTML=`<div class="pane"><div class="top"><span class="brand">${giEsc(s.number||'')}번 ${giEsc(s.name)}</span><span class="who">${giEsc(s.class_name)}${sb&&sb.submitted_at?' · 제출 '+new Date(sb.submitted_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span><span class="sp"></span><button class="btn ghost sm" onclick="giCloseStu()">닫기</button></div>
+    ${sb&&sb.submitted?`<div class="gate"><b>제출했어요</b><span class="sp" style="flex:1"></span><button class="btn ghost sm" onclick="giReopenSub(${id})">다시 고칠 수 있게 열기</button></div>`:''}
     <div class="split"><div class="card rec">${sb?giRecHtml(s):'<p class="hint">아직 시작하지 않았어요.</p>'}</div>
     <div class="card sticky" id="gradeCard">
       <div class="row"><h2 style="margin:0">채점</h2>${stale?'<span class="warnpill">AI 제안 뒤 학생이 수정함</span>':''}<span class="sp" style="flex:1"></span><button class="btn ghost sm" id="aiOneBtn" ${sb&&giLen(giF(id))>0?'':'disabled'} onclick="giOne(${id})">${ai?'AI 제안 다시 받기':'AI 제안 받기'}</button></div>
@@ -391,7 +392,27 @@ function giOpenStu(id){
       <div class="el"><b>특수 처리</b><label class="lv"><input type="radio" name="g_sp" ${!o.sp?'checked':''} onchange="giSet(${id},'sp','')"><span class="pt"></span><span>없음</span></label>${Object.entries(GI_SP).map(([k,v])=>`<label class="lv"><input type="radio" name="g_sp" ${o.sp===k?'checked':''} onchange="giSet(${id},'sp','${k}')"><span class="pt">${v[0]}</span><span>${giEsc(v[1].replace(/\s*\(.*\)$/,''))}</span></label>`).join('')}</div>
       <div class="bar"><span class="score" id="gTot">${giTotTxt(id)}</span><span class="sp"></span><span class="hint" id="gMsg">${o.final?'확정됨':''}</span></div></div></div></div>`;
   giCloseStu(true);document.body.appendChild(d);document.body.classList.add('noscroll');document.documentElement.classList.add('noscroll');
-  setTimeout(()=>document.querySelectorAll('#drawer textarea.sgauto').forEach(giAutoH),0);
+  setTimeout(()=>{document.querySelectorAll('#drawer textarea.sgauto').forEach(giAutoH);giHlCount();},0);
+}
+function giHlCount(){const ms=[...document.querySelectorAll('#drawer mark')],g=document.getElementById('hlNg'),b=document.getElementById('hlNb');if(g)g.textContent=ms.filter(m=>m.classList.contains('hl-good')).length;if(b)b.textContent=ms.filter(m=>m.classList.contains('hl-bad')).length;}
+async function giReopenSub(id){
+  const s=giStu.find(x=>x.id===id);
+  if(!confirm(`${s?s.name:''} 학생이 다시 들어와서 고치고 다시 제출할 수 있게 할까요?\n쓴 내용은 그대로 남아요.`))return;
+  const{error}=await giSb.from('worksheet_submissions').update({submitted:false}).eq('worksheet_id',GI_WS).eq('student_id',id);
+  if(error){alert('바꾸지 못했어요: '+error.message);return;}
+  if(giSubs[id])giSubs[id].submitted=false;giRender();giReopen(id);
+}
+async function giMarksOne(id){
+  const b=document.getElementById('mkBtn');if(b){b.disabled=true;b.textContent='형광펜 칠하는 중...';}
+  const o=giState.students[id]||{},ai=o.ai||{};
+  const sys=`너는 고등학교 '윤리문제 탐구' 1차 수행평가의 채점 보조자다. 학생 글에서 교사가 채점할 때 눈여겨볼 구절을 형광펜으로 표시할 수 있게 골라 준다.
+평가요소: ${GI_KEYS.map(k=>`${k} ${GI_RUB[k].name}(${GI_RUB[k].max}점)`).join(' / ')}
+채점 판단(이 방향과 같게 표시):
+${GI_KEYS.map(k=>ai[k]?`${k} ${ai[k].level}점: ${ai[k].reason||''}`:'').filter(Boolean).join('\n')}
+규칙: q는 학생 글에서 글자 그대로 복사한 연속 구절(8~60자). c는 good 또는 bad. k는 e1~e4. why는 12자 안팎. 최고 수준이 아닌 요소에는 그 이유가 드러나는 구절을 bad로 최소 1개. 모두 4~10개.
+반드시 JSON만 출력: {"marks":[{"k":"e1","c":"good","q":"...","why":"..."}]}`;
+  try{const j=giJson(await giAsk(sys,giInput(id),1400));o.ai=Object.assign({},ai,{marks:giMarks(j.marks)});giState.students[id]=o;giSave();if(giOpenId===id)giReopen(id);}
+  catch(e){if(b){b.disabled=false;b.textContent='형광펜 다시 받기';}alert('형광펜을 받지 못했어요: '+(e.message||e));}
 }
 function giCloseStu(keep){
   const d=document.getElementById('drawer');if(d)d.remove();
@@ -513,7 +534,7 @@ function giLiveOpen(){
 }
 function giLiveDraw(){
   const G=giGl;if(!G)return;let b=document.getElementById('gLive');
-  if(!b){b=document.createElement('div');b.id='gLive';document.body.appendChild(b);}
+  if(!b){b=document.createElement('div');b.id='gLive';document.body.appendChild(b);giLiveFit(b);giLiveHook(b);}
   b.classList.toggle('fin',!!G.fin);
   const ls=b.querySelector('.gls'),keep=ls?ls.scrollTop:0;
   G.done.forEach(x=>{if(!x.ok)return;const o=giState.students[x.id]||{},sc=giScore(x.id);x.tot=sc.full?sc.total:null;x.lv=o.sp?'':GI_KEYS.map(k=>o[k]??'').join('·');});
@@ -645,10 +666,23 @@ function giBulk(){
   m.querySelector('.sggo').onclick=()=>{const k=m.dataset.k;m.remove();giBulkRun(k==='all');};
   pick(nNew?'new':'all');document.body.appendChild(m);
 }
-async function giBulkRun(all){
-  if(giBusy)return;const targets=giPool(!!all);if(!targets.length)return;
+const GI_JOB=()=>'giJob_'+GI_WS;
+function giJob(v){try{if(v===null)localStorage.removeItem(GI_JOB());else if(v)localStorage.setItem(GI_JOB(),JSON.stringify(v));else return JSON.parse(localStorage.getItem(GI_JOB())||'null');}catch(e){return null;}}
+let giResumed=false;
+function giResume(){
+  if(giBusy||giResumed||!giStu.length)return;giResumed=true;
+  const j=giJob();if(!j||!Array.isArray(j.ids))return;
+  if(Date.now()-(j.at||0)>6*3600e3){giJob(null);return;}
+  if(j.ids.some(id=>!j.doneIds.includes(id))){giCls=j.cls||giCls;document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.textContent===giCls));setTimeout(()=>giBulkRun(j.all,j),400);}else giJob(null);
+}
+async function giBulkRun(all,job){
+  if(giBusy)return;
+  const ids=job?job.ids:giPool(!!all).map(s=>s.id),doneIds=job?job.doneIds.slice():[];
+  const targets=ids.filter(id=>!doneIds.includes(id)).map(id=>giStu.find(x=>x.id===id)).filter(Boolean);
+  if(!targets.length){giJob(null);return;}
+  const J={cls:giCls,all:!!all,ids,doneIds,done:job?job.done||[]:[],at:Date.now()};giJob(J);
   giBusy=true;giRender();let ok=0;
-  giGl={n:targets.length,i:0,name:'',t0:0,done:[],stop:false,label:giCls,follow:true,cur:null};giLiveDraw();
+  giGl={n:ids.length,i:0,name:'',t0:0,done:J.done.map(x=>Object.assign({},x,{at:0})),stop:false,label:giCls,follow:true,cur:null};giLiveDraw();
   const tick=setInterval(giLiveTick,1000);
   for(let i=0;i<targets.length;i++){
     if(giGl.stop)break;
@@ -657,13 +691,14 @@ async function giBulkRun(all){
     if(giGl.follow){giOpenStu(s.id);const d=document.getElementById('drawer');if(d)d.classList.add('gBulk');giHolo(s.name);}
     const good=await giAI(s.id,true);if(good)ok++;
     giGl.done.unshift({at:Date.now(),id:s.id,name:s.name,num:s.number,ok:good});
+    J.doneIds.push(s.id);J.done=giGl.done.map(x=>Object.assign({},x,{at:0}));J.at=Date.now();giJob(J);
     const watching=giGl.follow||(giOpenId===s.id&&document.getElementById('drawer'));
     if(giGl.follow)await giHoloOff();
     giRender();if(watching)giReopen(s.id,'gNew');
     giGl.name='';giGl.cur=null;giLiveDraw();
     if(i<targets.length-1&&!giGl.stop)await new Promise(r=>setTimeout(r,giGl.follow?3200:300));
   }
-  clearInterval(tick);giHoloOff();giGl.fin=true;giLiveDraw();
+  clearInterval(tick);giHoloOff();giGl.fin=true;giLiveDraw();giJob(null);
   giBusy=false;giRender();const m=document.getElementById('bulkMsg');if(m)m.textContent=`${ok}명 제안 완료`;
 }
 
@@ -680,6 +715,29 @@ function giCsv(){
 function giMonP(){try{const P=window.parent!==window?window.parent:null;return P&&typeof P.wsMonToggle==='function'&&typeof P.wsMonOn==='function'?P:null;}catch(e){return null;}}
 function giMonInit(){const P=giMonP(),w=document.getElementById('giMonW');if(!P||!w||new URLSearchParams(location.search).get('mon')!=='1')return;document.getElementById('giMon').checked=!!P.wsMonOn(GI_WS);w.hidden=false;}
 function giMonSet(el){const P=giMonP();if(!P)return;try{P.wsMonToggle(GI_WS);}catch(e){}el.checked=!!P.wsMonOn(GI_WS);}
+// 학생 화면 체험: 싯다르타 안에서 열었을 때만
+function giDemo(){try{window.parent.openWorksheetTeacherView(GI_WS);}catch(e){}}
+try{if(window.parent!==window&&typeof window.parent.openWorksheetTeacherView==='function')document.getElementById('giDemo').hidden=false;}catch(e){}
+// 90초마다 제출 상태 새로 받기(학생 창을 보는 중이나 AI 채점 중에는 안 함)
+setInterval(()=>{if(document.hidden||giBusy||document.getElementById('drawer')||!giUser)return;giReload();},90000);
+// 진행 창 크기·위치 조절(가장자리를 끌기), 이 기기에 기억
+function giLiveSz(v){try{if(v)localStorage.setItem('sgLiveSz',JSON.stringify(v));else return JSON.parse(localStorage.getItem('sgLiveSz')||'null');}catch(e){return null;}}
+function giLiveFit(b){const z=giLiveSz();if(!z)return;b.style.width=Math.max(260,Math.min(z.w,innerWidth-16))+'px';b.style.height=Math.max(200,Math.min(z.h,innerHeight-16))+'px';if(z.l!=null)b.style.left=Math.max(0,Math.min(z.l,innerWidth-120))+'px';if(z.b!=null)b.style.bottom=Math.max(0,Math.min(z.b,innerHeight-120))+'px';}
+function giLiveEdge(b,e){const R=b.getBoundingClientRect(),m=10;return{l:e.clientX-R.left<m,r:R.right-e.clientX<m,t:e.clientY-R.top<m,b:R.bottom-e.clientY<m};}
+function giLiveHook(b){
+  if(b.dataset.hk)return;b.dataset.hk=1;
+  b.addEventListener('pointermove',e=>{if(b.dataset.drag)return;const E=giLiveEdge(b,e);b.style.cursor=(E.t&&E.l)||(E.b&&E.r)?'nwse-resize':(E.t&&E.r)||(E.b&&E.l)?'nesw-resize':(E.l||E.r)?'ew-resize':(E.t||E.b)?'ns-resize':'';});
+  b.addEventListener('pointerdown',e=>{
+    const E=giLiveEdge(b,e);if(!(E.l||E.r||E.t||E.b))return;e.preventDefault();b.dataset.drag=1;
+    const R=b.getBoundingClientRect(),x0=e.clientX,y0=e.clientY,L0=R.left,B0=innerHeight-R.bottom;
+    const mv=ev=>{const dx=ev.clientX-x0,dy=ev.clientY-y0;let w=R.width,h=R.height,l=L0,bt=B0;
+      if(E.r)w=R.width+dx;if(E.l){w=R.width-dx;l=L0+dx;}if(E.t)h=R.height-dy;if(E.b){h=R.height+dy;bt=B0-dy;}
+      w=Math.max(260,Math.min(w,innerWidth-16));h=Math.max(200,Math.min(h,innerHeight-16));if(E.l)l=L0+R.width-w;if(E.b)bt=B0+R.height-h;
+      b.style.width=w+'px';b.style.height=h+'px';b.style.left=Math.max(0,l)+'px';b.style.bottom=Math.max(0,bt)+'px';};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);delete b.dataset.drag;const r=b.getBoundingClientRect();giLiveSz({w:Math.round(r.width),h:Math.round(r.height),l:Math.round(r.left),b:Math.round(innerHeight-r.bottom)});};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);
+  });
+}
 giMonInit();
 giInit();
 </script>

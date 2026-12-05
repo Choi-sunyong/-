@@ -688,6 +688,26 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .bk-title{font-size:15px;font-weight:700;color:#1a1a2e;padding-left:4px;}
 .bk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:10px 14px;}
 .bk>div:empty{display:none;}
+@keyframes bkShim{0%{background-position:-600px 0}100%{background-position:600px 0}}
+@keyframes bkGlow{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.35)}50%{box-shadow:0 0 0 6px rgba(59,130,246,.12)}}
+@keyframes bkFlash{0%{background:#DCFCE7}100%{background:transparent}}
+@keyframes bkPulse{50%{opacity:.35;transform:scale(.8)}}
+@keyframes bkBarShim{0%{background-position:-200px 0}100%{background-position:200px 0}}
+@keyframes bkHudIn{from{opacity:0;transform:translate(-50%,16px)}to{opacity:1;transform:translate(-50%,0)}}
+tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .3s;}
+.bk-ta.bk-gen-ta{color:transparent!important;background:linear-gradient(90deg,#EEF4FF 0%,#DBE7FD 45%,#EEF4FF 90%)!important;background-size:1200px 100%!important;animation:bkShim 1.4s linear infinite,bkGlow 1.6s ease-in-out infinite;border-radius:10px;min-height:110px;}
+.bk-ta.bk-gen-typing{box-shadow:0 0 0 2px #3B82F6!important;background:#fff!important;border-radius:10px;}
+tr.bk-gen-done>td{animation:bkFlash 1.6s ease-out;}
+.bk-ta.bk-gen-err{box-shadow:0 0 0 2px #FCA5A5!important;border-radius:10px;}
+.bk-hud{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:150;width:min(520px,90vw);background:rgba(15,23,42,.94);color:#fff;border-radius:16px;padding:14px 18px 16px;box-shadow:0 20px 50px rgba(15,23,42,.35);animation:bkHudIn .35s ease-out;font-size:13px;}
+.bk-hud-top{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.bk-hud-dot{width:8px;height:8px;border-radius:50%;background:#60A5FA;animation:bkPulse 1s infinite;flex:none;}
+.bk-hud-nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
+.bk-hud-cnt{font-variant-numeric:tabular-nums;color:#CBD5E1;}
+.bk-hud-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;}
+.bk-hud-bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#3B82F6,#93C5FD,#3B82F6);background-size:200px 100%;animation:bkBarShim 1.2s linear infinite;transition:width .6s cubic-bezier(.2,.8,.2,1);}
+.bk-hud-stop{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:8px;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}.bk-hud-stop:hover{background:rgba(255,255,255,.1);}.bk-hud-stop:disabled{opacity:.5;cursor:default;}
+.bk-hud.done .bk-hud-dot{background:#4ADE80;animation:none;}.bk-hud.done .bk-hud-bar i{background:#4ADE80;animation:none;}
 .bk-log{background:#1a1a2e;border-radius:10px;padding:10px 12px;flex-direction:column;gap:3px;max-height:120px;overflow-y:auto;}
 .bk-wrap{background:#fff;border:1px solid #E3E8EF;border-radius:14px;overflow:hidden;}
 .bk-tbl{width:100%;border-collapse:collapse;table-layout:fixed;}
@@ -15812,7 +15832,7 @@ function renderBulkRecordClassBody(clsName){
       <button class="ct2-btn" style="height:36px;" onclick="bulkSetAllByteTarget('${ce}')">전체 적용</button>
       <button class="ct2-btn" style="height:36px;" id="careerAnalyzeBtn_${clsSafeId(clsName)}" onclick="csToggle('${ce}')">${csIsVisible(clsName)?'진로 통계 닫기':'진로 통계'}</button>
       <button class="ct2-btn" style="height:36px;" id="bkWsBtn" onclick="bkWsFill('${ce}')">학습지 일괄 넣기</button>
-      ${`<button class="ct2-btn primary" id="bulkGenStartBtn" onclick="runBulkGenerate('${ce}','${target.tabType}',${target.subject?`'${target.subject.replace(/'/g,"\\'")}'`:'null'},'${String(label).replace(/'/g,"\\'")}')">일괄 생성</button>`}
+      ${`<button class="ct2-btn primary" id="bulkGenStartBtn" onclick="runBulkGenerate('${ce}','${target.tabType}',${target.subject?`'${target.subject.replace(/'/g,"\\'")}'`:'null'},'${String(label).replace(/'/g,"\\'")}')" ${bulkGenState?.stop&&bulkGenState.status==='running'?'disabled':''}>${bkBtnText()}</button>`}
     </div>
     <div id="careerStatsPanel_${clsSafeId(clsName)}"></div>
     <div class="bk-qn">
@@ -18024,46 +18044,93 @@ function bulkGenLog(msg,type=''){
 }
 async function runBulkGenerate(clsName,tabType,subject,label){
   const c=classes.find(c=>c.name===clsName);if(!c)return;
-  if(bulkGenState&&bulkGenState.status==='running')return;
-  const startBtn=document.getElementById('bulkGenStartBtn');
-  bulkGenState={status:'running',total:0,done:0,log:[]};
-  const logBox=document.getElementById('bulkGenLogbox');if(logBox)logBox.style.display='flex';
+  if(bulkGenState&&bulkGenState.status==='running'){bkStop();return;} // 생성 중에 다시 누르면 중지
+  bulkGenState={status:'running',total:0,done:0,fail:0,stop:false,log:[]};
   const targets=c.students.filter(s=>s.status!=='done'&&tabHasContentFor(s,tabType,subject));
-  if(!targets.length){bulkGenState.status='done';alert('메모나 키워드가 있는 학생이 없어요.');if(bulkRecordModeCls===clsName)renderBulkRecordClassBody(clsName);return;}
+  if(!targets.length){bulkGenState.status='done';alert('메모나 키워드가 있는 학생이 없어요.');return;}
   bulkGenState.total=targets.length;
   const sb2=()=>document.getElementById('bulkGenStartBtn');
-  if(sb2()){sb2().disabled=true;sb2().textContent=`생성 중 0/${targets.length}`;}
+  const setBtn=()=>{const b=sb2();if(b){b.disabled=!!bulkGenState.stop&&bulkGenState.status==='running';b.textContent=bkBtnText();}};
+  setBtn();
   bulkGenLog(`${clsName} · ${subject?subject+' 세특':label} — 대상 ${targets.length}명 일괄 생성 시작`);
+  bkHud(null,0,targets.length);
   const prev={selCls,selStu,selTab,selSubject,studentViewMode};
   for(const s of targets){
+    if(bulkGenState.stop)break;
+    const n=bulkGenState.done+bulkGenState.fail;
+    bkHud(s,n,targets.length);
+    // 지금 학생 줄로 화면을 옮기고, 결과 칸은 반짝이는 자리표시로
+    let ta=document.getElementById(`bulkResTa_${s.id}`);const tr=ta?.closest('tr');
+    if(tr){tr.classList.add('bk-gen-now');tr.scrollIntoView({behavior:'smooth',block:'center'});}
+    if(ta){ta.classList.remove('bk-gen-err','bk-gen-typing');ta.classList.add('bk-gen-ta');ta.readOnly=true;}
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 일괄 기록 표는 그대로 보임
     const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
     const host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
     if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);
     selCls=clsName;selStu=s.id;selTab=tabType;if(tabType==='setech')selSubject=subject;studentViewMode=false;
-    const ta=document.getElementById(`bulkResTa_${s.id}`);if(ta){ta.value='생성 중...';ta.style.color='#94A3B8';}
+    let err='';
     try{
       renderMain();
       await new Promise(r=>setTimeout(r,30));
       if(tabType==='haengdong')await generate();else await generateTab(tabType,label);
       const ra=document.getElementById(tabType==='haengdong'?'resArea':'tabResArea');
-      if(ra&&/^오류:/.test(ra.value||''))throw new Error(ra.value.replace(/^오류:\s*/,'').split('\n')[0]);
-      bulkGenState.done++;
-      bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');
-    }catch(e){
-      bulkGenLog(`${s.number||''} ${s.name} 실패: ${e.message}`,'er');
-    }finally{
+      if(ra&&/^오류:/.test(ra.value||''))err=ra.value.replace(/^오류:\s*/,'').split('\n')[0];
+    }catch(e2){err=e2.message||String(e2);}
+    finally{
       host.remove();if(realTop)realTop.id='topBar';if(realBody)realBody.id='mBody';
       selCls=prev.selCls;selStu=prev.selStu;selTab=prev.selTab;selSubject=prev.selSubject;studentViewMode=prev.studentViewMode;
     }
-    const t2=document.getElementById(`bulkResTa_${s.id}`);
-    if(t2){t2.style.color='';t2.value=getResultFor(s,tabType,subject);if(typeof autoGrowTa==='function')autoGrowTa(t2);bulkUpdByte(s.id);}
-    if(sb2())sb2().textContent=`생성 중 ${bulkGenState.done}/${bulkGenState.total}`;
-    const cnt=document.getElementById('bulkGenCount');if(cnt)cnt.textContent=`${bulkGenState.done}/${bulkGenState.total}`;
+    ta=document.getElementById(`bulkResTa_${s.id}`);const tr2=ta?.closest('tr');
+    if(err){
+      bulkGenState.fail++;bulkGenLog(`${s.number||''} ${s.name} 실패: ${err}`,'er');
+      if(ta){ta.classList.remove('bk-gen-ta');ta.classList.add('bk-gen-err');ta.readOnly=false;ta.value=getResultFor(s,tabType,subject);ta.placeholder='오류: '+err;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}
+      tr2?.classList.remove('bk-gen-now');
+    }else{
+      bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');
+      bkHud(s,bulkGenState.done+bulkGenState.fail,targets.length);
+      if(ta){ta.classList.remove('bk-gen-ta');await bkTypeIn(ta,getResultFor(s,tabType,subject),s.id);ta.readOnly=false;}
+      if(tr2){tr2.classList.remove('bk-gen-now');tr2.classList.add('bk-gen-done');setTimeout(()=>tr2.classList.remove('bk-gen-done'),1700);}
+    }
+    setBtn();
   }
-  bulkGenState.status='done';
-  bulkGenLog(`일괄 생성 완료: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
-  if(bulkRecordModeCls===clsName)renderBulkRecordClassBody(clsName);else if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else{renderSb();renderMain();}
+  const stopped=bulkGenState.stop;
+  bulkGenState.status='done';bulkGenState.stop=false;setBtn();
+  bulkGenLog(`일괄 생성 ${stopped?'중지':'완료'}: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
+  bkHud(null,bulkGenState.done+bulkGenState.fail,targets.length,true,stopped);
+  renderSb();
+  if(bulkRecordModeCls!==clsName){if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else renderMain();}
+}
+// 생성 결과를 타자 치듯 채움(바이트 숫자도 같이 올라감)
+function bkTypeIn(ta,text,sid){
+  return new Promise(res=>{
+    ta.classList.add('bk-gen-typing');ta.value='';
+    const total=text.length,dur=Math.min(1600,Math.max(600,total*3)),t0=performance.now();
+    const step=now=>{
+      if(!document.body.contains(ta)){res();return;}
+      const k=Math.min(1,(now-t0)/dur),n=Math.round(total*(1-Math.pow(1-k,2)));
+      ta.value=text.slice(0,n);if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(sid);
+      if(k<1)requestAnimationFrame(step);else{ta.classList.remove('bk-gen-typing');res();}
+    };
+    requestAnimationFrame(step);
+  });
+}
+// 일괄 생성 진행 카드(화면 아래 가운데): 지금 쓰는 학생, n/N, 진행 막대
+// 중지: 지금 쓰고 있는 학생까지 마치고 멈춤
+function bkStop(){
+  if(!bulkGenState||bulkGenState.status!=='running')return;
+  bulkGenState.stop=true;
+  const b=document.getElementById('bulkGenStartBtn');if(b){b.disabled=true;b.textContent=bkBtnText();}
+  const hb=document.getElementById('bkHudStop');if(hb){hb.disabled=true;hb.textContent='멈추는 중';}
+}
+function bkBtnText(){const g=bulkGenState;if(!g||g.status!=='running')return '일괄 생성';return g.stop?'멈추는 중...':`중지 (${g.done+g.fail}/${g.total})`;}
+function bkHud(s,n,total,finished,stopped){
+  let el=document.getElementById('bkHud');
+  if(!el){el=document.createElement('div');el.id='bkHud';el.className='bk-hud';(document.getElementById('app')||document.body).appendChild(el);}
+  el.classList.toggle('done',!!finished);
+  const pct=total?Math.round(n/total*100):0;
+  const f=bulkGenState?.fail||0;
+  el.innerHTML=`<div class="bk-hud-top"><span class="bk-hud-dot"></span><span class="bk-hud-nm">${finished?`${stopped?'중지됨':'완료'}${f?` · 실패 ${f}명`:''}`:(s?`${escHtml(stuNoTxt(s))} ${escHtml(s.name)}`:'')}</span><span class="bk-hud-cnt">${n} / ${total}</span>${finished?'':`<button id="bkHudStop" class="bk-hud-stop" onclick="bkStop()" ${bulkGenState?.stop?'disabled':''}>${bulkGenState?.stop?'멈추는 중':'중지'}</button>`}</div><div class="bk-hud-bar"><i style="width:${pct}%"></i></div>`;
+  if(finished){clearTimeout(el._t);el._t=setTimeout(()=>{el.style.transition='opacity .5s';el.style.opacity='0';setTimeout(()=>el.remove(),500);},2600);}
 }
 
 // 일괄 생성 전에 학생마다 제출한 학습지를 메모에 넣음(학생 화면 '온라인 학습지'와 같은 기준, 이미 든 건 건너뜀, 낸 순서대로)

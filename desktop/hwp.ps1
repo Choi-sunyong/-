@@ -19,6 +19,8 @@ public class SdtWin {
   [StructLayout(LayoutKind.Sequential)] public struct RC { public int L; public int T; public int R; public int B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RC r);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int sz);
+  [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr r, bool redraw);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
 }
 "@
 # GOE 메신저 쪽지 자동 작성(급식지도 예약 전송): 메신저 창의 컨트롤 번호로 글 넣고, 달력·드롭다운은 실제 클릭
@@ -105,7 +107,7 @@ public static class GoeW{
 $dpiOk = $false; try { $dpiOk = [SdtWin]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch {}
 if (-not $dpiOk) { [void][SdtWin]::SetProcessDPIAware() }
 $script:own = [IntPtr]::Zero
-$script:embedded = [IntPtr]::Zero; $script:oldStyle = [IntPtr]::Zero
+$script:embedded = [IntPtr]::Zero; $script:oldStyle = [IntPtr]::Zero; $script:rgn = ''
 function Get-OwnWindow {
   # 이 스크립트를 띄운 싯다르타 프로그램의 창
   try {
@@ -127,6 +129,7 @@ function Get-WinTitle($w) { $p = Get-Process -Name 'Hwp' -ErrorAction SilentlyCo
 function Restore-Win($w) {
   # 제목줄 없이 붙여 두었던 한글 창을 원래 창으로
   if ($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) { return }
+  [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true); $script:rgn = ''
   $st = [Int64][SdtWin]::GetLong($w, -16) -bor [Int64]0x00CF0000
   [void][SdtWin]::SetLong($w, -16, [IntPtr]$st); [void][SdtWin]::SetLong($w, -8, [IntPtr]::Zero)
   [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0020)
@@ -808,6 +811,8 @@ public static class SdtIco{
         if ($script:own -ne [IntPtr]::Zero) { $pt = New-Object SdtWin+PT; $pt.X = [int]$m.rx; $pt.Y = [int]$m.ry; if ([SdtWin]::ClientToScreen($script:own, [ref]$pt)) { $x = $pt.X; $y = $pt.Y } }
       }
       $mh = [int]$m.h
+      $cut = [Math]::Max(0, [int]("0$($m.cut)"))
+      if ($cut -gt 0) { $y = $y - $cut; $mh = $mh + $cut }
       if ($m.full -and $script:own -ne [IntPtr]::Zero) {
         # 맨 위: 싯다르타 창의 제목줄까지 덮음 (보이는 창 테두리 기준)
         $fr = New-Object SdtWin+RC
@@ -824,6 +829,12 @@ public static class SdtIco{
         Reply $m.id $true @{ user = $true; L = $rc.L; R = $rc.R; x = $x; w = [int]$m.w } $null; return
       }
       if (-not $same) { [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, $x, $y, [int]$m.w, $mh, 0x0020 -bor 0x0040 -bor 0x0010) }
+      # 제목줄 자르기: 창 안에서 위쪽 cut만큼을 보이지 않게 (크기가 바뀌면 다시)
+      $rk = "$w|$cut|$($m.w)|$mh"
+      if ($script:rgn -ne $rk) {
+        if ($cut -gt 0) { [void][SdtWin]::SetWindowRgn($w, [SdtWin]::CreateRectRgn(0, $cut, [int]$m.w, $mh), $true) } else { [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true) }
+        $script:rgn = $rk
+      }
       $script:lastSet = @{ w = $w; L = $x; T = $y; R = $x + [int]$m.w; B = $y + $mh }
       Reply $m.id $true @{ x = $x; y = $y } $null
     }
@@ -862,13 +873,14 @@ public static class SdtIco{
         if ((([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000 -and $ws -notcontains $hw) { $ws += $hw }
       }
       foreach ($w in $ws) {
+        [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true)
         [void][SdtWin]::SetLong($w, -8, [IntPtr]::Zero)
         if ($w -eq $script:embedded -and $script:oldStyle -ne [IntPtr]::Zero) { [void][SdtWin]::SetLong($w, -16, $script:oldStyle) }
         else { [void][SdtWin]::SetLong($w, -16, [IntPtr](([Int64][SdtWin]::GetLong($w, -16)) -bor 0x00CF0000)) }
         [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, 0, 0, 0x0020 -bor 0x0001 -bor 0x0002 -bor 0x0004)
         if ($m.hide) { [void][SdtWin]::ShowWindow($w, 6) }
       }
-      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null
+      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null; $script:rgn = ''
       Reply $m.id $true @{ n = $ws.Count } $null
     }
     'openB64' {

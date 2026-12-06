@@ -3951,7 +3951,7 @@ async function plOpenTool(){
   taskView='plan';
   document.getElementById('app2Content').innerHTML=`
   <div class="ttp-wrap pl-wrap">
-    <div class="ttp-head"><div class="tk-crumb"><button onclick="toolboxBack()">${cmIc('prev',18)}도구상자</button><i>/</i><b>한글</b></div><div class="pl-vtabs pl-stage" id="plStageTabs"></div><div class="pl-tools"><span id="plSaved" class="pl-saved"></span><button class="ttp-btn" onclick="plPrint()">인쇄 · PDF</button><button class="ttp-btn" id="plHwBtn" onclick="plExport()" ${SDT?' style="display:none"':''}>${plHwLabel()}</button><button class="ttp-btn" id="kdSealBtn" onclick="kdSealOpen()">날인</button></div></div>
+    <div class="ttp-head"><div class="tk-crumb"><button onclick="toolboxBack()">${cmIc('prev',18)}도구상자</button><i>/</i><b>한글</b></div><div class="pl-vtabs pl-stage" id="plStageTabs"></div><div class="pl-tools"><span id="plSaved" class="pl-saved"></span><button class="ttp-btn" onclick="plPrint()">인쇄 · PDF</button><button class="ttp-btn" id="plHwBtn" onclick="plExport()" ${SDT?' style="display:none"':''}>${plHwLabel()}</button><button class="ttp-btn" id="kdSealBtn" onclick="kdSealOpen()">날인</button>${SDT?`<button class="ttp-btn" id="heInBtn" onclick="heInToggle()">${heInMode()?'창 분리':'창 넣기'}</button>`:''}</div></div>
     <div class="pl-body" id="plBody"><p class="ttp-muted" style="padding:24px;">불러오는 중...</p></div>
   </div>`;
   await plLoad();
@@ -5395,6 +5395,10 @@ function heRender(){
 }
 // 한글 창을 오른쪽 빈 칸(#heHost) 위에 붙여 두고, 싯다르타 창을 옮기거나 크기를 바꾸면 따라감
 let heEmbedT=null,heEmbedKey='',heEmbedOn=false,heEmbedWait=0;
+// 한글 창 넣기/분리 (localStorage heIn: '0'이면 분리). HE_CUT: 잘라 낼 한글 제목줄 높이(화면 px)
+const HE_CUT=34;
+function heInMode(){try{return localStorage.getItem('heIn')!=='0';}catch(e){return true;}}
+function heInToggle(){const on=!heInMode();try{localStorage.setItem('heIn',on?'1':'0');}catch(e){}const b=document.getElementById('heInBtn');if(b)b.textContent=on?'창 분리':'창 넣기';heEmbedKey='';heEmbedSync(true);}
 // 한글 문서 자동 저장: 한글 AI 편집 화면에 있는 동안 1초마다 + AI가 고친 직후 + 화면을 떠날 때 (바뀐 게 있을 때만 저장됨)
 let heSaveT=null,heSavedAt=0,heSaving=false;
 async function heSave(){
@@ -5409,15 +5413,16 @@ function heEmbedSync(force){
   if(!heActive()||!host||!heDoc){if(heEmbedOn){heEmbedOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
   if(document.hidden||Date.now()<heEmbedWait||heModal()||heClosing)return;
   const hr=host.getBoundingClientRect(),dpr=window.devicePixelRatio||1,bw=(window.outerWidth-window.innerWidth)/2;
-  // 계획안: 한글이 오른쪽 전체(맨 위부터 맨 아래, 오른쪽 끝까지)를 차지
-  const r=taskView==='plan'?{left:hr.left,top:0,width:window.innerWidth-hr.left,height:window.innerHeight}:hr;
+  // 계획안: 넣기(기본)면 한글이 오른쪽 칸 안(위 머리줄 아래부터 오른쪽·아래 끝까지)에 들어가고 한글 제목줄은 잘라 냄. 분리면 예전처럼 오른쪽 전체
+  const inMode=taskView==='plan'&&heInMode();
+  const r=taskView==='plan'?(inMode?{left:hr.left,top:hr.top,width:window.innerWidth-hr.left,height:window.innerHeight-hr.top}:{left:hr.left,top:0,width:window.innerWidth-hr.left,height:window.innerHeight}):hr;
   const ox=window.screenX+bw,oy=window.screenY+(window.outerHeight-window.innerHeight)-bw;
   const q={x:Math.round((ox+r.left)*dpr),y:Math.round((oy+r.top)*dpr),w:Math.round(r.width*dpr),h:Math.round(r.height*dpr),rel:1,rx:Math.round(r.left*dpr),ry:Math.round(r.top*dpr)};
   if(q.w<50||q.h<50)return;
   const k=JSON.stringify(q);
   // 싯다르타 화면 배치가 바뀔 때만 다시 맞춤 (선생님이 한글 창 크기를 직접 바꾸면 그대로 둠)
   if(!force&&k===heEmbedKey)return;heEmbedKey=k;
-  heEmbedOn=true;window.sdt.hwp('embed',{...q,full:taskView==='plan'?1:0,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).then(res=>{
+  heEmbedOn=true;window.sdt.hwp('embed',{...q,full:taskView==='plan'&&!inMode?1:0,cut:inMode?Math.round(HE_CUT*dpr):0,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).then(res=>{
     // 선생님이 한글 창 가장자리를 끌어 너비를 바꿨으면 → 대화 칸 너비를 그만큼 맞춤(기억)
     if(!res?.user)return;const box=document.getElementById('plBody');if(!box)return;
     const cur=parseFloat(getComputedStyle(box).getPropertyValue('--plw'))||340,d=(res.L-res.x)/dpr;

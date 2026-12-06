@@ -850,7 +850,7 @@ public static class SdtIco{
       $hx = [int]("0$($m.hx)"); $hy = [int]("0$($m.hy)"); $hw = [int]("0$($m.hw)"); $hh = [int]("0$($m.hh)")
       $rk = "$w|$cut|$($m.w)|$mh|$hx|$hy|$hw|$hh"
       if ($script:rgn -ne $rk) {
-        if ($cut -gt 0) {
+        if ($cut -gt 0 -or ($hw -gt 0 -and $hh -gt 0)) {
           $rg = [SdtWin]::CreateRectRgn(0, $cut, [int]$m.w, $mh)
           if ($hw -gt 0 -and $hh -gt 0) { $ho = [SdtWin]::CreateRectRgn($hx, $hy, $hx + $hw, $hy + $hh); [void][SdtWin]::CombineRgn($rg, $rg, $ho, 4); [void][SdtWin]::DeleteObject($ho) }
           [void][SdtWin]::SetWindowRgn($w, $rg, $true)

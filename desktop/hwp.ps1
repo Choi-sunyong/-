@@ -21,6 +21,8 @@ public class SdtWin {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int sz);
   [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr r, bool redraw);
   [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+  [DllImport("gdi32.dll")] public static extern int CombineRgn(IntPtr d, IntPtr a, IntPtr b, int mode);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
 }
 "@
 # GOE 메신저 쪽지 자동 작성(급식지도 예약 전송): 메신저 창의 컨트롤 번호로 글 넣고, 달력·드롭다운은 실제 클릭
@@ -844,9 +846,15 @@ public static class SdtIco{
       }
       if (-not $same) { [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, $x, $y, [int]$m.w, $mh, 0x0020 -bor 0x0040 -bor 0x0010) }
       # 제목줄 자르기: 창 안에서 위쪽 cut만큼을 보이지 않게 (크기가 바뀌면 다시)
-      $rk = "$w|$cut|$($m.w)|$mh"
+      # hole: 싯다르타 버튼(창 분리)이 비쳐 보이고 눌리도록 한글 창에 뚫는 작은 구멍 (창 기준 좌표)
+      $hx = [int]("0$($m.hx)"); $hy = [int]("0$($m.hy)"); $hw = [int]("0$($m.hw)"); $hh = [int]("0$($m.hh)")
+      $rk = "$w|$cut|$($m.w)|$mh|$hx|$hy|$hw|$hh"
       if ($script:rgn -ne $rk) {
-        if ($cut -gt 0) { [void][SdtWin]::SetWindowRgn($w, [SdtWin]::CreateRectRgn(0, $cut, [int]$m.w, $mh), $true) } else { [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true) }
+        if ($cut -gt 0) {
+          $rg = [SdtWin]::CreateRectRgn(0, $cut, [int]$m.w, $mh)
+          if ($hw -gt 0 -and $hh -gt 0) { $ho = [SdtWin]::CreateRectRgn($hx, $hy, $hx + $hw, $hy + $hh); [void][SdtWin]::CombineRgn($rg, $rg, $ho, 4); [void][SdtWin]::DeleteObject($ho) }
+          [void][SdtWin]::SetWindowRgn($w, $rg, $true)
+        } else { [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true) }
         $script:rgn = $rk
       }
       $script:lastSet = @{ w = $w; L = $x; T = $y; R = $x + [int]$m.w; B = $y + $mh }

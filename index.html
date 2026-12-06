@@ -1635,6 +1635,12 @@ body.mc-body{background:#fff;overscroll-behavior:none;}
 @keyframes uiPrBg{from{background:rgba(15,23,42,0);}to{background:rgba(15,23,42,.28);}}
 @keyframes uiPrIn{from{opacity:0;transform:translateY(10px) scale(.94);}to{opacity:1;transform:none;}}
 @keyframes uiPrOut{to{opacity:0;transform:translateY(6px) scale(.96);}}
+.sdft{position:fixed;z-index:9000;max-height:min(460px,70vh);overflow-y:auto;background:#fff;border:1px solid #DCE2EA;border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.14);padding:6px;animation:uiPrIn .18s ease-out;}
+.sdft-n{font-size:12px;color:#8a94a8;padding:4px 10px 6px;}
+.sdft-it{padding:8px 10px;border-radius:8px;cursor:pointer;}
+.sdft-it:hover,.sdft-it.on{background:#F1F6FD;}
+.sdft-hd{display:flex;gap:8px;align-items:baseline;font-size:13.5px;color:#1a1a2e;}.sdft-hd span{font-size:12px;color:#8a94a8;}
+.sdft-sn{font-size:12.5px;color:#5B6578;line-height:1.6;margin-top:2px;}.sdft-sn mark{background:#FDE68A;color:inherit;border-radius:2px;}
 .sdf-bar{position:fixed;top:14px;right:18px;z-index:10001;display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #DCE2EA;border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.16);padding:6px 6px 6px 12px;animation:uiPrIn .2s cubic-bezier(.2,.9,.3,1.2);}
 .sdf-bar.out{animation:uiPrOut .14s ease-in forwards;}
 .sdf-bar input{border:none;outline:none;font:inherit;font-size:14px;width:220px;color:#1a1a2e;background:transparent;}
@@ -8326,7 +8332,7 @@ function mountRecordsScreen(){
     <div class="main">
       <div class="rec-head" id="recHead"></div>
       <div class="rec-bar"><div class="rec-modes" id="recCats"></div><div class="rec-vline"></div><div class="rec-chips" id="recChips"></div><div class="rec-vline"></div><div class="rec-modes" id="recModes"></div><div style="flex:1;"></div>
-        <label class="rec-search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${REC_IC.search}</svg><input autocomplete="off" id="searchInput" aria-label="학생 검색" placeholder="학생 검색" oninput="searchQ=this.value;renderSb();recRefreshTable();" onkeydown="if(event.key==='Enter')searchAndGo();"/></label>
+        <label class="rec-search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${REC_IC.search}</svg><input autocomplete="off" id="searchInput" aria-label="학생 검색" placeholder="학생 검색" oninput="searchQ=this.value;renderSb();recRefreshTable();sdFtRun(this);" onkeydown="sdFtKey(event,this)" onblur="setTimeout(sdFtHide,150)" onfocus="sdFtRun(this)"/></label>
       </div>
       <div class="top-bar" id="topBar"></div>
       <div class="m-body" id="mBody"></div>
@@ -13825,6 +13831,57 @@ function renderDashFileList(){
   container.innerHTML=files.map(f=>`<span class="cs2-file"><span class="nm">${escHtml(f.name)}</span><span class="sz">${Math.round(f.base64.length*0.75/1024)}KB</span><button type="button" onclick="removeDashFile('${tabId}',${f.id})">×</button></span>`).join('')+`<span class="cs2-cnt">${files.length}/10</span>`;
 }
 
+// ===== 생기부 내용 검색(학생 검색 칸): 띄어 쓴 낱말이 모두 들어 있는 학생·항목을 찾음. 띄어쓰기는 무시("장어 덮밥" = "장어덮밥") =====
+const SDFT_TABS={setech:'세특',jayul:'자율',dongari:'동아리',jinro:'진로',dokseo:'독서',haengdong:'행동특성'};
+let sdFtHits=[],sdFtSel=0;
+function sdFtRe(tok){return new RegExp(tok.replace(/\s+/g,'').split('').map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'),'i');}
+function sdFtSearch(q){
+  const toks=q.trim().split(/\s+/).filter(Boolean);if(!toks.length||q.trim().replace(/\s/g,'').length<2)return[];
+  const res=toks.map(sdFtRe),out=[];
+  classes.forEach(c=>c.students.forEach(st=>{
+    const items=[];
+    items.push({tab:'haengdong',sub:'',memo:st.memo||'',result:st.result||''});
+    let ch={};try{ch=JSON.parse(st.changye||'{}');}catch(e){}
+    Object.keys(ch).forEach(k=>{if(SDFT_TABS[k]&&ch[k])items.push({tab:k,sub:'',memo:ch[k].memo||'',result:ch[k].result||''});});
+    let se={};try{se=JSON.parse(st.setech||'{}');}catch(e){}
+    Object.keys(se).forEach(k=>{if(se[k])items.push({tab:'setech',sub:k,memo:se[k].memo||'',result:se[k].result||''});});
+    items.forEach(it=>{
+      const both=it.result+'\n'+it.memo;if(!res.every(r=>r.test(both)))return;
+      const src=res.every(r=>r.test(it.result))?it.result:res.some(r=>r.test(it.result))?it.result:it.memo;
+      const inRes=src===it.result;
+      // 미리보기: 첫 낱말 앞뒤를 잘라 보여 주고 찾은 낱말마다 칠함
+      let first=Infinity;res.forEach(r=>{const m=src.match(r);if(m&&m.index<first)first=m.index;});
+      const a=Math.max(0,first-24),b=Math.min(src.length,a+110);let sn=src.slice(a,b).replace(/\s+/g,' ');
+      let h=escHtml(sn);toks.forEach(t=>{const r=new RegExp(escHtml(t).replace(/\s+/g,'').split('').map(ch2=>ch2.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'),'gi');h=h.replace(r,x=>`<mark>${x}</mark>`);});
+      const m0=it.result.match(res[0]);
+      out.push({id:st.id,name:st.name,num:st.number||'',cls:c.name,tab:it.tab,sub:it.sub,inRes,word:m0?m0[0]:'',snip:(a>0?'…':'')+h+(b<src.length?'…':'')});
+    });
+  }));
+  return out.slice(0,60);
+}
+function sdFtRun(inp){
+  const q=inp.value;sdFtHits=sdFtSearch(q);sdFtSel=0;
+  let box=document.getElementById('sdFtBox');
+  if(!sdFtHits.length){if(box)box.remove();return;}
+  if(!box){box=document.createElement('div');box.id='sdFtBox';box.className='sdft';document.body.appendChild(box);}
+  const r=inp.closest('.rec-search').getBoundingClientRect(),w=Math.max(r.width,440);
+  box.style.top=(r.bottom+6)+'px';box.style.left=Math.max(8,r.right-w)+'px';box.style.width=w+'px';
+  box.innerHTML=`<div class="sdft-n">${sdFtHits.length>=60?'60+':sdFtHits.length}</div>`+sdFtHits.map((h,i)=>`<div class="sdft-it${i===sdFtSel?' on':''}" onmousedown="event.preventDefault();sdFtGo(${i})"><div class="sdft-hd"><b>${escHtml((h.num?h.num+' ':'')+h.name)}</b><span>${escHtml(h.cls)} · ${escHtml(h.sub||SDFT_TABS[h.tab])}${h.inRes?'':' 메모'}</span></div><div class="sdft-sn">${h.snip}</div></div>`).join('');
+}
+function sdFtHide(){document.getElementById('sdFtBox')?.remove();}
+function sdFtKey(e,inp){
+  const box=document.getElementById('sdFtBox');
+  if(box&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();sdFtSel=(sdFtSel+(e.key==='ArrowDown'?1:-1)+sdFtHits.length)%sdFtHits.length;box.querySelectorAll('.sdft-it').forEach((x,i)=>{x.classList.toggle('on',i===sdFtSel);if(i===sdFtSel)x.scrollIntoView({block:'nearest'});});return;}
+  if(e.key==='Escape'){sdFtHide();return;}
+  if(e.key==='Enter'&&!e.isComposing){
+    const q=inp.value.trim();const nameHit=classes.some(c=>c.students.some(s=>s.name.includes(q)||ttpNameMatch(s.name,q)));
+    if(box&&sdFtHits.length&&(!nameHit||sdFtSel>0))sdFtGo(sdFtSel);else searchAndGo();}
+}
+function sdFtGo(i){const h=sdFtHits[i];if(!h)return;sdFtHide();
+  quickNoteModeCls=null;bulkRecordModeCls=null;recMode='write';studentViewMode=false;
+  searchQ='';const inp=document.getElementById('searchInput');if(inp)inp.value='';
+  const c=classes.find(x=>x.name===h.cls);if(c)sbActiveCategory=recCatOf(c);
+  jumpToSearchResult(h.id,h.cls,h.tab,h.sub,h.inRes?h.word:'');}
 // 검색 결과에서 클릭 시, "가장 먼저 작성된 탭"이 아니라 실제로 매칭된 그 탭·과목으로 정확히 이동시킴
 let pendingHighlight=null;
 function jumpToSearchResult(stuId,clsName,tab,subject,word){

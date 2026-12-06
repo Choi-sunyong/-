@@ -201,6 +201,10 @@ textarea.memo:focus{outline:none;border-color:#aaa;}
 .btn-sm:hover{background:#f5f5ff;}
 textarea.result{width:100%;font-size:13px;line-height:1.9;resize:none;border:1px solid #e0e0ee;border-radius:8px;padding:10px 12px;background:#f8f8ff;font-family:inherit;color:#1a1a2e;min-height:140px;}
 textarea.result:focus{outline:none;border-color:#aaa;}
+.sd-hl-ed{display:block;width:100%;white-space:pre-wrap;overflow-wrap:break-word;outline:none;cursor:text;}
+.sd-hl-ed:empty::before{content:attr(data-ph);color:#9aa3b2;}
+.sd-hl-ed:focus{border-color:#378ADD!important;box-shadow:0 0 0 3px rgba(55,138,221,.12);}
+.sd-hl-ed mark{color:inherit;border-radius:3px;}.sd-hl-ed mark.r{background:rgba(239,68,68,.35);}.sd-hl-ed mark.y{background:rgba(250,204,21,.45);}.sd-hl-ed mark.a{background:#BAE6FD;}
 .sd-hl-back{position:absolute;inset:0;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none;box-sizing:border-box;}
 .sd-hl-back mark{color:inherit;border-radius:3px;}.sd-hl-back mark.r{background:rgba(239,68,68,.35);}.sd-hl-back mark.y{background:rgba(250,204,21,.45);}.sd-hl-back mark.a{background:#BAE6FD;}
 .sd-hl-legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;}.sd-hl-legend:empty{display:none;}.sd-hl-legend span{padding:2px 8px;border-radius:999px;}.sd-hl-legend .r{background:#FEE2E2;color:#B91C1C;}.sd-hl-legend .y{background:#FEF3C7;color:#92400E;}
@@ -715,7 +719,7 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-sp-mk,.bk-sp-ta{font:inherit;font-size:14px;line-height:1.95;letter-spacing:0;word-break:keep-all;overflow-wrap:break-word;white-space:pre-wrap;padding:4px 8px;margin:0;border:1px solid transparent;border-radius:8px;box-sizing:border-box;width:100%;}
 .bk-sp-mk{position:absolute;inset:0;color:#1f2937;pointer-events:none;overflow:hidden;}
 .bk-sp-mk mark{color:inherit;background:#BAE6FD;border-radius:3px;}
-.bk-sp-ta{position:relative;display:block;background:transparent;color:transparent;caret-color:#1f2937;resize:none;overflow:hidden;}
+.bk-sp-ta{position:relative;display:block;background:transparent;color:#1f2937;resize:none;overflow:hidden;}
 .bk-sp-ta:hover{border-color:#E3EAF5;}
 .bk-sp-ta:focus{outline:none;border-color:#93C5FD;background:rgba(246,249,254,.5);}
 .bk-sp-q{font-size:12.5px;color:#64748B;margin-top:12px;line-height:1.9;}.bk-sp-q b{color:#1a1a2e;font-weight:600;}
@@ -15874,42 +15878,52 @@ function sdHlRanges(text){
   const merged=[];out.forEach(r=>{const last=merged[merged.length-1];if(last&&r[0]<last[1]){if(r[2]==='r')last[2]='r';else if(r[2]==='y'&&last[2]==='a')last[2]='y';last[1]=Math.max(last[1],r[1]);}else merged.push(r.slice());});
   return merged;
 }
+// 형광펜을 글 안에 직접 칠함: 보이는 칸은 글을 바로 고치는 칸(contenteditable)이고, 원래 textarea는 숨겨서 값만 주고받음
+// (기존 함수들이 ta.value·oninput을 그대로 쓰게 둠). 위에 따로 층을 겹치지 않으니 글자와 형광펜·커서가 어긋날 일이 없음
+function sdHlEd(ta,rangesFn,opt={}){
+  if(!ta||ta._sdHl)return null;ta._sdHl=true;
+  const cs=getComputedStyle(ta);
+  const ed=document.createElement('div');ed.className='sd-hl-ed '+(opt.cls||'');
+  ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','wordBreak','color','backgroundColor','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderTopColor','borderRadius','textAlign','minHeight','boxSizing'].forEach(k=>ed.style[k]=cs[k]);
+  ed.style.borderStyle='solid';ed.style.borderColor=cs.borderTopColor;
+  ed.dataset.ph=ta.placeholder||'';ed.spellcheck=false;
+  const ro=()=>ta.readOnly||ta.disabled;
+  ed.contentEditable=ro()?'false':'plaintext-only';
+  ta.after(ed);ta.style.display='none';
+  let last=null,comp=false;
+  const getT=()=>{let t=ed.innerText.replace(/\r/g,'');if(t.endsWith('\n')&&!last?.endsWith('\n'))t=t.slice(0,-1);return t;};
+  const caret=()=>{const sel=getSelection();if(!sel.rangeCount||!ed.contains(sel.anchorNode))return null;const r=sel.getRangeAt(0),pre=document.createRange();pre.selectNodeContents(ed);pre.setEnd(r.startContainer,r.startOffset);const a=pre.toString().length;pre.setEnd(r.endContainer,r.endOffset);return[a,pre.toString().length];};
+  const posAt=n=>{const tw=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);let t,acc=0,lastT=null;while((t=tw.nextNode())){lastT=t;if(acc+t.nodeValue.length>=n)return[t,n-acc];acc+=t.nodeValue.length;}return lastT?[lastT,lastT.nodeValue.length]:[ed,0];};
+  const select=(a,b)=>{const r=document.createRange(),[n1,o1]=posAt(a),[n2,o2]=posAt(b);r.setStart(n1,o1);r.setEnd(n2,o2);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);};
+  const render=v=>{const c=document.activeElement===ed?caret():null;const rs=rangesFn(v);let h='',pos=0;
+    rs.forEach(([a,b,k])=>{h+=escHtml(v.slice(pos,a))+`<mark class="${k}">${escHtml(v.slice(a,b))}</mark>`;pos=b;});
+    h+=escHtml(v.slice(pos))+(v.endsWith('\n')?'\n':'');
+    // 칠할 자리가 그대로면 화면을 다시 그리지 않음(한글 입력 중 글자가 끊기지 않게)
+    const tp=document.createElement('template');tp.innerHTML=h;if(tp.innerHTML!==ed.innerHTML){ed.innerHTML=h;if(c)select(c[0],c[1]);}
+    last=v;if(opt.onPaint)opt.onPaint(v,rs);};
+  ed.addEventListener('compositionstart',()=>{comp=true;});
+  ed.addEventListener('compositionend',()=>{comp=false;sync();});
+  const sync=()=>{if(comp)return;const v=getT();if(v===last)return;ta.value=v;last=v;ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);};
+  ed.addEventListener('input',()=>{if(!comp)sync();});
+  ed.addEventListener('focus',()=>ta.dispatchEvent(new Event('focus')));
+  ed.addEventListener('blur',()=>{sync();ta.dispatchEvent(new Event('blur'));ta.dispatchEvent(new Event('change',{bubbles:true}));});
+  // 다른 곳에서 ta를 고르거나 커서를 옮기면 보이는 칸에서 그대로
+  ta.focus=()=>ed.focus();ta.setSelectionRange=(a,b)=>{ed.focus();select(a,b);const m=getSelection().getRangeAt(0).getBoundingClientRect();if(m.top<80||m.bottom>innerHeight)ed.scrollIntoView({block:'center'});};
+  ta.select=()=>{ed.focus();select(0,(last||'').length);};
+  render(ta.value);
+  // 생성·재생성처럼 코드가 ta.value를 바꾸면 따라 그림
+  const t=setInterval(()=>{if(!ed.isConnected||!ta.isConnected){clearInterval(t);ed.remove();opt.onGone&&opt.onGone();return;}
+    const want=ro()?'false':'plaintext-only';if(ed.contentEditable!==want)ed.contentEditable=want;
+    if(!comp&&ta.value!==last&&document.activeElement!==ed)render(ta.value);},300);
+  return ed;
+}
 function sdHlAttach(id){
   const ta=document.getElementById(id);if(!ta||ta._sdHl)return;
-  ta._sdHl=true;
-  const wrap=document.createElement('div');wrap.className='sd-hl-wrap';
-  const cs=getComputedStyle(ta);
-  wrap.style.cssText=`position:relative;margin:${cs.margin};background:${cs.backgroundColor};border-radius:${cs.borderRadius};`;
-  ta.parentNode.insertBefore(wrap,ta);
-  const back=document.createElement('div');back.className='sd-hl-back';back.setAttribute('aria-hidden','true');
-  ['fontFamily','fontSize','fontWeight','fontStretch','fontKerning','fontFeatureSettings','fontVariantLigatures','wordSpacing','textIndent','lineHeight','letterSpacing','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','textAlign','wordBreak','tabSize'].forEach(k=>back.style[k]=cs[k]);
-  back.style.borderStyle='solid';back.style.borderColor='transparent';
-  wrap.appendChild(back);wrap.appendChild(ta);
-  // 글자는 뒤 층이 그리고(형광펜이 늘 글자와 같이 움직임) textarea는 커서·선택만 맡음
-  back.style.color=cs.color;ta.style.caretColor=cs.color;ta.style.color='transparent';
-  ta.style.margin='0';ta.style.display='block';ta.style.background='transparent';ta.style.position='relative';ta.style.zIndex='1';
-  const legend=document.createElement('div');legend.className='sd-hl-legend';wrap.after(legend);
-  let last=null;
-  const paint=()=>{
-    if(!document.body.contains(ta)){clearInterval(t);legend.remove();return;}
-    // 글 너비를 textarea와 똑같이(스크롤바 뺀 실제 너비) 맞춰야 줄바꿈 위치가 같아 형광펜이 글자에 맞음
-    back.style.right='auto';back.style.bottom='auto';
-    // 화면 배율(125% 등)에선 clientWidth가 정수로 반올림돼 0.x px 좁아지며 줄이 한 글자 먼저 넘어감 → 소수점까지 잰 실제 너비에서 스크롤바만 뺌
-    const sbw=Math.max(0,ta.offsetWidth-ta.clientWidth-parseFloat(cs.borderLeftWidth)-parseFloat(cs.borderRightWidth));
-    const rc=ta.getBoundingClientRect();
-    back.style.width=(rc.width-sbw)+'px';back.style.paddingRight=cs.paddingRight;
-    back.style.height=rc.height+'px';
-    back.scrollTop=ta.scrollTop;
-    const v=ta.value;if(v===last)return;last=v;
-    const rs=sdHlRanges(v);let h='',pos=0;
-    rs.forEach(([a,b,c])=>{h+=escHtml(v.slice(pos,a))+`<mark class="${c}">${escHtml(v.slice(a,b))}</mark>`;pos=b;});
-    back.innerHTML=h+escHtml(v.slice(pos))+'\n';
+  const legend=document.createElement('div');legend.className='sd-hl-legend';
+  const ed=sdHlEd(ta,sdHlRanges,{cls:'sd-hl-res',onGone:()=>legend.remove(),onPaint:(v,rs)=>{
     const red=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>v.slice(r[0],r[1])))];
-    legend.innerHTML=(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');
-  };
-  ta.addEventListener('scroll',()=>{back.scrollTop=ta.scrollTop;});
-  ta.addEventListener('input',paint);
-  const t=setInterval(paint,600);paint();
+    legend.innerHTML=(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
+  if(ed)ed.after(legend);
 }
 
 function qnHistoryHtmlFromKeywords(kws,studentId,tabType,subject,containerId,student){
@@ -18440,11 +18454,11 @@ function bkSplitNow(sp,s,label,targets){const host=sp.el.querySelector('#bkSpNow
 function bkSplitAdd(sp,clsName,s,text,old){const list=sp.el.querySelector('#bkSpList');sp.n++;const nEl=sp.el.querySelector('#bkSpN');if(nEl)nEl.textContent=sp.n+'명';
   const bt=parseInt(document.getElementById('bulkBt_'+s.id)?.value||localStorage.getItem('byteTarget')||'1000');
   const it=document.createElement('div');it.className='bk-sp-it'+(old?' on':'');
-  it.innerHTML=`<div class="bk-sp-hd"><b>${ctEsc((s.number?s.number+' ':'')+s.name)}</b> <span class="bk-sp-by">(<i>0</i> / ${bt})</span></div><div class="bk-sp-box"><div class="bk-sp-mk" aria-hidden="true"></div><textarea class="bk-sp-ta" spellcheck="false"></textarea></div>`;
-  const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by i'),mk=it.querySelector('.bk-sp-mk');ta.value=text;
-  const upd=()=>{const b=bytes(ta.value);by.textContent=b;by.parentElement.classList.toggle('ov',b>bt);mk.innerHTML=bkSpMarks(ta.value);};upd();
-  ta.oninput=()=>{autoGrowTa(ta);upd();bulkSaveResult(clsName,s.id,ta.value);const t2=document.getElementById('bulkResTa_'+s.id);if(t2){t2.value=ta.value;bulkUpdByte(s.id);}};
-  list.append(it);autoGrowTa(ta);if(!old)requestAnimationFrame(()=>it.classList.add('on'));}
+  it.innerHTML=`<div class="bk-sp-hd"><b>${ctEsc((s.number?s.number+' ':'')+s.name)}</b> <span class="bk-sp-by">(<i>0</i> / ${bt})</span></div><div class="bk-sp-box"><textarea class="bk-sp-ta" spellcheck="false"></textarea></div>`;
+  const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by i');ta.value=text;
+  const upd=()=>{const b=bytes(ta.value);by.textContent=b;by.parentElement.classList.toggle('ov',b>bt);};upd();
+  ta.oninput=()=>{upd();bulkSaveResult(clsName,s.id,ta.value);const t2=document.getElementById('bulkResTa_'+s.id);if(t2){t2.value=ta.value;bulkUpdByte(s.id);}};
+  list.append(it);sdHlEd(ta,v=>sdHlRanges(v).filter(r=>r[2]==='a'),{cls:'bk-sp-ed'});if(!old)requestAnimationFrame(()=>it.classList.add('on'));}
 // 활동 이름(따옴표 안: '…' ‘…’ "…" “…” 「…」)에 형광펜 — 글 뒤에 같은 모양으로 겹친 층에 표시만 칠함
 function bkSpMarks(t){return escHtml(String(t||'')).replace(/('[^'\n]{2,60}'|‘[^’\n]{2,60}’|"[^"\n]{2,60}"|“[^”\n]{2,60}”|「[^」\n]{2,60}」)/g,'<mark>$1</mark>')+'\n';}
 function bkSplitClose(sp){if(!sp)return;sp.el.classList.add('bk-sp-in');

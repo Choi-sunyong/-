@@ -936,6 +936,12 @@ public static class SdtIco{
       }
       Reply $m.id $true @{ child = $true } $null
     }
+    'preview' {
+      # 한글의 미리 보기 화면으로 (거기서 바로 인쇄). 한글 창을 앞으로
+      $ok = $false; try { $ok = [bool]$h.Run('FilePreview') } catch {}
+      if ($script:embedded -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($script:embedded)) { [void][SdtWin]::SetForegroundWindow($script:embedded) }
+      Reply $m.id $true @{ ok = $ok } $null
+    }
     'embHide' {
       # 싯다르타 창(설정 등)이 떠 있는 동안 붙여 둔 한글 창을 잠깐 숨김 / 다시 보임 (붙인 상태·제목줄 자르기는 그대로)
       $w = $script:embedded

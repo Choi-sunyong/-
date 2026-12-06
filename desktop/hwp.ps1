@@ -900,6 +900,42 @@ public static class SdtIco{
       [void]$h.SaveAs($f, 'HWPX', '')
       Reply $m.id $true @{ path = $f } $null
     }
+    'acts' {
+      # 표·문단·글꼴 조작: 글을 찾아 그 자리에서 한글 기능을 실행 (find가 비면 문서 전체)
+      $done = @()
+      $tbl = @{ rowBelow = 'TableInsertLowerRow'; rowAbove = 'TableInsertUpperRow'; colRight = 'TableInsertRightColumn'; colLeft = 'TableInsertLeftColumn'; delRow = 'TableDeleteRow'; delCol = 'TableDeleteColumn' }
+      $rsz = @{ wider = 'TableResizeCellRight'; narrower = 'TableResizeCellLeft'; taller = 'TableResizeCellDown'; shorter = 'TableResizeCellUp' }
+      foreach ($a in $m.steps) {
+        $ok = $false
+        try {
+          $n = [Math]::Max(1, [Math]::Min(40, [int]("0$($a.n)")))
+          $act = $h.HAction; $find = "$($a.find)"
+          if ($find) {
+            [void]$h.MovePos(2, 0, 0); $p = $h.HParameterSet.HFindReplace
+            [void]$act.GetDefault('ForwardFind', $p.HSet); $p.FindString = $find; $p.IgnoreMessage = 1; $p.Direction = 0; $p.MatchCase = 1; $p.FindRegExp = 0
+            $hit = [bool]$act.Execute('ForwardFind', $p.HSet)
+          } else { $hit = ($a.op -in @('lineSpacing', 'font')); if ($hit) { [void]$h.Run('SelectAll') } }
+          if ($hit) {
+            if ($tbl.ContainsKey("$($a.op)")) {
+              [void]$h.Run('Cancel'); for ($i = 0; $i -lt $n; $i++) { $ok = [bool]$h.Run($tbl["$($a.op)"]) }
+            } elseif ($rsz.ContainsKey("$($a.op)")) {
+              [void]$h.Run('Cancel'); [void]$h.Run('TableCellBlock'); for ($i = 0; $i -lt $n; $i++) { $ok = [bool]$h.Run($rsz["$($a.op)"]) }; [void]$h.Run('Cancel')
+            } elseif ($a.op -eq 'lineSpacing') {
+              $q = $h.HParameterSet.HParaShape; [void]$act.GetDefault('ParagraphShape', $q.HSet)
+              $q.LineSpacingType = 0; $q.LineSpacing = [int]$a.value; $ok = [bool]$act.Execute('ParagraphShape', $q.HSet)
+            } elseif ($a.op -eq 'font') {
+              $q = $h.HParameterSet.HCharShape; [void]$act.GetDefault('CharShape', $q.HSet); $f = "$($a.value)"
+              $q.FaceNameHangul = $f; $q.FaceNameLatin = $f; $q.FaceNameHanja = $f; $q.FaceNameJapanese = $f; $q.FaceNameOther = $f; $q.FaceNameSymbol = $f; $q.FaceNameUser = $f
+              $q.FontTypeHangul = 1; $q.FontTypeLatin = 1; $q.FontTypeHanja = 1; $q.FontTypeJapanese = 1; $q.FontTypeOther = 1; $q.FontTypeSymbol = 1; $q.FontTypeUser = 1
+              $ok = [bool]$act.Execute('CharShape', $q.HSet)
+            }
+          }
+        } catch { $ok = $false }
+        try { [void]$h.Run('Cancel') } catch {}
+        $done += $ok
+      }
+      Reply $m.id $true @{ done = $done } $null
+    }
     'fields' { Reply $m.id $true @{ list = "$($h.GetFieldList(0, 0))" } $null }
     'putFields' { $h.PutFieldText($m.names, $m.values); Reply $m.id $true @{} $null }
     'fit'    { Fit-Width $h; Reply $m.id $true @{} $null }

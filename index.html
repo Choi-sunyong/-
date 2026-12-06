@@ -17103,12 +17103,31 @@ function openTabVersionModal(tabType,label){
     <div class="ver-list">${vers.length?vers.map((v,i)=>`<div class="ver-item">
       <input autocomplete="off" class="verNameInp" value="${(v.name||v.label||'').replace(/"/g,'&quot;')}" onchange="renameTabVer('${tabType}','${label}',${i},this.value)" style="flex:1;font-size:12px;color:#666;border:1px solid transparent;background:transparent;padding:3px 5px;border-radius:5px;font-family:inherit;" onfocus="this.style.border='1px solid #e0e0ee';this.style.background='#fff';" onblur="this.style.border='1px solid transparent';this.style.background='transparent';"/>
       <span style="font-size:10px;color:#aaa;white-space:nowrap;">${v.dateStr||''}</span>
+      <span class="ver-link" onclick="jdToggleTabVer('${tabType}','${label}',${i})">비교</span>
       <span class="ver-link" onclick="loadTabVer('${tabType}','${label}',${i})">불러오기</span>
       <span class="ver-del" onclick="delTabVer('${tabType}','${label}',${i})">삭제</span>
-    </div>`).join(''):'<p style="font-size:13px;color:#bbb;">저장된 생성 기록이 없습니다</p>'}</div>
+    </div><div class="jd-box" id="jdBox_${i}" style="display:none"></div>`).join(''):'<p style="font-size:13px;color:#bbb;">저장된 생성 기록이 없습니다</p>'}</div>
     <div class="modal-btns" style="margin-top:16px;"><button onclick="closeModal()">닫기</button></div>
   </div>`;
   document.getElementById('app').appendChild(d);
+}
+// ===== 생성 기록 비교 (jsdiff): 그 기록 → 지금 생성 결과, 바뀐 부분만 색으로 =====
+let jdLibP=null;
+function jdLoadLib(){if(window.Diff)return Promise.resolve();return jdLibP=jdLibP||new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/diff@5.2.0/dist/diff.min.js';sc.onload=res;sc.onerror=()=>{jdLibP=null;rej(new Error('비교 도구를 불러오지 못했어요'));};document.head.appendChild(sc);});}
+function jdDiffHtml(a,b){
+  return Diff.diffWordsWithSpace(a||'',b||'').map(p=>{const t=escHtml(p.value).replace(/\n/g,'<br>');
+    if(p.added)return`<span style="background:#DCFCE7;color:#166534;border-radius:3px;">${t}</span>`;
+    if(p.removed)return`<span style="background:#FEE2E2;color:#991B1B;text-decoration:line-through;border-radius:3px;">${t}</span>`;
+    return t;}).join('');
+}
+async function jdToggleTabVer(tabType,label,i){
+  const box=document.getElementById('jdBox_'+i);if(!box)return;
+  if(box.style.display!=='none'){box.style.display='none';return;}
+  const data=getTabData(tabType),v=(data.versions||[])[i];if(!v)return;
+  const cur=document.getElementById('tabResArea')?.value??data.result??'';
+  try{await jdLoadLib();}catch(e){alert(e.message);return;}
+  box.innerHTML=(v.text||'')===cur?'<span style="color:#aaa;">같음</span>':jdDiffHtml(v.text,cur);
+  box.style.cssText='display:block;margin:2px 0 6px;padding:10px 12px;background:#fff;border:1px solid #e0e0ee;border-radius:8px;font-size:12.5px;line-height:1.7;color:#333;white-space:normal;word-break:break-all;';
 }
 function renameTabVer(tabType,label,i,newName){
   const data=getTabData(tabType);

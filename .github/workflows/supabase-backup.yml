@@ -1,0 +1,34 @@
+# 싯다르타 Supabase 외부 백업: 매일 새벽 DB 전체(구조+데이터)를 받아 이 저장소의 Actions 아티팩트로 30일 보관.
+# 저장소에 커밋하지 않음 (커밋하면 Vercel이 배포해서 백업 파일이 사이트에 공개됨).
+# 필요한 Secret: SUPABASE_DB_URL = Supabase → Connect → Session pooler 연결 문자열(비밀번호 포함)
+name: supabase-backup
+on:
+  schedule:
+    - cron: '17 18 * * *'   # 매일 03:17 (KST)
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: dump
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$DB_URL" || { echo "SUPABASE_DB_URL secret 없음"; exit 1; }
+          mkdir -p out
+          supabase db dump --db-url "$DB_URL" -f out/roles.sql --role-only
+          supabase db dump --db-url "$DB_URL" -f out/schema.sql
+          supabase db dump --db-url "$DB_URL" -f out/data.sql --use-copy --data-only
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_number }}
+          path: out/
+          retention-days: 30
+          compression-level: 9

@@ -696,6 +696,18 @@ tr.bk-gen-done>td{animation:bkFlash 1.4s ease-out;}
 
 tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-ta.bk-gen-wait{color:transparent;}
+.bk-split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start;}
+.bk-sp-l,.bk-sp-r{background:#fff;border:1px solid #E6EBF1;border-radius:14px;padding:14px 16px;}
+.bk-sp-r{position:sticky;top:12px;}
+.bk-sp-h{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#6b7280;font-weight:600;margin-bottom:10px;}
+.bk-sp-h b{color:#2563EB;font-variant-numeric:tabular-nums;}
+.bk-sp-it{border-top:1px solid #EEF1F5;padding:10px 0;opacity:0;transform:translateY(-6px);transition:opacity .5s ease,transform .5s cubic-bezier(.2,.8,.2,1);}
+.bk-sp-it.on{opacity:1;transform:none;}
+.bk-sp-nm{font-size:14px;font-weight:700;color:#1a1a2e;margin-bottom:6px;}
+.bk-sp-ta{width:100%;box-sizing:border-box;border:1px solid #DCE6F2;border-radius:10px;padding:10px 12px;font:inherit;font-size:13.5px;line-height:1.7;resize:none;overflow:hidden;background:#fff;}
+.bk-sp-ta:focus{outline:none;border-color:#378ADD;}
+.bk-sp-by{font-size:12.5px;color:#64748B;margin-top:4px;}.bk-sp-by b{color:#2563EB;}
+.bk-sp-q{font-size:12.5px;color:#64748B;margin-top:12px;line-height:1.9;}.bk-sp-q b{color:#1a1a2e;font-weight:600;}
 .bk-prog{position:absolute;overflow:hidden;border-radius:10px;background:#F8FAFC;border:1px solid #DCE6F2;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity .45s ease;z-index:2;}
 .bk-prog.on{opacity:1;}
 .bk-prog-sw{position:absolute;top:0;bottom:0;width:40%;left:-45%;background:linear-gradient(100deg,transparent 0%,rgba(147,180,255,0) 20%,rgba(147,180,255,.28) 50%,rgba(255,255,255,.7) 55%,rgba(147,180,255,0) 80%,transparent 100%);animation:bkSweep 2.6s cubic-bezier(.45,0,.2,1) infinite;}
@@ -18356,6 +18368,23 @@ let bkStopNow=null;
 let bkAvgMs=18000,bkUserAt=0;
 // 일괄 생성 중 선생님이 표를 만지고 있는지 (고치는 중이면 화면을 옮기지 않음)
 ['keydown','input','wheel','mousedown','touchstart'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target?.closest?.('.bk'))bkUserAt=Date.now();},{capture:true,passive:true}));
+// 일괄 생성 중 화면 나누기: 왼쪽 = 이번에 만들어진 결과(바로 고침), 오른쪽 = 지금 만드는 학생·다음 차례. 끝나면 원래 표로
+function bkSplitOpen(clsName,targets){const tbl=document.querySelector('.bk table');const wrap=tbl?.closest('.bk-wrap');if(!wrap)return null;
+  const el=document.createElement('div');el.className='bk-split';el.innerHTML=`<div class="bk-sp-l"><div class="bk-sp-h"><span>만들어진 결과</span><b id="bkSpN">0명</b></div><div id="bkSpList"></div></div><div class="bk-sp-r"><div class="bk-sp-h"><span>지금 만드는 중</span><b id="bkSpCnt">0 / ${targets.length}</b></div><div id="bkSpNow"></div><div class="bk-sp-q" id="bkSpQ"></div></div>`;
+  wrap.style.display='none';wrap.before(el);return{el,wrap,clsName,n:0};}
+function bkSplitNow(sp,s,label,targets){const host=sp.el.querySelector('#bkSpNow');host.innerHTML='';const holder=document.createElement('div');holder.style.cssText='position:relative;height:160px;';host.appendChild(holder);
+  const i=targets.indexOf(s),rest=targets.slice(i+1);const q=sp.el.querySelector('#bkSpQ');q.innerHTML=rest.length?`다음 ${rest.slice(0,3).map(x=>`<b>${ctEsc(x.name)}</b>`).join(' · ')}${rest.length>3?` 외 ${rest.length-3}명`:''}`:'';
+  const c=sp.el.querySelector('#bkSpCnt');if(c)c.textContent=`${i+1} / ${targets.length}`;
+  const fake={parentElement:holder,offsetLeft:0,offsetTop:0,offsetWidth:holder.clientWidth,offsetHeight:160,isConnected:true};
+  return bkProgStart(fake,s.name,label);}
+function bkSplitAdd(sp,clsName,s,text){const list=sp.el.querySelector('#bkSpList');sp.n++;const nEl=sp.el.querySelector('#bkSpN');if(nEl)nEl.textContent=sp.n+'명';
+  const bt=parseInt(document.getElementById('bulkBt_'+s.id)?.value||localStorage.getItem('byteTarget')||'1000');
+  const it=document.createElement('div');it.className='bk-sp-it';it.innerHTML=`<div class="bk-sp-nm">${ctEsc((s.number?s.number+' ':'')+s.name)}</div><textarea class="bulk-ta bk-sp-ta"></textarea><div class="bk-sp-by"><b>0</b> / ${bt}</div>`;
+  const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by b');ta.value=text;
+  const upd=()=>{const b=bytes(ta.value);by.textContent=b;by.style.color=b>bt?'#DC2626':'';};upd();
+  ta.oninput=()=>{autoGrowTa(ta);upd();bulkSaveResult(clsName,s.id,ta.value);const t2=document.getElementById('bulkResTa_'+s.id);if(t2){t2.value=ta.value;bulkUpdByte(s.id);}};
+  list.prepend(it);autoGrowTa(ta);requestAnimationFrame(()=>it.classList.add('on'));}
+function bkSplitClose(sp){if(!sp)return;sp.el.remove();sp.wrap.style.display='';document.querySelectorAll('.bk .bulk-ta').forEach(t=>{try{autoGrowTa(t);}catch(e){}});}
 function bkProgStart(ta,name,label){const td=ta?.parentElement;if(!td)return null;if(getComputedStyle(td).position==='static')td.style.position='relative';
   const sp=t=>String(t||'').replace(/\s+/g,'').split('').join(' ');
   const el=document.createElement('div');el.className='bk-prog';el.innerHTML=`<div class="bk-prog-sw"></div><div class="bk-prog-in"><div class="bk-prog-nm">${ctEsc(sp(name))}</div><div class="bk-prog-sub">${ctEsc(sp((label||'')+' 작성 중'))}</div><div class="bk-prog-pc">0%</div><div class="bk-prog-tr"><div class="bk-prog-fill"></div></div></div>`;td.appendChild(el);
@@ -18382,13 +18411,14 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   setBtn();tbl()?.classList.add('bk-running');
   bulkGenLog(`${clsName} · ${subject?subject+' 세특':label} — 대상 ${targets.length}명 일괄 생성 시작`);
   const prev={selCls,selStu,selTab,selSubject,studentViewMode};
+  const sp=bkSplitOpen(clsName,targets);
   for(const s of targets){
     if(bulkGenState.stop)break;
     let ta=document.getElementById(`bulkResTa_${s.id}`);const tr=ta?.closest('tr');const before=ta?ta.value:'';
     document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done'));
-    if(tr){tr.classList.add('bk-gen-now');const ae=document.activeElement;if(Date.now()-bkUserAt>6000&&!(ae&&ae.matches?.('textarea,input')&&ae.closest('.bk')))tr.scrollIntoView({behavior:'smooth',block:'center'});}
+    if(tr&&!sp){tr.classList.add('bk-gen-now');const ae=document.activeElement;if(Date.now()-bkUserAt>6000&&!(ae&&ae.matches?.('textarea,input')&&ae.closest('.bk')))tr.scrollIntoView({behavior:'smooth',block:'center'});}
     if(ta){ta.readOnly=true;ta.value='';ta.classList.remove('bk-gen-err');ta.classList.add('bk-gen-wait');}
-    const bkPb=bkProgStart(ta,s.name,label);
+    const bkPb=sp?bkSplitNow(sp,s,label,targets):bkProgStart(ta,s.name,label);
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 진행은 이 표에서 보임
     const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
     const host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
@@ -18428,7 +18458,8 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     }else{
       bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');bkNewPut(clsName,s.id,true);bkNewIds.push(s.id);
       {const ln=ta?.parentElement?.querySelector('.bk-line'),rb=ln?.querySelector('.bk-regen');if(rb&&!document.getElementById('bkNew_'+s.id)){const b=document.createElement('button');b.className='bk-new';b.id='bkNew_'+s.id;b.textContent='새로 생성';b.onclick=()=>bkMarkSeen(clsName,s.id);rb.before(b);}}
-      if(ta){await bkWriteIn(ta,result,s.id);ta.readOnly=false;}
+      if(sp){if(ta){ta.value=result;ta.readOnly=false;bulkUpdByte(s.id);}bkSplitAdd(sp,clsName,s,result);}
+      else if(ta){await bkWriteIn(ta,result,s.id);ta.readOnly=false;}
       if(tr2){tr2.classList.remove('bk-gen-now');tr2.classList.add('bk-gen-done');}
     }
     setBtn();
@@ -18436,6 +18467,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   const stopped=bulkGenState.stop;
   bulkGenState.status='done';bulkGenState.stop=false;setBtn();
   tbl()?.classList.remove('bk-running');
+  bkSplitClose(sp);
   // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)
   if(bkNewIds.length&&!reviewState.running){reviewTab=tabType;reviewScope=clsName;reviewSubject=tabType==='setech'?(subject||'all'):'all';reviewOnlyIds=new Set(bkNewIds);
     Promise.resolve(runFullReview()).catch(()=>{}).finally(()=>{reviewOnlyIds=null;});}

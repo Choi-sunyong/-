@@ -8280,7 +8280,22 @@ function recIc(k,s=16){return`<span class="rec-ic"><svg viewBox="0 0 24 24" widt
 function recTopBtnsHtml(){return`<button class="top-btn" onclick="wsOpenInApp('rename.html','파일명 변경',false)">${recIc('rename',15)}파일명 변경</button><button class="top-btn" onclick="wsOpenInApp('choiseongbo.html','최성보 계산기',false)">${recIc('calc',15)}최성보 계산기</button>`;}
 // 생기부 첫 화면 제목: 다른 탭의 "학급관리"·"연락처" 제목과 같은 모양 (누르면 생기부 첫 화면으로)
 function recHomeCrumbHtml(){return`<div class="breadcrumb"><button class="ttp-title" onclick="goHome()" style="padding-left:0;">${navIconSvg('records')}<span>생기부</span></button></div>`;}
+// 생기부를 처음 열 때(앱을 새로 켠 뒤) 지난번에 보던 분류·반·학생·탭·화면으로 이어서 엶
+let recLastDone=false;
+function recLastRestore(){
+  if(recLastDone||typeof classes==='undefined'||!classes.length)return;recLastDone=true;
+  if(selCls)return;
+  let st=null;try{st=JSON.parse(localStorage.getItem('recLastState')||'null');}catch(e){}
+  if(!st||st.nav!=='records')return;
+  const c=classes.find(x=>x.name===st.cls);if(!c)return;
+  sbActiveCategory=st.cat||sbActiveCategory;selCls=st.cls;
+  selStu=st.stu&&c.students.some(x=>x.id===st.stu)?st.stu:null;
+  if(st.tab)selTab=st.tab;if(st.sub)selSubject=st.sub;
+  recMode=st.mode||'write';bulkRecordModeCls=st.bulk&&st.bulk===st.cls?st.bulk:null;
+  if(st.rv)recReviewSub=st.rv;studentViewMode=!!st.view;
+}
 function mountRecordsScreen(){
+  try{recLastRestore();}catch(e){}
   document.getElementById('app2Content').innerHTML=`
   <div class="app rec-v2 rec-v3" id="app">
     <div class="sidebar">
@@ -15865,8 +15880,11 @@ function sdHlAttach(id){
     if(!document.body.contains(ta)){clearInterval(t);legend.remove();return;}
     // 글 너비를 textarea와 똑같이(스크롤바 뺀 실제 너비) 맞춰야 줄바꿈 위치가 같아 형광펜이 글자에 맞음
     back.style.right='auto';back.style.bottom='auto';
-    back.style.width=(ta.clientWidth+parseFloat(cs.borderLeftWidth)+parseFloat(cs.borderRightWidth))+'px';
-    back.style.height=ta.offsetHeight+'px';
+    // 화면 배율(125% 등)에선 clientWidth가 정수로 반올림돼 0.x px 좁아지며 줄이 한 글자 먼저 넘어감 → 소수점까지 잰 실제 너비에서 스크롤바만 뺌
+    const sbw=Math.max(0,ta.offsetWidth-ta.clientWidth-parseFloat(cs.borderLeftWidth)-parseFloat(cs.borderRightWidth));
+    const rc=ta.getBoundingClientRect();
+    back.style.width=(rc.width-sbw)+'px';back.style.paddingRight=cs.paddingRight;
+    back.style.height=rc.height+'px';
     back.scrollTop=ta.scrollTop;
     const v=ta.value;if(v===last)return;last=v;
     const rs=sdHlRanges(v);let h='',pos=0;
@@ -24259,6 +24277,7 @@ function appNavMark(){
   clearTimeout(appNav.timer);
   appNav.timer=setTimeout(()=>{
     const snap=appNavSnap();if(!snap)return;
+    if(topNav==='records')try{localStorage.setItem('recLastState',snap);}catch(e){}
     if(appNav.restoring){appNav.stack[appNav.idx]=snap;appNav.restoring=false;return;}
     if(appNav.stack[appNav.idx]===snap)return;
     appNav.stack=appNav.stack.slice(0,appNav.idx+1);appNav.stack.push(snap);

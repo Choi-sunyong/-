@@ -820,6 +820,8 @@ public static class SdtIco{
     }
     'embed' {
       # 한글 창을 싯다르타 창 안의 빈 칸 위에 딱 맞춰 붙임 (제목 표시줄을 없애고, 싯다르타 창에 딸린 창으로)
+      # 예전에 자식 창으로 넣어 둔 한글이 있으면 먼저 빼냄 (자식 창은 싯다르타 화면에 가려 안 보임)
+      try { $kc = Find-ChildHwp; if ($kc -ne [IntPtr]::Zero) { Restore-Win $kc; if ($script:embedded -eq $kc) { $script:embedded = [IntPtr]::Zero } } } catch {}
       $w = $script:embedded
       # 붙여 둔 창이 지금 문서의 창이 아니면 원래대로 돌려놓고 맞는 창을 다시 찾음
       if ($m.title -and $w -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($w) -and -not (Get-WinTitle $w).Contains([string]$m.title)) {

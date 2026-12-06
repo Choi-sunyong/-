@@ -944,8 +944,16 @@ public static class SdtIco{
     }
     'embHide' {
       # 싯다르타 창(설정 등)이 떠 있는 동안 붙여 둔 한글 창을 잠깐 숨김 / 다시 보임 (붙인 상태·제목줄 자르기는 그대로)
+      # 붙여 둔 기록이 없어도(새로고침·스크립트 재시작 뒤) 지금 문서 이름으로 한글 창을 찾아 숨김. 숨긴 창은 기억했다가 다시 보임
       $w = $script:embedded
-      if ($w -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($w)) { [void][SdtWin]::ShowWindow($w, $(if ($m.hide) { 0 } else { 8 })) }
+      if ($m.hide) {
+        if ($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) { $w = Get-HwpWindow $m.title }
+        if ($w -ne [IntPtr]::Zero) { [void][SdtWin]::ShowWindow($w, 0); $script:hidW = $w }
+      } else {
+        if (($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) -and $script:hidW) { $w = $script:hidW }
+        if ($w -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($w)) { [void][SdtWin]::ShowWindow($w, 8) }
+        $script:hidW = $null
+      }
       Reply $m.id $true @{ ok = ($w -ne [IntPtr]::Zero) } $null
     }
     'unembed' {

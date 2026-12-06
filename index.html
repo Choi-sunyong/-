@@ -3938,7 +3938,7 @@ async function plOpenTool(){
   taskView='plan';
   document.getElementById('app2Content').innerHTML=`
   <div class="ttp-wrap pl-wrap">
-    <div class="ttp-head"><div class="tk-crumb"><button onclick="toolboxBack()">${cmIc('prev',18)}도구상자</button><i>/</i><b>계획안</b></div><div class="pl-vtabs pl-stage" id="plStageTabs"></div><div class="pl-tools"><span id="plSaved" class="pl-saved"></span><button class="ttp-btn" onclick="plPrint()">인쇄 · PDF</button><button class="ttp-btn" id="plHwBtn" onclick="plExport()" ${SDT?' style="display:none"':''}>${plHwLabel()}</button></div></div>
+    <div class="ttp-head"><div class="tk-crumb"><button onclick="toolboxBack()">${cmIc('prev',18)}도구상자</button><i>/</i><b>계획안</b></div><div class="pl-vtabs pl-stage" id="plStageTabs"></div><div class="pl-tools"><span id="plSaved" class="pl-saved"></span><button class="ttp-btn" onclick="plPrint()">인쇄 · PDF</button><button class="ttp-btn" id="plHwBtn" onclick="plExport()" ${SDT?' style="display:none"':''}>${plHwLabel()}</button><button class="ttp-btn" id="kdSealBtn" onclick="kdSealOpen()">날인</button></div></div>
     <div class="pl-body" id="plBody"><p class="ttp-muted" style="padding:24px;">불러오는 중...</p></div>
   </div>`;
   await plLoad();
@@ -4811,6 +4811,7 @@ async function pfPolishBlob(blob){
 }
 async function plDeliver(blob,name,live){
   if(/\.hwpx$/i.test(String(name||'')))blob=await pfPolishBlob(blob);
+  if(kdCapture&&!live){const c=kdCapture;kdCapture=null;c({blob,name});return;} // 날인: 내려받지 않고 받아 감
   if(SDT){
     const bytes=new Uint8Array(await blob.arrayBuffer());
     // 한글이 열고 있는 임시 파일은 잠겨 있어 덮어쓸 수 없음 → 매번 새 이름으로
@@ -5168,7 +5169,7 @@ async function hanRound(q,extra,pics=[]){
 - [양식 그대로] 양식 수정이 꺼져 있음: 항목 이름·고정 문구·항목 구성은 바꾸지 않음(①은 빈 곳만, ②는 예전 행사 내용만 바꿈). 교사가 고정 글을 바꿔 달라고 하면 바꾸지 말고 reply로 '왼쪽 위 양식 수정을 켜 주세요'라고 안내`}
 - ask: 문서를 마무리하려면 교사에게 더 물어볼 것을 짧은 질문으로 1~4개 (없으면 빈 배열). 예: 메모에 없어 비워 둔 칸("회신 마감일은 언제로 할까요?"), 정해야 할 것("회신서는 누구에게 제출하나요?"), 넣으면 좋을 내용("준비물에 개인 물병도 넣을까요?"). 이미 대화에서 답한 것은 다시 묻지 않음
 - 일시·장소처럼 꼭 필요한 정보가 메모·파일 어디에도 없으면 지어내지 말고 그 칸은 비워 둔 채 ask로 물어봄`;
-    const prompt=`문서:\n${lines.join('\n').slice(0,40000)}\n\n메모·작성 내용:\n${src.slice(0,12000)}${refs?`\n\n${refs.slice(0,20000)}`:''}\n\n이전 대화:\n${heLog.slice(-10,-1).filter(m=>!m.prog).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}\n\n지금 요청: ${q}${pics.length?`\n\n[붙인 사진 ${pics.length}장 — 첨부 이미지 순서대로 1~${pics.length}번]${pics.some(x=>x.cap)?'\n교사가 단 설명: '+pics.map((x,i)=>`${i+1}번 ${String(x.cap||'').trim()||'(없음)'}`).join(', '):''}${pics.some(x=>hePicName(x))?'\n파일 이름: '+pics.map((x,i)=>`${i+1}번 ${hePicName(x)||'(없음)'}`).join(', ')+'\n파일 이름에 장소·체험 이름이 있으면 사진 내용보다 우선해서 그대로 분류(g)와 순서에 씀. 같은 이름(뒤 숫자만 다른 것 포함)은 같은 분류':''}${pics.filter(x=>x.t).length>=pics.length/2?'\n찍은 시각: '+pics.map((x,i)=>`${i+1}번 ${x.t?new Date(x.t).toTimeString().slice(0,5):'?'}`).join(', ')+'\n찍은 시각이 있으니 순서(o)는 찍은 시각 순서. 분류끼리는 붙이되, 분류의 순서는 그 분류에서 가장 먼저 찍은 사진의 시각 순서':''}\n사진 표: ${[...new Set(photoSlots.map(x=>x.t))].map((t,k)=>`${k+1}) ${photoSlots.find(x=>x.t===t).title||'사진 표'}`).join(' / ')||'없음'}. 사진은 싯다르타가 붙인 순서대로 고른 표의 빈 칸에 위에서부터 넣고, 칸이 모자라면 그 표에 같은 모양의 사진 줄을 더 만듦. pics: [{n: 사진 번호, t: 넣을 사진 표 번호(사진 내용·교사 설명을 보고. 모르면 1), g: 분류 이름(표 왼쪽 칸에 들어감. 표 왼쪽 칸에 이미 쓰인 이름과 같은 분류면 그 글자 그대로. 2~10자, 예: 주차장, 집결 장소, 기내훈련 체험, 블랙이글스 탑승 체험, 전시실, 안전 시설, 휴게 공간. 같은 분류는 글자까지 똑같이), o: 그 표 안에서의 순서(1부터, 같은 분류끼리 붙여서), capText: 교사가 단 설명이 없을 때만 파일 이름·사진을 보고 5~12자 설명}]. 순서(o)는 붙인 순서와 상관없이, 그날 실제로 움직이는 시간 순서대로 정함: 도착(버스 주차장·하차) → 주차장 관련(주차장 출입구·이동 통로) → 입구·안내데스크·집결 장소 → 체험·전시(문서의 일정·주요 내용에 나온 순서대로, 같은 체험 사진끼리 붙여서) → 안전·휴게 공간(비상구·소화기·AED·대피로·휴게실·화장실) → 출발(집결·승차). 같은 장소·같은 체험 사진은 반드시 이어 붙임. 모든 사진에 n·t·o를 빠짐없이. 사진 설명 칸은 items로 고치지 않음`:''}`;
+    const prompt=`문서:\n${lines.join('\n').slice(0,120000)}\n\n메모·작성 내용:\n${src.slice(0,12000)}${refs?`\n\n${refs.slice(0,20000)}`:''}\n\n이전 대화:\n${heLog.slice(-10,-1).filter(m=>!m.prog).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}\n\n지금 요청: ${q}${pics.length?`\n\n[붙인 사진 ${pics.length}장 — 첨부 이미지 순서대로 1~${pics.length}번]${pics.some(x=>x.cap)?'\n교사가 단 설명: '+pics.map((x,i)=>`${i+1}번 ${String(x.cap||'').trim()||'(없음)'}`).join(', '):''}${pics.some(x=>hePicName(x))?'\n파일 이름: '+pics.map((x,i)=>`${i+1}번 ${hePicName(x)||'(없음)'}`).join(', ')+'\n파일 이름에 장소·체험 이름이 있으면 사진 내용보다 우선해서 그대로 분류(g)와 순서에 씀. 같은 이름(뒤 숫자만 다른 것 포함)은 같은 분류':''}${pics.filter(x=>x.t).length>=pics.length/2?'\n찍은 시각: '+pics.map((x,i)=>`${i+1}번 ${x.t?new Date(x.t).toTimeString().slice(0,5):'?'}`).join(', ')+'\n찍은 시각이 있으니 순서(o)는 찍은 시각 순서. 분류끼리는 붙이되, 분류의 순서는 그 분류에서 가장 먼저 찍은 사진의 시각 순서':''}\n사진 표: ${[...new Set(photoSlots.map(x=>x.t))].map((t,k)=>`${k+1}) ${photoSlots.find(x=>x.t===t).title||'사진 표'}`).join(' / ')||'없음'}. 사진은 싯다르타가 붙인 순서대로 고른 표의 빈 칸에 위에서부터 넣고, 칸이 모자라면 그 표에 같은 모양의 사진 줄을 더 만듦. pics: [{n: 사진 번호, t: 넣을 사진 표 번호(사진 내용·교사 설명을 보고. 모르면 1), g: 분류 이름(표 왼쪽 칸에 들어감. 표 왼쪽 칸에 이미 쓰인 이름과 같은 분류면 그 글자 그대로. 2~10자, 예: 주차장, 집결 장소, 기내훈련 체험, 블랙이글스 탑승 체험, 전시실, 안전 시설, 휴게 공간. 같은 분류는 글자까지 똑같이), o: 그 표 안에서의 순서(1부터, 같은 분류끼리 붙여서), capText: 교사가 단 설명이 없을 때만 파일 이름·사진을 보고 5~12자 설명}]. 순서(o)는 붙인 순서와 상관없이, 그날 실제로 움직이는 시간 순서대로 정함: 도착(버스 주차장·하차) → 주차장 관련(주차장 출입구·이동 통로) → 입구·안내데스크·집결 장소 → 체험·전시(문서의 일정·주요 내용에 나온 순서대로, 같은 체험 사진끼리 붙여서) → 안전·휴게 공간(비상구·소화기·AED·대피로·휴게실·화장실) → 출발(집결·승차). 같은 장소·같은 체험 사진은 반드시 이어 붙임. 모든 사진에 n·t·o를 빠짐없이. 사진 설명 칸은 items로 고치지 않음`:''}`;
     heProg('AI가 쓰는 중...');
     const schema={type:'OBJECT',properties:{items:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'},del:{type:'BOOLEAN'}},required:['id','text']}},reply:{type:'STRING'},replyTitle:{type:'STRING'},tables:{type:'ARRAY',items:{type:'OBJECT',properties:{after:{type:'STRING'},like:{type:'STRING'},title:{type:'STRING'},widths:{type:'ARRAY',items:{type:'NUMBER'}},rows:{type:'ARRAY',items:{type:'ARRAY',items:{type:'OBJECT',properties:{text:{type:'STRING'},head:{type:'BOOLEAN'},cs:{type:'INTEGER'},rs:{type:'INTEGER'}},required:['text']}}}},required:['after','rows']}},section:{type:'STRING'},pics:{type:'ARRAY',items:{type:'OBJECT',properties:{n:{type:'INTEGER'},t:{type:'INTEGER'},g:{type:'STRING'},o:{type:'INTEGER'},capText:{type:'STRING'}},required:['n','t','g','o']}},ask:{type:'ARRAY',items:{type:'STRING'}},styles:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},part:{type:'STRING'},color:{type:'STRING'},bold:{type:'STRING'},italic:{type:'STRING'},underline:{type:'STRING'},size:{type:'NUMBER'},shade:{type:'STRING'},align:{type:'STRING'}},required:['id']}}},required:['items','reply','ask']};
     const askClaude=()=>attClaude(sys+'\nJSON 하나만 답함(설명·마크다운 없이).'+'\n형식: {"items":[{"id":"","text":""}],"reply":"","section":"","tables":[{"after":"","like":"","title":"","widths":[30,70],"rows":[[{"text":"","head":true}]]}],"pics":[{"n":1,"t":1,"g":"","o":1,"capText":""}],"ask":[""],"styles":[{"id":"","part":"","color":"","bold":"","italic":"","underline":"","size":0,"shade":"","align":""}]}',[{type:'text',text:prompt},...pics.map(x=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:x.ai}}))],8000);
@@ -5278,7 +5279,7 @@ async function plWebEdit(q){
 요청에 없는 곳은 건드리지 않음. 사실(날짜·숫자·이름)은 지어내지 않고 모르면 reply로 물어봄. 칸 안 줄바꿈은 \\n.`;
   heBusy=true;heRender();
   try{
-    const prompt=`문서:\n${lines.join('\n').slice(0,40000)}\n\n요청: ${q}${heLog.length>1?`\n\n이전 대화:\n${heLog.slice(-8,-1).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}`:''}`;
+    const prompt=`문서:\n${lines.join('\n').slice(0,120000)}\n\n요청: ${q}${heLog.length>1?`\n\n이전 대화:\n${heLog.slice(-8,-1).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}`:''}`;
     const schema={type:'OBJECT',properties:{items:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}},reply:{type:'STRING'}},required:['items','reply']};
     const out=eng==='gemini'?attParseJSON(await attGemini(sys,[{text:prompt}],schema)):attParseJSON(await attClaude(sys+'\n형식: {"items":[{"id":"","text":""}],"reply":""}',[{type:'text',text:prompt}],8000));
     const changed=[];f.vals=f.vals||{};(out?.items||[]).forEach(it=>{it.id=String(it.id||'').replace(/\(.*$/,'').trim();if(ids[it.id]&&typeof it.text==='string'){const v=pfClean(it.text.replace(/\\n/g,'\n'));if(v!==(f.vals[it.id]??ids[it.id].text)){f.vals[it.id]=v;changed.push(it.id);}}});
@@ -5462,7 +5463,9 @@ async function plFormSet(stg,file){
   let b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file);});
   // PC 프로그램이면 hwp·pdf도 한글로 hwpx로 바꿔서 표 모양까지 그대로 읽음
   if(ext==='hwp'&&SDT){pfStatus('양식 여는 중...');try{const r=await window.sdt.hwp('toHwpx',{name:file.name,b64,timeout:120000});if(r?.b64){b64=r.b64;ext='hwpx';}}catch(e){}pfStatus('');}
-  if(ext==='hwp'){alert('hwp 양식은 PC 프로그램에서만 읽을 수 있어요. 한글에서 hwpx로 저장해서 올려 주세요.');return;}
+  // PC 프로그램이 없으면 서버(kordoc)에서 hwp → hwpx (서식 그대로)
+  if(ext==='hwp'){pfStatus('양식 여는 중...');try{const r=await kdCall('tohwpx',{b64});if(r?.b64){b64=r.b64;ext='hwpx';}}catch(e){}pfStatus('');}
+  if(ext==='hwp'){alert('hwp 양식을 열지 못했어요. 한글에서 hwpx로 저장해서 올려 주세요.');return;}
   const id='f'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   plFormBytes[id]=b64;
   try{await blobPut('plform_'+id,b64);}catch(e){alert('양식을 저장하지 못했어요: '+(e.message||e));return;}
@@ -5562,6 +5565,8 @@ async function pfParseHwpx(b64){
 }
 // PDF는 AI가 보고 같은 모양으로 옮김
 async function pfParsePdf(b64){
+  // 글자가 있는 PDF는 kordoc으로 (AI 비용 없음, 표 합침 그대로). 스캔 PDF·실패하면 AI가 보고 옮김
+  try{const r=await kdCall('parse',{b64,blocks:1});if(r?.blocks?.length&&!r.imageBased){const blocks=pfNormBlocks(r.blocks);if(blocks.some(b=>b.t==='tbl'||String(b.text||'').trim()))return{blocks};}}catch(e){}
   const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:apiKey))throw new Error('PDF 양식을 읽으려면 설정에서 AI 키를 먼저 넣어 주세요.');
   const sys=`PDF로 된 학교 문서 양식을 화면에 똑같이 다시 그리려고 합니다. 위에서 아래 순서대로 문단과 표를 JSON으로 옮깁니다.
 - 문단: {type:"p", text, align:"left|center|right", size: 글자 크기(pt), bold}
@@ -5642,12 +5647,15 @@ async function pfFill(stg){
 - 단, 메모에서 교사가 직접 써 달라고 한 부분(인사말, 안내 문장 등)은 고정 문구라도 그 요청대로 새로 씀
 - 이름 칸 바로 오른쪽(또는 아래) 칸이 그 내용 자리. 칸 안 여러 줄은 \\n
 - 작성 내용에 없는 사실은 지어내지 않음. 모르는 칸은 비워 둠. 말투는 양식을 따름`,sys=sys0+plCmdTxt(stg);
-  const prompt=`오늘 날짜: ${plToday()} — 문서 작성일·발송일·제출일 같은 날짜 칸은 오늘 날짜로(양식의 날짜 쓰는 모양을 따름)\n\n양식:\n${lines.join('\n').slice(0,40000)}\n\n작성 내용:\n${plFormSource(stg)}`;
-  PF_BUSY.add(f.id+':fill');delete f._filling;pfStatus('양식 채우는 중...');
+  const parts=pfChunkLines(lines),src=plFormSource(stg);
+  const promptOf=(txt,k)=>`오늘 날짜: ${plToday()} — 문서 작성일·발송일·제출일 같은 날짜 칸은 오늘 날짜로(양식의 날짜 쓰는 모양을 따름)\n\n양식${pfPartTag(parts.length,k)}:\n${txt}\n\n작성 내용:\n${src}`;
+  PF_BUSY.add(f.id+':fill');delete f._filling;pfStatus(parts.length>1?`양식 채우는 중... (${parts.length}부분)`:'양식 채우는 중...');
   try{
     const schema={type:'OBJECT',properties:{items:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}},reply:{type:'STRING'}},required:['items','reply']};
-    const out=eng==='gemini'?attParseJSON(await attGemini(sys+'\n- reply: 무엇을 채웠는지, 작성 내용에 없어 비워 둔 칸(일시·장소 등)이 있으면 그것도 한두 문장으로(존댓말)',[{text:prompt}],schema))
+    const ask=async prompt=>eng==='gemini'?attParseJSON(await attGemini(sys+'\n- reply: 무엇을 채웠는지, 작성 내용에 없어 비워 둔 칸(일시·장소 등)이 있으면 그것도 한두 문장으로(존댓말)',[{text:prompt}],schema))
       :attParseJSON(await attClaude(sys+'\n- reply: 무엇을 채웠는지, 비워 둔 칸이 있으면 그것도 한두 문장으로(존댓말)\n형식: {"items":[{"id":"","text":""}],"reply":""}',[{type:'text',text:prompt}],8000));
+    const outs=await Promise.all(parts.map((pt,k)=>ask(promptOf(pt.join('\n'),k))));
+    const out={items:outs.flatMap(o=>o?.items||[]),reply:outs.map(o=>String(o?.reply||'').trim()).filter(Boolean).join(' ')};
     PF_REPLY=String(out?.reply||'').trim();
     const vals={...(f.base||{})};(out?.items||[]).forEach(it=>{const x=ids[it.id];if(x&&typeof it.text==='string')vals[it.id]=pfClean(it.text.replace(/\\n/g,'\n'));});
     Object.keys(vals).forEach(k=>{if(vals[k]===ids[k]?.text)delete vals[k];});
@@ -5665,11 +5673,20 @@ async function pfFill(stg){
   }catch(e){pfStatus('');const err=document.getElementById('plErr');if(err)err.textContent='양식을 채우지 못했어요: '+(e.message||e);}
   finally{PF_BUSY.delete(f.id+':fill');const lv=f._live;delete f._live;if(plCur?.forms?.[plStage]===f){pfRepaint();if(SDT&&plHanView&&!lv)plExport();}}
 }
+// ===== 한글 문서 도우미(kordoc, 서버 api/kordoc.js): hwp·hwpx·pdf·docx·xlsx 읽기, hwp→hwpx, 날인 =====
+async function kdCall(op,payload){
+  const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)throw new Error('로그인이 필요해요.');
+  const r=await fetch('/api/kordoc',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({op,...payload})});
+  let j=null;try{j=await r.json();}catch(e){}
+  if(!r.ok)throw new Error(j?.error||('문서 도우미 오류 '+r.status));
+  return j;
+}
+const kdFileB64=file=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file);});
 // 참고 파일: 다 쓴 계획안 등을 넣으면 그 내용을 바탕으로 (가정통신문 등) 문서를 만듦. plCur.refs=[{name,text}]
 const PL_REF_MAX=10;
 const PL_CK_ON='<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="5" fill="#378ADD"/><path d="M7.5 12.5l3 3 6-6.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',PL_CK_OFF='<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="3.75" y="3.75" width="16.5" height="16.5" rx="4.5" stroke="#AEBACB" stroke-width="1.5"/></svg>';
 function plFormEditBtn(){const on=!!plCur?.formEdit;return`<span class="pl-btn2 pl-tog${on?' on':''}" onclick="plEnsure();plCur.formEdit=!plCur.formEdit;plSaveSoon();heRender()" title="켜면 AI가 양식의 고정 글·항목 구성도 고칠 수 있어요">${on?PL_CK_ON:PL_CK_OFF}<span class="k">양식 수정</span></span>`;}
-function plRefLink(){const n=(plCur?.refs||[]).length;return`<label class="pl-btn2${n?' on':''}" ondragover="event.preventDefault();this.classList.add('drop')" ondragleave="this.classList.remove('drop')" ondrop="event.preventDefault();this.classList.remove('drop');plRefAdd(event.dataTransfer?.files)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg><span class="k">첨부 파일</span>${n?`<b>${n}/${PL_REF_MAX}</b>`:''}<input type="file" multiple hidden accept=".hwp,.hwpx,.pdf,.txt" onchange="plRefAdd(this.files);this.value=''"></label>`;}
+function plRefLink(){const n=(plCur?.refs||[]).length;return`<label class="pl-btn2${n?' on':''}" ondragover="event.preventDefault();this.classList.add('drop')" ondragleave="this.classList.remove('drop')" ondrop="event.preventDefault();this.classList.remove('drop');plRefAdd(event.dataTransfer?.files)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg><span class="k">첨부 파일</span>${n?`<b>${n}/${PL_REF_MAX}</b>`:''}<input type="file" multiple hidden accept=".hwp,.hwpx,.pdf,.txt,.docx,.xlsx" onchange="plRefAdd(this.files);this.value=''"></label>`;}
 function plRefsHtml(){const r=plCur?.refs||[];return r.length?`<div class="pl-refs">${r.map((x,i)=>`<span class="pl-ref" title="${ctEsc(x.name)}">${cmIc('doc',13)}<b>${ctEsc(x.name)}</b><i class="pl-x2" onclick="plRefDel(${i})" title="빼기"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg></i></span>`).join('')}</div>`:'';}
 function plRefDel(i){if(!plCur?.refs)return;plCur.refs.splice(i,1);plSaveSoon();plRender();}
 const plRefsText=()=>(plCur?.refs||[]).map(r=>`[참고 파일: ${r.name}]\n${r.text}`).join('\n\n');
@@ -5681,20 +5698,26 @@ async function plRefAdd(files){
   const room=PL_REF_MAX-plCur.refs.length;if(room<=0){alert(`첨부 파일은 ${PL_REF_MAX}개까지 넣을 수 있어요.`);return;}
   if(list.length>room){alert(`첨부 파일은 ${PL_REF_MAX}개까지라 앞의 ${room}개만 넣어요.`);list=list.slice(0,room);}
   for(const file of list){
-    let ext=((file.name.match(/\.(hwpx|hwp|pdf|txt)$/i)||[])[1]||'').toLowerCase();
-    if(!ext){alert(`${file.name}: hwp, hwpx, pdf, txt 파일만 넣을 수 있어요.`);continue;}
+    let ext=((file.name.match(/\.(hwpx|hwp|pdf|txt|docx|xlsx)$/i)||[])[1]||'').toLowerCase();
+    if(!ext){alert(`${file.name}: hwp, hwpx, pdf, docx, xlsx, txt 파일만 넣을 수 있어요.`);continue;}
     pfStatus('첨부 파일 읽는 중...');
     try{
       let text='';
       if(ext==='txt')text=await file.text();
       else{
-        let b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file);});
+        let b64=await kdFileB64(file);
+        // 먼저 kordoc으로 (표 구조까지, AI 비용 없음). 스캔 PDF·실패하면 원래 방식으로
+        try{const r=await kdCall('parse',{b64});if(r&&!r.imageBased)text=String(r.markdown||'').trim();}catch(e){if(ext==='docx'||ext==='xlsx')throw e;}
+        if(text){}
+        else if(ext==='docx'||ext==='xlsx')throw new Error('글을 찾지 못했어요.');
+        else{
         if(ext==='hwp'&&SDT){try{const r=await window.sdt.hwp('toHwpx',{name:file.name,b64,timeout:120000});if(r?.b64){b64=r.b64;ext='hwpx';}}catch(e){}}
         if(ext==='hwpx')text=await plHwpxText(b64);
         else if(ext==='pdf'){const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:apiKey))throw new Error('PDF를 읽으려면 설정에서 AI 키를 먼저 넣어 주세요.');
           const sys='PDF 문서의 글을 빠짐없이 그대로 옮깁니다. 표는 칸 사이를 " | "로, 행은 줄바꿈으로. 설명은 붙이지 않습니다.';
           text=eng==='gemini'?await attGeminiText(sys,b64):String(await attClaude(sys,[{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}},{type:'text',text:'옮겨 주세요.'}],8000));}
-        else throw new Error('hwp 파일은 PC 프로그램에서만 읽을 수 있어요. 한글에서 hwpx로 저장해서 넣어 주세요.');
+        else throw new Error('hwp 파일을 읽지 못했어요. 한글에서 hwpx로 저장해서 넣어 주세요.');
+        }
       }
       text=String(text||'').trim();if(!text)throw new Error('글을 찾지 못했어요.');
       plCur.refs.push({name:file.name,text:text.slice(0,40000)});
@@ -5707,6 +5730,19 @@ const pfClean=t=>String(t).replace(/\(\s*빈\s*칸\s*\)/g,'').replace(/\(\s*원�
 // 오늘 날짜(문서 작성일·발송일 칸용) 예: 2026. 10. 19.(월)
 function plToday(){const d=new Date();return`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.(${'일월화수목금토'[d.getDay()]})`;}
 // AI에게 보여 줄 양식 글: 문단 'id: 글', 표는 행마다 'id=글 | id=글' (양식만 남긴 칸은 원래 예시도 함께)
+// 긴 양식(평가계획서 등): AI에게 한 번에 보내면 잘리므로 표가 끊기지 않게 나눔
+function pfChunkLines(lines,max=24000){
+  const out=[];let cur=[],len=0,depth=0;
+  for(const l of lines){
+    if(cur.length&&depth===0&&len+l.length>max){out.push(cur);cur=[];len=0;}
+    cur.push(l);len+=l.length+1;
+    if(l==='[표]')depth++;else if(l==='[표 끝]')depth=Math.max(0,depth-1);
+    if(depth>0&&len>max*1.6){out.push(cur);cur=[];len=0;}
+  }
+  if(cur.length)out.push(cur);
+  return out.length?out:[[]];
+}
+const pfPartTag=(n,k)=>n>1?` (긴 양식이라 ${n}부분으로 나눠 보냄 — 지금은 ${k+1}부분. 이 부분에 있는 id만 답함)`:'';
 function pfLines(blocks,base,lines=[],cur){
   const T=cur?(x=>String(base[x.id]??x.text).replace(/\n/g,' / ')||'(빈칸)'):x=>{const v=base[x.id];return v!=null&&v!==x.text?`${v||'(빈칸)'} (원래 예시: ${String(x.text).replace(/\n/g,' / ')})`:(String(x.text).replace(/\n/g,' / ')||'(빈칸)');};
   blocks.forEach(b=>{
@@ -5727,9 +5763,11 @@ async function pfTemplatize(e){
 - 항목 이름과 내용이 한 문단에 있으면 이름은 남기고 내용만 지움 (예: "1. 일 시: 2026. 10. 23.(금)" → "1. 일 시: ")
 - 바꿀 곳만 답하고, 그대로 둘 곳은 답에 넣지 않음`;
   try{
-    const prompt=pfLines(e.doc.blocks,{}).join('\n').slice(0,40000);
+    const parts=pfChunkLines(pfLines(e.doc.blocks,{}));
     const schema={type:'OBJECT',properties:{items:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}}},required:['items']};
-    const out=eng==='gemini'?attParseJSON(await attGemini(sys,[{text:prompt}],schema)):attParseJSON(await attClaude(sys+'\n형식: {"items":[{"id":"","text":""}]}',[{type:'text',text:prompt}],8000));
+    const ask=async prompt=>eng==='gemini'?attParseJSON(await attGemini(sys,[{text:prompt}],schema)):attParseJSON(await attClaude(sys+'\n형식: {"items":[{"id":"","text":""}]}',[{type:'text',text:prompt}],8000));
+    const outs=await Promise.all(parts.map((pt,k)=>ask((parts.length>1?`문서${pfPartTag(parts.length,k)}:\n`:'')+pt.join('\n'))));
+    const out={items:outs.flatMap(o=>o?.items||[])};
     const base={};(out?.items||[]).forEach(it=>{if(ids[it.id]&&typeof it.text==='string'){const t=pfClean(it.text);if(t!==ids[it.id].text)base[it.id]=t;}});
     e.base=base;
   }catch(err){}
@@ -6289,6 +6327,63 @@ async function frHwpx(k,opt={}){
   finally{const b2=document.getElementById('plHwBtn');if(b2){b2.disabled=false;b2.textContent=plHwLabel();}}
 }
 function plExport(){const k=plStage;if(plCur?.forms?.[k])return plFormExport(k);if(k==='survey')return svHwpx();if(plKind(k)==='free')return frHwpx(k);return plHwpx();}
+
+// ===== 날인: 도장 그림을 한 번 올려 두고, 지금 문서의 (인) 자리에 찍음 (kordoc, api/kordoc.js) =====
+// 도장은 app_kv 'seal_img' = {b64(png)}. PC 프로그램은 한글에 열린 문서에, 웹은 내려받을 한글 파일에 찍음
+let kdCapture=null,kdSealSt=null;
+async function kdStampPick(){
+  const file=await new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/png,image/jpeg';i.onchange=()=>res(i.files?.[0]||null);i.click();});
+  if(!file)return null;
+  const im=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),x=new Image();x.onload=()=>{URL.revokeObjectURL(u);res(x);};x.onerror=rej;x.src=u;});
+  const k=Math.min(1,400/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+  const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);
+  // 흰 바탕은 투명하게 (스캔한 도장)
+  if(file.type!=='image/png'){const d=g.getImageData(0,0,c.width,c.height),a=d.data;for(let i=0;i<a.length;i+=4){if(a[i]>235&&a[i+1]>235&&a[i+2]>235)a[i+3]=0;}g.putImageData(d,0,0);}
+  const b64=c.toDataURL('image/png').split(',')[1];
+  await kvSet('seal_img',{b64});return b64;
+}
+// 지금 문서(한글 파일) 가져오기
+async function kdCurDoc(){
+  if(SDT&&heDoc&&heDoc.key===plHanKey()){const sn=await window.sdt.hwp('snap',{timeout:60000});if(!sn?.b64)throw new Error('한글 문서를 읽지 못했어요.');return{b64:sn.b64,name:String(heDoc.name||'문서.hwpx').replace(/ \([0-9a-z]{4}\)(?=\.hwpx?$)/i,''),live:true};}
+  const got=await new Promise((res,rej)=>{kdCapture=res;const t=setTimeout(()=>{if(kdCapture===res){kdCapture=null;rej(new Error('이 문서는 한글 파일로 만들 수 없어요.'));}},90000);Promise.resolve(plExport()).then(()=>setTimeout(()=>{if(kdCapture===res){clearTimeout(t);kdCapture=null;rej(new Error('이 문서는 한글 파일로 만들 수 없어요.'));}},300)).catch(e=>{clearTimeout(t);kdCapture=null;rej(e);});});
+  const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(got.blob);});
+  return{b64,name:got.name,live:false};
+}
+function kdSealModal(){
+  const st=kdSealSt;let m=document.getElementById('svModal');if(!m){m=document.createElement('div');m.id='svModal';document.body.appendChild(m);}
+  const spots=st.spots||[];
+  m.innerHTML=`<div class="sv-mbox kd-seal" onclick="event.stopPropagation()" style="width:min(420px,92vw)">
+    <div class="pl-lib-hd"><b>날인</b></div>
+    <div style="display:flex;align-items:center;gap:12px">${st.img?`<img src="data:image/png;base64,${st.img}" style="width:64px;height:64px;object-fit:contain;border:1px solid #e0e0ee;border-radius:8px;background:#fff">`:'<div style="width:64px;height:64px;border:1px dashed #c8cfdc;border-radius:8px"></div>'}<button class="ttp-btn" onclick="kdSealStamp()">${st.img?'도장 바꾸기':'도장 올리기'}</button></div>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto">${st.busy&&!spots.length?'<span class="ttp-muted">불러오는 중...</span>':spots.length?spots.map((t,i)=>`<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" ${st.pick.has(i)?'checked':''} onchange="kdSealSt.pick[this.checked?'add':'delete'](${i})">${ctEsc(t)} <b>${ctEsc(st.anchor)}</b></label>`).join(''):`<span class="ttp-muted">${ctEsc(st.err||'(인) 없음')}</span>`}</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="ttp-btn" onclick="kdSealClose()">닫기</button><button class="ttp-btn" style="background:#1a1a2e;color:#fff;border-color:#1a1a2e" ${!st.img||!st.pick.size||st.busy?'disabled':''} onclick="kdSealGo()">${st.busy&&spots.length?'찍는 중...':'날인'}</button></div>
+  </div>`;
+  m.onclick=()=>kdSealClose();m.classList.add('on');
+}
+function kdSealClose(){const m=document.getElementById('svModal');if(m)m.classList.remove('on');kdSealSt=null;}
+async function kdSealStamp(){try{const b=await kdStampPick();if(b&&kdSealSt){kdSealSt.img=b;kdSealModal();}}catch(e){alert('도장 그림을 읽지 못했어요.');}}
+async function kdSealOpen(){
+  if(!plCur){return;}
+  const v=await kvGet('seal_img');
+  kdSealSt={img:v?.b64||'',anchor:'(인)',spots:[],pick:new Set([0]),busy:true,doc:null};kdSealModal();
+  try{
+    const doc=await kdCurDoc();if(!kdSealSt)return;kdSealSt.doc=doc;
+    const r=await kdCall('spots',{b64:doc.b64,anchor:kdSealSt.anchor});if(!kdSealSt)return;
+    kdSealSt.spots=r?.spots||[];
+  }catch(e){if(kdSealSt)kdSealSt.err=e.message||String(e);}
+  if(kdSealSt){kdSealSt.busy=false;kdSealModal();}
+}
+async function kdSealGo(){
+  const st=kdSealSt;if(!st?.doc||!st.img||!st.pick.size)return;
+  st.busy=true;kdSealModal();
+  try{
+    const r=await kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:[...st.pick].sort((a,b)=>a-b)});
+    const blob=new Blob([Uint8Array.from(atob(r.b64),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
+    kdSealClose();
+    if(st.doc.live){await plDeliver(blob,st.doc.name,true);try{await heSave();}catch(e){}ttpToast('날인했어요',true);}
+    else{await plDeliver(blob,st.doc.name,false);}
+  }catch(e){if(kdSealSt){kdSealSt.busy=false;kdSealSt.err=e.message||String(e);kdSealSt.spots=[];kdSealModal();}else alert(e.message||e);}
+}
 
 // ===== 결과보고서 (계획안 → 결과보고서 한 세트) =====
 // plCur.survey = {memo, doc:{title, meta:[{k,v}], places:[{name, addr, points[], photos:[{id,cap}]}], summary[]}}

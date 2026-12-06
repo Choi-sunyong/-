@@ -14622,12 +14622,12 @@ function renderTabChecklist(tabType,label){
   const t=parseInt(document.getElementById('tabByteTarget')?.value||'1000');
   const b=bytes(data.result);
   const byteOk=b>=t*0.8&&b<=t;
-  const omiOk=data.result.includes('임')&&(data.result.includes('음')||data.result.includes('함'));
+  const badEnd=sdtBadEndings(data.result);const omiOk=!badEnd.length;
   c.innerHTML=`
     <div class="check-item"><div class="ci ${byteOk?'ok':'warn'}">${byteOk?'✓':'!'}</div> 바이트 범위 ${byteOk?'적합':'확인 필요'} (${b})</div>
     <div class="check-item"><div class="ci ${hasForbidden?'warn':'ok'}">${hasForbidden?'!':'✓'}</div> 금지어 ${hasForbidden?'발견됨 — '+forbiddenFound.join(', '):'없음'}</div>
     <div class="check-item"><div class="ci ${simWarns.length?'warn':'ok'}">${simWarns.length?'!':'✓'}</div> 유사도 ${simWarns.length?'주의 — '+simWarns.join(', '):'이상 없음'}</div>
-    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요'}</div>`;
+    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요 — '+badEnd.map(x=>'"'+escHtml(x)+'"').join(', ')}</div>`;
 }
 
 let tabMemoSaveTimer=null;
@@ -15935,6 +15935,7 @@ function sdHlRanges(text){
   words.filter(Boolean).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}});
   FORBIDDEN_PATTERNS.forEach(p=>{const re=new RegExp(p.regex.source,p.regex.flags.includes('g')?p.regex.flags:p.regex.flags+'g');let m;while((m=re.exec(text))){add(m.index,m.index+m[0].length,'y');if(!m[0].length)re.lastIndex++;}});
   {const re=/'[^'\n]{2,60}'|‘[^’\n]{2,60}’|"[^"\n]{2,60}"|“[^”\n]{2,60}”|「[^」\n]{2,60}」/g;let m;while((m=re.exec(text)))add(m.index,m.index+m[0].length,'a');} // 활동 이름(따옴표) 형광펜
+  {const re=/[^.]*?\.(?=\s|$)/g;let m;while((m=re.exec(text))){if(!sdtBadEndings(m[0]).length)continue;const en=m.index+m[0].length;const ws=m[0].trimEnd().slice(0,-1).search(/\S+$/);add(ws>-1?m.index+ws:m.index,en,'r');}} // 문장 끝맺음 잘림("규칙을 접.") 빨강
   out.sort((a,b)=>a[0]-b[0]||(a[2]==='r'?-1:b[2]==='r'?1:a[2]==='y'?-1:1));
   const merged=[];out.forEach(r=>{const last=merged[merged.length-1];if(last&&r[0]<last[1]){if(r[2]==='r')last[2]='r';else if(r[2]==='y'&&last[2]==='a')last[2]='y';last[1]=Math.max(last[1],r[1]);}else merged.push(r.slice());});
   return merged;
@@ -15984,8 +15985,8 @@ function sdHlAttach(id){
   const ta=document.getElementById(id);if(!ta||ta._sdHl)return;
   const legend=document.createElement('div');legend.className='sd-hl-legend';
   const ed=sdHlEd(ta,sdHlRanges,{cls:'sd-hl-res',onGone:()=>legend.remove(),onPaint:(v,rs)=>{
-    const red=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>v.slice(r[0],r[1])))];
-    legend.innerHTML=(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
+    const redAll=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],omi=redAll.filter(x=>x.trim().endsWith('.')),red=redAll.filter(x=>!x.trim().endsWith('.')),yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>v.slice(r[0],r[1])))];
+    legend.innerHTML=(omi.length?`<span class="r">어미 오류 ${escHtml(omi.join(', '))}</span>`:'')+(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
   if(ed)ed.after(legend);
 }
 
@@ -17520,6 +17521,28 @@ async function sdFitBytes(text,bt,genEng){
   while(sents.length>1&&bytes(sents.join('').trim())>bt)sents.pop();
   return sents.join('').trim();
 }
+// 문장 끝맺음이 잘린 문장(sdtBadEndings에 걸린 문장)만 AI에게 다시 끝맺게 해서 그 자리만 바꿔 넣음
+async function sdFixEndings(text,genEng){
+  if(!text)return text;
+  const sents=text.match(/[^.]*?\.(?=\s|$)/g)||[];
+  const bad=sents.map(x=>x.trim()).filter(x=>sdtBadEndings(x).length);
+  if(!bad.length)return text;
+  try{
+    const prompt=`아래 학교생활기록부 문장들은 끝맺음이 잘렸거나 종결 어미가 틀렸다. 각 문장의 내용과 표현은 그대로 두고, 끝부분만 고쳐 "~함", "~음", "~됨", "~임" 같은 명사형 종결 어미와 마침표로 끝나게 하라. 새로운 내용을 덧붙이지 말 것. 다른 말 없이 JSON 배열 ["고친 문장1", "고친 문장2", ...] 하나만 출력(순서와 개수는 입력과 같게).\n\n${JSON.stringify(bad)}`;
+    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    const m=String(d.result||'').match(/\[[\s\S]*\]/);
+    const arr=m?JSON.parse(m[0]):[];
+    bad.forEach((orig,i)=>{
+      let fx=String(arr[i]||'').trim().replace(/·/g,',');
+      if(!fx)return;
+      if(!fx.endsWith('.'))fx+='.';
+      if(sdtBadEndings(fx).length)return;
+      if(fx.length>orig.length+30||fx.length<orig.length*0.7)return;
+      text=text.replace(orig,fx);
+    });
+  }catch(e){console.warn('어미 고치기 실패',e);}
+  return text;
+}
 function postProcess(text){
   // 중간점(·) 강제 제거 → 쉼표로 치환
   return sdStripMeta(text).replace(/·/g,',').replace(/,,/g,',');
@@ -17660,6 +17683,7 @@ ${SDT_RECORD_GUIDE}
       let cost=d.cost||0;
       text=sdLeadBody(postProcess(text),sdLead);
       if(ra)ra.value=sdLeadJoin(text,sdLead);
+      if(sdtBadEndings(sdLeadJoin(text,sdLead)).length){if(btn)btn.innerHTML='<span class="spin"></span> 어미 고치는 중...';text=sdLeadBody(await sdFixEndings(sdLeadJoin(text,sdLead),genEng),sdLead);}
       let preFit='';
       if(bytes(text)>tBody){if(btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
@@ -18312,6 +18336,24 @@ function checkMissingPeriod(text){
   }
   return[...new Set(found)];
 }
+// 문장 끝 어미 검사: 마침표로 끝난 각 문장의 마지막 글자가 명사형 종결(받침 ㅁ: 함·음·됨·임·보임·밝힘 등)이 아니면 잘린/틀린 어미로 봄 (예: "규칙을 접.", "~했다.")
+function sdtBadEndings(text){
+  if(!text)return[];
+  const found=[];
+  const re=/[^.]*?\.(?=\s|$)/g;
+  let m;
+  while((m=re.exec(text))){
+    const sent=m[0].trim();
+    const body=sent.slice(0,-1).replace(/[\s'"‘’“”)\]」』]+$/,'');
+    const last=body.slice(-1);
+    if(!last)continue;
+    const code=last.charCodeAt(0);
+    if(code<0xAC00||code>0xD7A3)continue; // 한글 아닌 끝(숫자·영문 등)은 건너뜀
+    if((code-0xAC00)%28===16)continue; // 받침 ㅁ → 정상 종결
+    found.push(sent.slice(-12));
+  }
+  return[...new Set(found)];
+}
 // 마침표·쉼표·물음표 등 같은 문장부호가 실수로 두 번 이상 연달아 찍힌 경우(".." ",," "((" 등)를 찾음.
 function checkDoubledPunctuation(text){
   if(!text)return[];
@@ -18359,12 +18401,12 @@ function renderChecklist(){
   const others=allStudents().filter(os=>os.id!==s.id&&os.result);
   let simWarns=[];
   others.forEach(os=>{const sim=similarity(s.result,os.result);if(sim>0.35)simWarns.push(`${os.name}(${Math.round(sim*100)}%)`);});
-  const omiOk=s.result.includes('임')&&(s.result.includes('음')||s.result.includes('함'));
+  const badEnd=sdtBadEndings(s.result);const omiOk=!badEnd.length;
   c.innerHTML=`
     <div class="check-item"><div class="ci ${byteOk?'ok':'warn'}">${byteOk?'✓':'!'}</div> 바이트 범위 ${byteOk?'적합':'확인 필요'} (${b})</div>
     <div class="check-item"><div class="ci ${hasForbidden?'warn':'ok'}">${hasForbidden?'!':'✓'}</div> 금지어 ${hasForbidden?'발견됨 — '+forbiddenFound.join(', '):'없음'}</div>
     <div class="check-item"><div class="ci ${simWarns.length?'warn':'ok'}">${simWarns.length?'!':'✓'}</div> 유사도 ${simWarns.length?'주의 — '+simWarns.join(', '):'이상 없음 (전체 학생 기준)'}</div>
-    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요'}</div>`;
+    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요 — '+badEnd.map(x=>'"'+escHtml(x)+'"').join(', ')}</div>`;
 }
 
 async function generate(feedback=''){
@@ -18437,6 +18479,7 @@ ${SDT_RECORD_GUIDE}
       let text=data.result||'';
       let cost=data.cost||0;
       text=postProcess(text);
+      if(sdtBadEndings(text).length){const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 어미 고치는 중...';text=await sdFixEndings(text,genEng);}
       let preFit='';
       if(bytes(text)>t){if(ra)ra.value=text;const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=text;text=await sdFitBytes(text,t,genEng);if(text===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
@@ -20199,6 +20242,9 @@ ${SDT_RECORD_GUIDE}`;
     });
     checkMissingPeriod(item.text).forEach(snippet=>{
       allIssues.push({학생:item.name,유형:'마침표누락',문장:snippet,설명:'"~음/함/됨/임"으로 끝나는데 마침표(.)가 빠진 것 같아요. 나이스 문체는 문장 끝에 마침표가 있어야 해요.',id:item.id,clsName:item.clsName,extra:item.extra});
+    });
+    sdtBadEndings(item.text).forEach(snippet=>{
+      allIssues.push({학생:item.name,유형:'어미오류',문장:snippet,설명:'문장 끝이 "~함/음/됨/임"이 아니에요.',id:item.id,clsName:item.clsName,extra:item.extra});
     });
     checkDoubledPunctuation(item.text).forEach(snippet=>{
       allIssues.push({학생:item.name,유형:'기호중복',문장:snippet,설명:'같은 문장부호가 실수로 두 번 이상 연달아 찍힌 것 같아요.',id:item.id,clsName:item.clsName,extra:item.extra});

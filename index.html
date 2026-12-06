@@ -695,7 +695,16 @@ tr.bk-gen-done>td{animation:bkFlash 1.4s ease-out;}
 .bk-running tbody tr{transition:opacity .5s;}
 .bk-running tbody tr:not(.bk-gen-now):not(.bk-gen-done){opacity:.38;}
 tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
-.bk-ta.bk-gen-wait{background-image:linear-gradient(90deg,transparent,#94A3B8,transparent)!important;background-size:56px 2px!important;background-repeat:no-repeat!important;background-position:-56px 22px;animation:bkPen 1.1s linear infinite;}
+.bk-ta.bk-gen-wait{color:transparent;}
+.bk-prog{position:absolute;left:14px;right:14px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;pointer-events:none;opacity:0;transition:opacity .45s ease;}
+.bk-prog.on{opacity:1;}
+.bk-prog-hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:#64748B;letter-spacing:.02em;}
+.bk-prog-hd b{font-size:20px;font-weight:700;color:#1E3A8A;font-variant-numeric:tabular-nums;letter-spacing:-.01em;}
+.bk-prog-tr{position:relative;height:6px;border-radius:999px;background:#E3EAF5;overflow:visible;}
+.bk-prog-fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,#93C5FD,#3B82F6 55%,#6366F1);box-shadow:0 0 14px rgba(59,130,246,.55),0 0 2px rgba(99,102,241,.8);transition:width .5s cubic-bezier(.22,.9,.3,1);overflow:hidden;}
+.bk-prog-fill::after{content:'';position:absolute;top:0;bottom:0;width:60px;left:-60px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);animation:bkSheen 1.4s ease-in-out infinite;}
+.bk-prog-fill::before{content:'';position:absolute;right:-1px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:#fff;box-shadow:0 0 10px 3px rgba(99,102,241,.75);}
+@keyframes bkSheen{to{left:100%;}}
 @keyframes bkPen{from{background-position:-56px 22px}to{background-position:90px 22px}}
 .bk-ta.bk-gen-typing{box-shadow:0 0 0 2px #3B82F6!important;background:#fff!important;border-radius:10px;}
 .bk-log{background:#1a1a2e;border-radius:10px;padding:10px 12px;flex-direction:column;gap:3px;max-height:120px;overflow-y:auto;}
@@ -18329,6 +18338,16 @@ function bulkGenLog(msg,type=''){
 }
 let sdGenTicket=0,sdGenTicketN=0;const sdGenCanceled=new Set();
 let bkStopNow=null;
+// 일괄 생성 진행 막대: 걸린 시간으로 진행률을 어림(지난 생성 평균 시간 기준, 끝나기 전엔 95%를 넘지 않음) → 끝나면 100%로 채우고 사라짐
+let bkAvgMs=18000;
+function bkProgStart(ta){const td=ta?.parentElement;if(!td)return null;if(getComputedStyle(td).position==='static')td.style.position='relative';
+  const el=document.createElement('div');el.className='bk-prog';el.innerHTML='<div class="bk-prog-hd"><span>생성 중</span><b>0%</b></div><div class="bk-prog-tr"><div class="bk-prog-fill"></div></div>';td.appendChild(el);
+  const t0=Date.now(),fill=el.querySelector('.bk-prog-fill'),pct=el.querySelector('b');requestAnimationFrame(()=>el.classList.add('on'));
+  const tick=()=>{const p=Math.min(95,Math.round(100*(1-Math.exp(-(Date.now()-t0)/(bkAvgMs*0.55)))));fill.style.width=p+'%';pct.textContent=p+'%';};tick();
+  return{el,t0,iv:setInterval(tick,200),fill,pct};}
+async function bkProgEnd(pb,ok){if(!pb)return;clearInterval(pb.iv);
+  if(ok){bkAvgMs=Math.round(bkAvgMs*0.6+(Date.now()-pb.t0)*0.4);pb.fill.style.width='100%';pb.pct.textContent='100%';await new Promise(r=>setTimeout(r,420));}
+  pb.el.classList.remove('on');setTimeout(()=>pb.el.remove(),460);}
 async function runBulkGenerate(clsName,tabType,subject,label){
   const c=classes.find(c=>c.name===clsName);if(!c)return;
   if(bulkGenState&&bulkGenState.status==='running'){bkStop();return;} // 생성 중에 다시 누르면 중지
@@ -18348,6 +18367,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done'));
     if(tr){tr.classList.add('bk-gen-now');tr.scrollIntoView({behavior:'smooth',block:'center'});}
     if(ta){ta.readOnly=true;ta.value='';ta.classList.remove('bk-gen-err');ta.classList.add('bk-gen-wait');}
+    const bkPb=bkProgStart(ta);
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 진행은 이 표에서 보임
     const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
     const host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
@@ -18372,6 +18392,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     host.remove();if(realTop)realTop.id='topBar';if(realBody)realBody.id='mBody';
     selCls=prev.selCls;selStu=prev.selStu;selTab=prev.selTab;selSubject=prev.selSubject;studentViewMode=prev.studentViewMode;
     ta=document.getElementById(`bulkResTa_${s.id}`);const tr2=ta?.closest('tr');
+    await bkProgEnd(bkPb,!stopped&&!err);
     if(ta)ta.classList.remove('bk-gen-wait');
     if(stopped){
       if(ta){ta.value=before;ta.readOnly=false;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}

@@ -1906,6 +1906,12 @@ body.pl-dragging,body.pl-dragging *{user-select:none!important;cursor:grabbing!i
 .pl-err{font-size:12.5px;color:#dc2626;}.pl-err:empty{display:none;}
 .pl-new{border:none;background:none;color:#378ADD;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;}
 .pl-list{display:flex;flex-direction:column;gap:2px;max-height:150px;overflow-y:auto;}
+.pl-side .pl-list.pl-list5,.pl-body.han .pl-list.pl-list5{max-height:none;overflow:visible;}
+.pl-lq{width:100%;box-sizing:border-box;margin:2px 0 6px;padding:7px 10px;border:1px solid #e0e0ee;border-radius:8px;font:inherit;font-size:12.5px;outline:none;}
+.pl-lq:focus{border-color:#378ADD;}
+.pl-pg{display:flex;justify-content:center;gap:4px;margin-top:6px;}
+.pl-pg button{min-width:26px;height:26px;border:1px solid #e0e0ee;background:#fff;border-radius:6px;font:inherit;font-size:12px;color:#555;cursor:pointer;}
+.pl-pg button.on{background:#1a1a2e;color:#fff;border-color:#1a1a2e;}
 .pl-li{display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:8px;font-size:13px;color:#1a1a2e;cursor:pointer;}
 .pl-li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pl-li:hover{background:#F5F8FC;}
@@ -3958,17 +3964,17 @@ function plRender(){
   {const sg=document.getElementById('plViewSeg');if(sg)sg.innerHTML=plViewSegHtml();}
   if(SDT&&plHanView)setTimeout(()=>{heEmbedSync(true);heAutoSave(!!heDoc);},0);
   if(SDT)setTimeout(plHanAuto,0);
-  const list=plList.slice().sort((a,b)=>(b.updated||0)-(a.updated||0));
   box.innerHTML=`
     <div class="pl-side">
       ${heChatCard()}${plStage==='survey'?svPhotoCard():''}
       <div class="pl-card">
         <div class="pl-h">내 문서<button class="pl-new" onclick="plNew()">+ 새로 만들기</button></div>
-        <div class="pl-list">${list.length?list.map(p=>`<div class="pl-li${plCur&&p.id===plCur.id?' on':''}" data-id="${p.id}" onclick="plOpen('${p.id}')"><span ondblclick="event.stopPropagation();plRename('${p.id}')" title="두 번 누르면 이름 바꾸기">${ctEsc(plTitleOf(p))}</span><button onclick="event.stopPropagation();plRename('${p.id}')" title="이름 바꾸기">✎</button><button onclick="event.stopPropagation();plDelete('${p.id}')" title="삭제">✕</button></div>`).join(''):'<div class="ttp-muted" style="padding:6px 2px;">아직 없어요</div>'}</div>
+        <input class="pl-lq" id="plLq" placeholder="검색" value="${ctEsc(plLq)}" oninput="plLq=this.value;plLpg=0;plListRepaint()" autocomplete="off">
+        <div id="plListBox">${plListHtml()}</div>
       </div>
     </div>
     <div class="pl-main"><div class="pl-split" onpointerdown="plSplitDown(event)" ondblclick="plSplitToggle()" title="끌어서 한글 너비 조절 · 두 번 누르면 한글 크게"></div>
-      ${PCH?`<div class="he-host pl-han" id="heHost">${plHanView&&heDoc?'':`<div class="he-empty">${cmIc('doc',40)}<br>${plCur?.forms?.[plStage]||plHasDoc()?'한글 문서를 여는 중...':'문서를 열거나 왼쪽에 말해 주세요'}</div>`}</div>`:''}<div class="pl-paper" id="plPaper"${PCH?' style="display:none"':''}>${pfView()?pfHtml(plStage,true):plStage==='survey'&&(String(svEnsure().memo||'').trim()||svEnsure().doc.places.length)?svHtml(true):plStage!=='survey'&&!plDocBlank(plCur?.doc)?plDocHtml(plCur.doc,true):`<div class="pl-blank">${cmIc('doc',40)}<b>왼쪽에 메모를 적고 '${plGoLabel()}'을 누르세요</b></div>`}</div>
+      ${PCH?`<div class="he-host pl-han" id="heHost">${plHanView&&heDoc?'':`<div class="he-empty">${cmIc('doc',40)}<br>${'한글 문서를 여는 중...'}</div>`}</div>`:''}<div class="pl-paper" id="plPaper"${PCH?' style="display:none"':''}>${pfView()?pfHtml(plStage,true):plStage==='survey'&&(String(svEnsure().memo||'').trim()||svEnsure().doc.places.length)?svHtml(true):plStage!=='survey'&&!plDocBlank(plCur?.doc)?plDocHtml(plCur.doc,true):`<div class="pl-blank">${cmIc('doc',40)}<b>왼쪽에 메모를 적고 '${plGoLabel()}'을 누르세요</b></div>`}</div>
     </div>`;
   const vt=document.getElementById('plVTabs');if(vt){const n=(plCur?.alts||[]).length;vt.style.display=n?'flex':'none';vt.innerHTML=Array.from({length:n+1},(_,k)=>`<button class="${plVi()===k?'on':''}" onclick="plView(${k})">${k+1}안</button>`).join('');}
   {const t=document.getElementById('plStageTabs');if(t)t.innerHTML='';}
@@ -3976,11 +3982,58 @@ function plRender(){
   {const b=document.getElementById('plPinBtn');if(b)b.style.display=plStage==='survey'?'none':'';}
   if(plStage==='survey')svFillImgs();
 }
+// 내 문서 목록: 제목·내용 검색 + 5개씩 쪽 버튼
+let plLq='',plLpg=0;const PL_LPP=5;
+function plLStr(o,out=[]){if(o==null)return out;if(typeof o==='string'){out.push(o);return out;}if(Array.isArray(o)){o.forEach(x=>plLStr(x,out));return out;}if(typeof o==='object')for(const k in o){if(!/^(id|key|ext|who|b64|ts|updated|v|t|sp|undo|pics)$/.test(k))plLStr(o[k],out);}return out;}
+function plLEmpty(p){return !p.name&&!String(p.memo||'').trim()&&!(p.chat||[]).length&&!Object.keys(p.forms||{}).length&&!Object.keys(p.hanPaths||{}).length&&!p.hanText&&!p.doc?._open;}
+function plListView(){const q=plLq.trim().toLowerCase().replace(/\s+/g,'');
+  let L=plList.filter(p=>p===plCur||!plLEmpty(p)).sort((a,b)=>(b.updated||0)-(a.updated||0));
+  if(q)L=L.filter(p=>(plTitleOf(p)+' '+(p.hanText||'')+' '+plLStr({m:p.memo,c:p.chat,f:p.forms,d:p.doc,fr:p.free}).join(' ')).toLowerCase().replace(/\s+/g,'').includes(q));
+  return L;}
+function plListHtml(){const L=plListView(),pages=Math.max(1,Math.ceil(L.length/PL_LPP));plLpg=Math.min(Math.max(0,plLpg),pages-1);
+  const rows=L.slice(plLpg*PL_LPP,plLpg*PL_LPP+PL_LPP).map(p=>`<div class="pl-li${plCur&&p.id===plCur.id?' on':''}" data-id="${p.id}" onclick="plOpen('${p.id}')"><span ondblclick="event.stopPropagation();plRename('${p.id}')" title="두 번 누르면 이름 바꾸기">${ctEsc(plTitleOf(p))}</span><button onclick="event.stopPropagation();plRename('${p.id}')" title="이름 바꾸기">✎</button><button onclick="event.stopPropagation();plDelete('${p.id}')" title="삭제">✕</button></div>`).join('')||'<div class="ttp-muted" style="padding:6px 2px;">없음</div>';
+  let pg='';if(pages>1){const a=Math.max(0,Math.min(plLpg-2,pages-5)),b=Math.min(pages,a+5);
+    pg=`<div class="pl-pg">${a>0?`<button onclick="plLpg=${a-1};plListRepaint()">‹</button>`:''}${Array.from({length:b-a},(_,i)=>a+i).map(i=>`<button class="${i===plLpg?'on':''}" onclick="plLpg=${i};plListRepaint()">${i+1}</button>`).join('')}${b<pages?`<button onclick="plLpg=${b};plListRepaint()">›</button>`:''}</div>`;}
+  return`<div class="pl-list pl-list5">${rows}</div>${pg}`;}
+function plListRepaint(){const b=document.getElementById('plListBox');if(b)b.innerHTML=plListHtml();}
 // 왼쪽(업로드·대화·계획안)을 한글 창과 같은 높이로: 화면 맨 아래까지
 function plFitH(){const box=document.getElementById('plBody');if(!box||!box.classList.contains('han'))return;const t=box.getBoundingClientRect().top+window.scrollY;box.style.setProperty('--plh',Math.max(420,window.innerHeight-t-14)+'px');}
 window.addEventListener('resize',()=>plFitH());
 function plEnsure(){if(!plCur){plCur={id:'p'+Date.now().toString(36),memo:'',doc:plNewDoc(),updated:Date.now()};plList.push(plCur);}if(!plCur.doc)plCur.doc=plNewDoc();return plCur;}
-function plNew(){plCur=null;plEnsure();if(SDT&&heDoc)hanCloseDoc();plRender();plRepaint('title');}
+function plNew(){plLq='';plLpg=0;
+  if(plCur&&!plCur.name&&!(plCur.chat||[]).length&&!String(plCur.memo||'').trim()&&Object.values(plCur.forms||{}).every(f=>f.blank)){plRender();return;}
+  plCur=null;plEnsure();if(SDT&&heDoc)hanCloseDoc();plRender();plRepaint('title');}
+// 빈 한글 문서(틀의 쪽 설정·글꼴만 남김)를 이 문서의 양식으로 → 오른쪽에 새 한글이 뜸
+let plBlankBusy=false;
+async function plBlankForm(stg){
+  if(plBlankBusy||!plCur)return;plBlankBusy=true;const cur=plCur;
+  try{
+    const res=await fetch('plan-template.hwpx',{cache:'no-cache'});if(!res.ok)throw new Error(res.status);
+    const zip=await JSZip.loadAsync(await res.arrayBuffer());
+    for(const nm of Object.keys(zip.files).filter(n=>/^Contents\/section\d+\.xml$/.test(n))){
+      const x=pfParseXml(await zip.file(nm).async('string')),root=x.documentElement;
+      const ps=[...root.children].filter(e=>e.localName==='p');ps.slice(1).forEach(e=>e.remove());const p0=ps[0];if(!p0)continue;
+      p0.setAttribute('paraPrIDRef','0');p0.setAttribute('styleIDRef','0');
+      [...p0.children].forEach(c=>{if(c.localName!=='run')c.remove();});
+      const runs=[...p0.children];let keep=null;
+      runs.forEach(r=>{const has=[...r.children].some(c=>c.localName==='secPr');if(has&&!keep){keep=r;[...r.children].forEach(c=>{if(c.localName==='secPr')return;if(c.localName==='ctrl'&&[...c.children].some(d=>d.localName==='colPr'))return;c.remove();});}else r.remove();});
+      const r2=x.createElementNS(p0.namespaceURI,(p0.prefix?p0.prefix+':':'')+'run');r2.setAttribute('charPrIDRef','0');
+      const t=x.createElementNS(p0.namespaceURI,(p0.prefix?p0.prefix+':':'')+'t');r2.appendChild(t);p0.appendChild(r2);
+      [...root.childNodes].filter(n=>n.nodeType===8).forEach(n=>n.remove());
+      let str=new XMLSerializer().serializeToString(x).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g,'');if(!/^<\?xml/.test(str))str='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+str;
+      zip.file(nm,str);
+    }
+    zip.file('mimetype','application/hwp+zip',{compression:'STORE'});
+    const b64=await zip.generateAsync({type:'base64',compression:'DEFLATE'});
+    if(plCur!==cur)return;
+    const id='fb'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+    plFormBytes[id]=b64;try{await blobPut('plform_'+id,b64);}catch(e){}
+    cur.forms=cur.forms||{};const f=cur.forms[stg]={id,name:'새 문서',ext:'hwpx',doc:null,base:{},vals:{},blank:1};
+    plSaveSoon();await pfLoadDoc(f);
+    if(plCur===cur&&cur.forms[stg]===f){if(cur.hanPaths)delete cur.hanPaths[stg];await plExport();}
+  }catch(e){const er=document.getElementById('plErr');if(er)er.textContent='새 한글 문서를 만들지 못했어요: '+(e.message||e);}
+  finally{plBlankBusy=false;}
+}
 function plOpen(id){const prev=plCur;plCur=plList.find(p=>p.id===id)||null;plHist=[];plFut=[];if(SDT&&heDoc&&prev!==plCur)hanCloseDoc();plRender();}
 // 이름 = 문서 맨 위 제목. 연필을 누르면 제목 칸으로 가서 전체 선택 → 바로 새 이름을 치면 됨
 // 계획안 이름: 목록에서 바로 고침 (연필 또는 이름 두 번 클릭)
@@ -4887,7 +4940,7 @@ let plHanBusy=false;const plHanLab={};
 function plHanAuto(){
   if(taskView!=='plan'||!plCur)return;
   const k=plStage,has=k!=='survey'&&!!(plCur.forms?.[k]?.doc||(plKind(k)==='free'&&frObj(k).doc?.blocks?.length)||(k==='plan'&&!plDocBlank(plCur.doc)));
-  if(!has){if(plHanView){plHanView=false;plRender();}return;}
+  if(!has){if(plHanView){plHanView=false;plRender();}if(SDT&&k!=='survey'&&!plCur.forms?.[k]&&!plBlankBusy)plBlankForm(k);return;}
   if(heDoc?.key===plHanKey()){if(!plHanView){plHanView=true;plRender();}
     // 새로고침 뒤 이미 열려 있던 문서도 한 번은 쪽 맨 위 사진 줄 분류 이름을 맞춤
     if(!plHanLab[heDoc.key]&&!plHanBusy&&!heBusy){plHanLab[heDoc.key]=1;plHanBusy=true;Promise.resolve(hanPageLabels()).finally(()=>{plHanBusy=false;});}
@@ -5034,7 +5087,7 @@ function heDropFiles(files){const all=[...files],img=all.filter(f=>/^image\//.te
 function heChatCard(split){
   const k=plStage,busy=heBusy||plBusy;
   return`<div class="pl-card pl-chat" id="plHeCard">
-    ${split?'':`<div class="pl-h"><span class="pl-hl">${plFormLink(k)}${plRefLink()}${plFormEditBtn()}</span></div>
+    ${split?'':`<div class="pl-h"><span class="pl-hl">${plRefLink()}</span></div>
     ${plRefsHtml()}`}
     <div class="he-chat" id="heChat">${heLog.map(m=>`<div class="he-msg ${m.who}">${ctEsc(m.text)}${m.pics?.length?`<div class="he-mpics" onclick="hePicOpenDoc()" style="cursor:pointer" title="사진 보기·설명 고치기">${m.pics.slice(0,6).map(u=>`<img src="${u}" alt="">`).join('')}${m.pics.length>6?`<em>+${m.pics.length-6}</em>`:''}</div>`:''}${m.undo!=null&&heUndo[m.undo]?`<button class="he-undo" onclick="heRevert(${m.undo})">되돌리기</button>`:''}</div>`).join('')}${busy&&!heLog.some(m=>m.prog)?'<div class="he-msg ai he-dots"><i></i><i></i><i></i></div>':''}</div>
     <div class="pl-err" id="plErr"></div>
@@ -5043,7 +5096,7 @@ function heChatCard(split){
   </div>`;
 }
 // 목록에 보일 이름: 만든 문서 제목 → 양식 이름 → 첫 말 → 예전 계획안 제목
-function plTitleOf(p){if(p.name)return p.name;const g=p.free?.gen,fb=g?.doc?.blocks?.find(b=>b.t==='p'&&!b.sp);const fv=fb?String(g.vals?.[fb.id]??fb.text).split('\n')[0].trim():'';
+function plTitleOf(p){if(p.name)return p.name;if(p.hanText&&Object.values(p.forms||{}).some(f=>f.blank)){const l=String(p.hanText).split(/\r?\n/).map(x=>x.trim()).find(Boolean);if(l)return l.slice(0,30);}const g=p.free?.gen,fb=g?.doc?.blocks?.find(b=>b.t==='p'&&!b.sp);const fv=fb?String(g.vals?.[fb.id]??fb.text).split('\n')[0].trim():'';
   return fv||p.forms?.gen?.name||(p.chat||[]).find(m=>m.who==='me')?.text?.slice(0,30)||p.doc?.title||p.memo?.split('\n')[0]||'새 문서';}
 function plHasDoc(){
   const k=plStage;if(!plCur)return false;
@@ -5276,6 +5329,7 @@ async function hanChat(q,pics=[]){
     }
     if(r.ask?.length)rep=(rep?rep+'\n\n':'')+'더 알려 주시면 채울게요.\n'+r.ask.map((x,i)=>`${i+1}. ${x}`).join('\n');
     clear();heBusy=false;heSay('ai',rep);
+    {const cur=plCur;try{const t=await window.sdt.hwp('text');if(cur){cur.hanText=String(t?.text||'').slice(0,20000);plSaveSoon();}}catch(e){}}
   }catch(e){clear();heBusy=false;heSay('ai','오류: '+(e.message||e));}
   finally{heBusy=false;heRender();const i=document.getElementById('heIn');if(i)i.focus();}
 }
@@ -5315,7 +5369,7 @@ if(window.sdt&&window.sdt.desktop)setInterval(()=>{
 },500);
 function heRender(){
   const box=document.getElementById('heBody');
-  if(!box){const c0=document.getElementById('plHeCard');if(c0){const sp=!!c0.closest('.pl-mid');c0.outerHTML=heChatCard(sp);const src=document.querySelector('.pl-src');if(sp&&src)src.innerHTML=`<div class="pl-h"><span class="pl-hl">${plFormLink(plStage)}${plRefLink()}</span></div>${plRefsHtml()}`;const c=document.getElementById('heChat');if(c)c.scrollTop=c.scrollHeight;heEmbedSync(true);heAutoSave(!!heDoc);}return;}
+  if(!box){const c0=document.getElementById('plHeCard');if(c0){const sp=!!c0.closest('.pl-mid');c0.outerHTML=heChatCard(sp);const src=document.querySelector('.pl-src');if(sp&&src)src.innerHTML=`<div class="pl-h"><span class="pl-hl">${plRefLink()}</span></div>${plRefsHtml()}`;const c=document.getElementById('heChat');if(c)c.scrollTop=c.scrollHeight;heEmbedSync(true);heAutoSave(!!heDoc);}return;}
   box.innerHTML=`
   <div class="he-left">
     <div class="pl-card he-top"><div class="pl-h">편집할 문서<button class="pl-new" onclick="hePick()">파일 열기</button></div>

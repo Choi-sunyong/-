@@ -5451,16 +5451,7 @@ function heRender(){
 }
 // 한글 창을 오른쪽 빈 칸(#heHost) 위에 붙여 두고, 싯다르타 창을 옮기거나 크기를 바꾸면 따라감
 let heEmbedT=null,heEmbedKey='',heEmbedOn=false,heEmbedWait=0;
-// 한글 창 넣기/분리 (localStorage heIn: '0'이면 분리). HE_CUT: 잘라 낼 한글 제목줄 높이(화면 px)
-const HE_CUT=34;
-// 넣기 모드: 한글 창 메뉴 줄 오른쪽(찾기 칸 왼쪽) 빈자리에 구멍을 뚫고 그 아래에 '창 분리' 버튼을 둠 (r: 오른쪽 끝에서 거리, t: 메뉴 줄 위에서 거리)
-const HE_BTN={l:595,t:5,w:76,h:28}; // l: 한글 창 왼쪽 끝에서 거리(메뉴 '도구' 바로 옆), t: 메뉴 줄 위에서 거리
-function heInBtnPlace(r,inMode){let b=document.getElementById('heInFloat');
-  if(!r||!heDoc){if(b)b.remove();return;}
-  if(!b){b=document.createElement('button');b.id='heInFloat';b.className='ttp-btn';b.textContent='창 분리';b.onclick=()=>heInToggle();document.body.appendChild(b);}
-  b.textContent=inMode?'창 분리':'창 넣기';b.style.cssText=`position:fixed;z-index:5;left:${r.left+HE_BTN.l}px;top:${r.top+(inMode?0:HE_CUT)+HE_BTN.t}px;width:${HE_BTN.w}px;height:${HE_BTN.h}px;padding:0;display:flex;align-items:center;justify-content:center;`;}
-function heInMode(){try{return localStorage.getItem('heIn')!=='0';}catch(e){return true;}}
-function heInToggle(){const on=!heInMode();try{localStorage.setItem('heIn',on?'1':'0');}catch(e){}heEmbedKey='';heEmbedSync(true);}
+// 한글 창: 오른쪽 칸(머리줄 아래)에 한글 제목줄까지 그대로 보이게 붙임 (창 넣기/분리 전환·제목줄 자르기는 없앰 2026-12-06)catch(e){}heEmbedKey='';heEmbedSync(true);}
 // 한글 문서 자동 저장: 한글 AI 편집 화면에 있는 동안 1초마다 + AI가 고친 직후 + 화면을 떠날 때 (바뀐 게 있을 때만 저장됨)
 let heSaveT=null,heSavedAt=0,heSaving=false;
 async function heSave(){
@@ -5472,11 +5463,10 @@ function heAutoSave(on){clearInterval(heSaveT);heSaveT=on?setInterval(()=>{if(he
 function heEmbedSync(force){
   if(!heEmbedT)heEmbedT=setInterval(()=>heEmbedSync(),300);
   const host=document.getElementById('heHost');
-  if(!heActive()||!host||!heDoc){heInBtnPlace(null);if(heEmbedOn){heEmbedOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
+  if(!heActive()||!host||!heDoc){if(heEmbedOn){heEmbedOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
   if(document.hidden||Date.now()<heEmbedWait||heModal()||heClosing)return;
   const hr=host.getBoundingClientRect(),dpr=window.devicePixelRatio||1,bw=(window.outerWidth-window.innerWidth)/2;
   // 계획안: 넣기(기본)면 한글이 오른쪽 칸 안(위 머리줄 아래부터 오른쪽·아래 끝까지)에 들어가고 한글 제목줄은 잘라 냄. 분리면 예전처럼 오른쪽 전체
-  const inMode=taskView==='plan'&&heInMode();
   const r=taskView==='plan'?{left:hr.left,top:hr.top,width:window.innerWidth-hr.left,height:window.innerHeight-hr.top}:hr;
   const ox=window.screenX+bw,oy=window.screenY+(window.outerHeight-window.innerHeight)-bw;
   const q={x:Math.round((ox+r.left)*dpr),y:Math.round((oy+r.top)*dpr),w:Math.round(r.width*dpr),h:Math.round(r.height*dpr),rel:1,rx:Math.round(r.left*dpr),ry:Math.round(r.top*dpr)};
@@ -5484,7 +5474,7 @@ function heEmbedSync(force){
   const k=JSON.stringify(q);
   // 싯다르타 화면 배치가 바뀔 때만 다시 맞춤 (선생님이 한글 창 크기를 직접 바꾸면 그대로 둠)
   if(!force&&k===heEmbedKey)return;heEmbedKey=k;
-  const isPl=taskView==='plan',cutP=inMode?Math.round(HE_CUT*dpr):0,hole=isPl?{hx:Math.round(HE_BTN.l*dpr),hy:Math.round((HE_CUT+HE_BTN.t)*dpr),hw:Math.round(HE_BTN.w*dpr),hh:Math.round(HE_BTN.h*dpr)}:{};heInBtnPlace(isPl?r:null,inMode);
+  const cutP=0,hole={};
   heEmbedOn=true;window.sdt.hwp('embed',{...q,...hole,full:0,cut:cutP,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).then(res=>{
     // 선생님이 한글 창 가장자리를 끌어 너비를 바꿨으면 → 대화 칸 너비를 그만큼 맞춤(기억)
     if(!res?.user)return;const box=document.getElementById('plBody');if(!box)return;

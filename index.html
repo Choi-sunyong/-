@@ -15952,13 +15952,14 @@ function sdHlEd(ta,rangesFn,opt={}){
   ed.contentEditable=ro()?'false':'plaintext-only';
   ta.after(ed);ta.style.display='none';
   let last=null,comp=false;
-  const getT=()=>{let t=ed.innerText.replace(/\r/g,'');if(t.endsWith('\n')&&!last?.endsWith('\n'))t=t.slice(0,-1);return t;};
+  // 글 끝의 빈 줄은 버림(생기부 글엔 필요 없고, 남기면 칸 아래에 공백이 쌓임)
+  const getT=()=>{let t='';const w=n=>{n.childNodes.forEach(x=>{if(x.nodeType===3)t+=x.nodeValue;else if(x.nodeName==='BR')t+='\n';else{if(/^(DIV|P)$/.test(x.nodeName)&&t&&!t.endsWith('\n'))t+='\n';w(x);}});};w(ed);return t.replace(/\r/g,'').replace(/\n+$/,'');};
   const caret=()=>{const sel=getSelection();if(!sel.rangeCount||!ed.contains(sel.anchorNode))return null;const r=sel.getRangeAt(0),pre=document.createRange();pre.selectNodeContents(ed);pre.setEnd(r.startContainer,r.startOffset);const a=pre.toString().length;pre.setEnd(r.endContainer,r.endOffset);return[a,pre.toString().length];};
   const posAt=n=>{const tw=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);let t,acc=0,lastT=null;while((t=tw.nextNode())){lastT=t;if(acc+t.nodeValue.length>=n)return[t,n-acc];acc+=t.nodeValue.length;}return lastT?[lastT,lastT.nodeValue.length]:[ed,0];};
   const select=(a,b)=>{const r=document.createRange(),[n1,o1]=posAt(a),[n2,o2]=posAt(b);r.setStart(n1,o1);r.setEnd(n2,o2);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);};
   const render=v=>{const c=document.activeElement===ed?caret():null;const rs=rangesFn(v);let h='',pos=0;
     rs.forEach(([a,b,k])=>{h+=escHtml(v.slice(pos,a))+`<mark class="${k}">${escHtml(v.slice(a,b))}</mark>`;pos=b;});
-    h+=escHtml(v.slice(pos))+(v.endsWith('\n')?'\n':'');
+    h+=escHtml(v.slice(pos));
     // 칠할 자리가 그대로면 화면을 다시 그리지 않음(한글 입력 중 글자가 끊기지 않게)
     const tp=document.createElement('template');tp.innerHTML=h;if(tp.innerHTML!==ed.innerHTML){ed.innerHTML=h;if(c)select(c[0],c[1]);}
     last=v;if(opt.onPaint)opt.onPaint(v,rs);};
@@ -15971,6 +15972,7 @@ function sdHlEd(ta,rangesFn,opt={}){
   // 다른 곳에서 ta를 고르거나 커서를 옮기면 보이는 칸에서 그대로
   ta.focus=()=>ed.focus();ta.setSelectionRange=(a,b)=>{ed.focus();select(a,b);const m=getSelection().getRangeAt(0).getBoundingClientRect();if(m.top<80||m.bottom>innerHeight)ed.scrollIntoView({block:'center'});};
   ta.select=()=>{ed.focus();select(0,(last||'').length);};
+  if(/\n+$/.test(ta.value)){ta.value=ta.value.replace(/\n+$/,'');ta.dispatchEvent(new Event('input',{bubbles:true}));}
   render(ta.value);
   // 생성·재생성처럼 코드가 ta.value를 바꾸면 따라 그림
   const t=setInterval(()=>{if(!ed.isConnected||!ta.isConnected){clearInterval(t);ed.remove();opt.onGone&&opt.onGone();return;}

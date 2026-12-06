@@ -552,7 +552,7 @@ function Goe-Read($known) {
 
 function Run-Cmd($m) {
   # 창 위치만 다루는 명령은 한글 프로그램을 새로 띄우지 않음
-  if (@('place', 'embed', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon') -notcontains $m.cmd) { $h = Get-Hwp }
+  if (@('place', 'embed', 'embHide', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon') -notcontains $m.cmd) { $h = Get-Hwp }
     switch ($m.cmd) {
     'ocr' { Reply $m.id $true (Ocr-Image "$($m.b64)") $null }
     'goeRead' { Reply $m.id $true @{ wins = @(Goe-Read @($m.known)) } $null }
@@ -863,6 +863,12 @@ public static class SdtIco{
         if ($noCap -or $t -match '싯다르타|siddhartha') { if ($noCap) { Restore-Win $hw }; [void][SdtWin]::ShowWindow($hw, 0); $n++ }
       }
       Reply $m.id $true @{ n = $n } $null
+    }
+    'embHide' {
+      # 싯다르타 창(설정 등)이 떠 있는 동안 붙여 둔 한글 창을 잠깐 숨김 / 다시 보임 (붙인 상태·제목줄 자르기는 그대로)
+      $w = $script:embedded
+      if ($w -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($w)) { [void][SdtWin]::ShowWindow($w, $(if ($m.hide) { 0 } else { 8 })) }
+      Reply $m.id $true @{ ok = ($w -ne [IntPtr]::Zero) } $null
     }
     'unembed' {
       # 붙여 둔 한글 창을 원래 창으로 되돌림 (+hide면 내려 둠). 새로고침으로 기록이 사라져도 제목줄 없는 한글 창은 모두 찾아서 처리

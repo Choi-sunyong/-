@@ -5151,7 +5151,8 @@ async function plChatSend(){
 // ===== 한글에서 바로: 문서를 문단 단위로 읽고, AI가 고칠 문단을 고르면 그 자리에 글이 써지는 모습 그대로 =====
 // 한글 문서를 AI에게 보여 줄 줄 목록: 여러 줄인 칸·문단은 줄마다 id.0, id.1 … 로 따로 (줄을 합쳐 버리지 않게)
 // 빈 문서(빈 줄뿐)면 AI에게 보여 줄 칸이 하나도 없어 '쓸 자리가 없다'고 함 → 첫 빈 줄을 쓸 자리로 보여 줌
-function hanEmptyFix(doc){if(Object.keys(pfUnits(doc.blocks)).length)return 0;const f=doc.blocks.find(b=>b.t==='p');if(!f)return 0;delete f.sp;return 1;}
+function hanEmptyFix(doc){if(Object.keys(pfUnits(doc.blocks)).length)return 0;const f=doc.blocks.find(b=>b.t==='p');if(f){delete f.sp;return 1;}
+  doc.blocks.unshift({t:'p',id:'s0p0',text:''});return 1;} // 완전히 빈 문서는 읽을 때 빈 줄도 안 남으므로 첫 문단을 직접 둠
 function hanDocLines(blocks){
   const lines=[],map={};
   const one=(id,text)=>{const a=String(text??'').split('\n');if(a.length===1){map[id]={u:id,i:-1};return a[0]||'(빈칸)';}
@@ -5306,7 +5307,7 @@ async function hanRound(q,extra,pics=[]){
     const done=async()=>{const f=plCur.forms?.[plStage];if(f)f.filled=1;plCur.hanDone=1;plSaveSoon();
       if(picN){pics.forEach(x=>x.used=1);hePicsDirty();try{const sn=await window.sdt.hwp('snap',{timeout:60000});hePics=hePics.filter(x=>!x.used);await hePicsFromDoc(sn.b64);}catch(e){}}
       if(hasPics||tables.length||keys.length)await hanPageLabels();};
-    if(!keys.length&&!hasPics&&!tables.length){const k=await restyle(b64);return{rep,ask,n:k,isNotice,replyTitle};}
+    if(!keys.length&&!hasPics&&!tables.length){const k=await restyle(b64);const fail=!k&&(out?.items||[]).length&&!hanActsQ.length;return{rep:fail?'문서에 쓰지 못했어요. 다시 보내 주세요.':rep,ask,n:k,isNotice,replyTitle};} // AI 말만 믿고 썼다고 하지 않음
     if(hasPics)heProg(`사진 ${pics.length}장 넣는 중...`);else if(!keys.length)heProg('표 넣는 중...');
     if(!keys.length){await plDeliver(await build({}),name,true);await heSave();await done();const k=await restyleNow();return{rep,ask,n:tables.length+picN+k,isNotice,replyTitle};}
     const{tmp,pairs}=hanMarks(vals,keys,Object.fromEntries(keys.map(k=>[k,ids[k]?.text??''])));

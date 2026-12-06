@@ -5450,6 +5450,7 @@ function heRender(){
   heEmbedSync(true);heAutoSave(!!heDoc);
 }
 // 한글 창을 오른쪽 빈 칸(#heHost) 위에 붙여 두고, 싯다르타 창을 옮기거나 크기를 바꾸면 따라감
+let heEmbedBusy=false;
 const HE_CHILD=false; // 자식 창 방식: 싯다르타(크롬) 화면이 한글을 덮어 안 보여서 끔 (2026-12-06)
 let heEmbedT=null,heEmbedKey='',heEmbedOn=false,heEmbedWait=0,heChildOn=false,heQuitting=false,heReloadAt=0;
 // 자식 창으로 넣은 한글은 싯다르타 창이 닫히면 같이 부서짐 → 닫기 전에 저장하고 빼낸 뒤 닫음.
@@ -5472,7 +5473,7 @@ async function heSave(){
 }
 function heAutoSave(on){clearInterval(heSaveT);heSaveT=on?setInterval(()=>{if(heActive()&&heDoc)heSave();},1000):null;}
 function heEmbedSync(force){
-  if(!heEmbedT)heEmbedT=setInterval(()=>heEmbedSync(),300);
+  if(!heEmbedT)heEmbedT=setInterval(()=>heEmbedSync(),50); // 창을 옮길 때 한글이 빨리 따라오게 자주 확인 (바뀐 게 없으면 아무것도 안 보냄)
   const host=document.getElementById('heHost');
   if(!heActive()||!host||!heDoc){if(heEmbedOn){heEmbedOn=false;heChildOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
   if(document.hidden||Date.now()<heEmbedWait||heModal()||heClosing)return;
@@ -5489,7 +5490,9 @@ function heEmbedSync(force){
   if(heQuitting)return;
   // 한글 화면: 한글 창을 싯다르타 창의 자식 창으로 넣음 → 창을 옮겨도 같이 움직임(지연 없음)
   if(HE_CHILD&&taskView==='plan'){heEmbedOn=true;heChildOn=true;window.sdt.hwp('embedChild',{rx:q.rx,ry:q.ry,w:q.w,h:q.h,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).catch(e=>{heEmbedKey='';heEmbedWait=Date.now()+3000;if(/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heChildOn=false;heDoc=null;heKeep();heRender();}});return;}
-  heEmbedOn=true;window.sdt.hwp('embed',{...q,...hole,full:0,cut:cutP,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).then(res=>{
+  // 앞 명령이 아직 처리 중이면 쌓지 않고 끝난 뒤 마지막 위치로 한 번만
+  if(heEmbedBusy){heEmbedKey='';return;}heEmbedBusy=true;
+  heEmbedOn=true;window.sdt.hwp('embed',{...q,...hole,full:0,cut:cutP,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).finally(()=>{heEmbedBusy=false;}).then(res=>{
     // 선생님이 한글 창 가장자리를 끌어 너비를 바꿨으면 → 대화 칸 너비를 그만큼 맞춤(기억)
     if(!res?.user)return;const box=document.getElementById('plBody');if(!box)return;
     const cur=parseFloat(getComputedStyle(box).getPropertyValue('--plw'))||340,d=(res.L-res.x)/dpr;

@@ -11,5 +11,14 @@ for (const f of files) {
   const dup = Object.entries(names).filter(([k, n]) => n > 1 && !["doGet", "doPost"].includes(k))   // doGet·doPost는 화면에 보여 주는 Apps Script 예시 글.map(([k]) => k);
   if (dup.length) { bad++; console.log(`✗ ${f} 같은 이름 함수가 여러 번 정의됨: ${dup.join(", ")}`); }
 }
+// 3) 큰 파일이 한꺼번에 크게 줄었는지 (잘못된 일괄 치환으로 코드가 통째로 지워지는 사고 방지, 2026-12-06 index.html 47만 자 삭제 사고)
+try {
+  const { execSync } = await import("node:child_process");
+  for (const f of ["index.html", "student.html"]) {
+    let prev = 0; try { prev = Buffer.byteLength(execSync(`git show HEAD:${f}`, { encoding: "utf8", maxBuffer: 64 << 20 })); } catch { continue; }
+    const now = Buffer.byteLength(readFileSync(f, "utf8"));
+    if (prev && now < prev * 0.97 && !process.env.ALLOW_SHRINK) { bad++; console.log(`✗ ${f} 크기가 ${prev} → ${now} 바이트로 ${Math.round((1 - now / prev) * 100)}% 줄었음 — 의도한 게 맞으면 ALLOW_SHRINK=1 로 다시`); }
+  }
+} catch {}
 console.log(bad ? `\n문제 ${bad}건 — 고친 뒤 올리세요.` : "✓ 문법·중복 함수 검사 통과");
 process.exit(bad ? 1 : 0);

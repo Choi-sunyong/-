@@ -4017,7 +4017,7 @@ function plRender(){
     <div class="pl-side">
       ${heChatCard()}${plStage==='survey'?svPhotoCard():''}
       <div class="pl-card">
-        <div class="pl-h">내 문서<button class="pl-new" onclick="plNew()">+ 새로 만들기</button></div>
+        <div class="pl-h">내 문서<span style="display:flex;gap:10px"><button class="pl-new" onclick="plNew()">+ 새로 만들기</button><button class="pl-new" onclick="plUpload()">업로드</button></span></div>
         <input class="pl-lq" id="plLq" placeholder="검색" value="${ctEsc(plLq)}" oninput="plLq=this.value;plLpg=0;plListRepaint()" autocomplete="off">
         <div id="plListBox">${plListHtml()}</div>
       </div>
@@ -4052,7 +4052,17 @@ function plEnsure(){if(!plCur){plCur={id:'p'+Date.now().toString(36),memo:'',doc
 function plNew(){plLq='';plLpg=0;
   plCur=null;plEnsure();if(SDT&&heDoc)hanCloseDoc();plRender();plRepaint('title');}
 // 빈 한글 문서(틀의 쪽 설정·글꼴만 남김)를 이 문서의 양식으로 → 오른쪽에 새 한글이 뜸
-let plBlankBusy=false;
+let plBlankBusy=false,plUploading=false;
+// 업로드: 가지고 있는 한글·PDF 파일(시험지 등)을 새 문서로 열어 오른쪽 한글에 띄움. 이름은 파일 이름
+async function plUpload(){
+  const file=await new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='.hwp,.hwpx,.pdf';i.onchange=()=>res(i.files?.[0]||null);i.click();});
+  if(!file)return;
+  plUploading=true;
+  try{plLq='';plLpg=0;plCur=null;plEnsure();plCur.name=file.name.replace(/\.(hwpx|hwp|pdf)$/i,'');plSaveSoon();
+    if(SDT&&heDoc)await hanCloseDoc();plRender();
+    await plFormSet(plMainStage(),file);}
+  finally{plUploading=false;}
+}
 function plBlankName(cur){const used=new Set(plList.filter(p=>p!==cur).map(p=>plTitleOf(p)));if(!used.has('새 문서'))return'새 문서';let n=2;while(used.has(`새 문서(${n})`))n++;return`새 문서(${n})`;}
 function plCreatedAt(p){const t=p.updated||p.created||parseInt(String(p.id||'').slice(1),36);if(!t||isNaN(t))return'';const d=new Date(t);return`${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()}.(${'일월화수목금토'[d.getDay()]}), ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;} // 목록 오른쪽: 최근 수정 일시
 async function plBlankForm(stg){
@@ -4992,7 +5002,7 @@ let plHanBusy=false;const plHanLab={};
 function plHanAuto(){
   if(taskView!=='plan'||!plCur)return;
   const k=plStage,has=k!=='survey'&&!!(plCur.forms?.[k]?.doc||(plKind(k)==='free'&&frObj(k).doc?.blocks?.length)||(k==='plan'&&!plDocBlank(plCur.doc)));
-  if(!has){if(plHanView){plHanView=false;plRender();}if(SDT&&k!=='survey'&&!plCur.forms?.[k]&&!plBlankBusy)plBlankForm(k);return;}
+  if(!has){if(plHanView){plHanView=false;plRender();}if(SDT&&k!=='survey'&&!plCur.forms?.[k]&&!plBlankBusy&&!plUploading)plBlankForm(k);return;}
   if(heDoc?.key===plHanKey()){if(!plHanView){plHanView=true;plRender();}
     // 새로고침 뒤 이미 열려 있던 문서도 한 번은 쪽 맨 위 사진 줄 분류 이름을 맞춤
     if(!plHanLab[heDoc.key]&&!plHanBusy&&!heBusy){plHanLab[heDoc.key]=1;plHanBusy=true;Promise.resolve(hanPageLabels()).finally(()=>{plHanBusy=false;});}

@@ -746,6 +746,9 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-sep{flex:none;width:1px;height:18px;background:#E3E8EF;}
 .bk-fbta{flex:1;min-width:0;border:none;resize:none;overflow:hidden;font-size:13.5px;line-height:1.4;padding:9px 2px;background:transparent;color:#1a1a2e;font-family:inherit;height:36px;}
 .bk-fbta:focus{outline:none;}
+.bk-new{flex:none;height:30px;padding:0 10px 0 22px;border:1px solid #BFD6FF;border-radius:8px;background:#fff;color:#2563EB;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;position:relative;}
+.bk-new::before{content:'';position:absolute;left:10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#3B82F6;box-shadow:0 0 0 3px rgba(59,130,246,.18);}
+.bk-new:hover{background:#EEF4FD;}
 .bk-regen{flex:none;height:30px;padding:0 12px;border:none;border-radius:8px;background:#EEF4FD;color:#2563EB;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;}
 .bk-regen:hover{background:#E1ECFB;}
 .bk-ta{width:100%;box-sizing:border-box;border:1px solid #E3E8EF;border-radius:9px;background:#F8FAFC;resize:none;overflow:hidden;display:block;font-size:14px;line-height:1.65;padding:8px 10px;color:#1a1a2e;min-height:60px;transition:border-color .12s,background .12s;}
@@ -16174,7 +16177,7 @@ function bulkRecordTableHtml(clsName,target,c){
           <span id="bulkByte_${s.id}" class="bx ${curBytes>bt?'ov':''}" title="목표 바이트는 눌러서 바꿀 수 있어요"><b id="bulkByteN_${s.id}">${curBytes}</b><i>/</i><input autocomplete="off" type="text" inputmode="numeric" maxlength="4" class="bx-in" aria-label="목표 바이트" onkeydown="sdNumKey(event,this)" onfocus="this.select()" id="bulkBt_${s.id}" value="${bt}" oninput="this.value=this.value.replace(/\\D/g,'');bulkUpdByte(${s.id})" onchange="bulkSaveByteTarget('${ce}',${s.id},this.value)"></span>
           <i class="bk-sep"></i>
           <textarea class="bulk-ta bk-fbta" id="bulkFb_${s.id}" oninput="autoGrowTa(this)" placeholder="${String(result||'').trim()?'고칠 점':'더할 지시 (선택)'}" rows="1"></textarea>
-          <button class="bk-regen" onclick="bulkGenerateWithFeedback('${ce}',${s.id})">${String(result||'').trim()?'재생성':'생성'}</button>
+          ${bkNewSet(clsName).has(s.id)?`<button class="bk-new" id="bkNew_${s.id}" onclick="bkMarkSeen('${ce}',${s.id})">새로 생성</button>`:''}<button class="bk-regen" onclick="bulkGenerateWithFeedback('${ce}',${s.id})">${String(result||'').trim()?'재생성':'생성'}</button>
         </div>
       </td>
     </tr>
@@ -16670,7 +16673,13 @@ function bulkSaveMemo(clsName,studentId,v){
     renderSb();
   },500);
 }
+// 일괄 생성으로 새로 만든 결과 표시: 반·탭·과목마다 이 기기에 학생 id 목록으로 (확인 누르거나 결과를 고치면 지움)
+function bkNewKey(clsName){const t=getClassRecordTarget(clsName)||{};return'bkNew|'+clsName+'|'+(t.tabType||'')+'|'+(t.subject||'');}
+function bkNewSet(clsName){try{return new Set(JSON.parse(localStorage.getItem(bkNewKey(clsName))||'[]'));}catch(e){return new Set();}}
+function bkNewPut(clsName,id,on){const st=bkNewSet(clsName);if(on)st.add(id);else st.delete(id);try{localStorage.setItem(bkNewKey(clsName),JSON.stringify([...st]));}catch(e){}}
+function bkMarkSeen(clsName,id){bkNewPut(clsName,id,false);document.getElementById('bkNew_'+id)?.remove();}
 function bulkSaveResult(clsName,studentId,v){
+  if(bkNewSet(clsName).has(studentId))bkMarkSeen(clsName,studentId);
   const c=classes.find(c=>c.name===clsName);const s=c?.students.find(st=>st.id===studentId);if(!s)return;
   const target=getClassRecordTarget(clsName);if(!target)return;
   clearTimeout(bulkSaveTimer[`r_${studentId}`]);
@@ -18364,6 +18373,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   const targets=withMemo.filter(s=>!String(getResultFor(s,tabType,subject)||'').trim());
   if(!targets.length){bulkGenState.status='done';ttpToast(withMemo.length?'모두 생성 결과가 있어요':'메모나 키워드가 있는 학생이 없어요');return;}
   bulkGenState.total=targets.length;
+  const bkNewIds=[];
   const sb2=()=>document.getElementById('bulkGenStartBtn');
   const setBtn=()=>{const b=sb2();if(b){b.disabled=false;b.textContent=bkBtnText();}};
   const tbl=()=>document.querySelector('.bk table');
@@ -18414,7 +18424,8 @@ async function runBulkGenerate(clsName,tabType,subject,label){
       if(ta){ta.value=result;ta.classList.add('bk-gen-err');ta.placeholder='오류: '+err;ta.readOnly=false;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}
       tr2?.classList.remove('bk-gen-now');
     }else{
-      bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');
+      bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');bkNewPut(clsName,s.id,true);bkNewIds.push(s.id);
+      {const ln=ta?.parentElement?.querySelector('.bk-line'),rb=ln?.querySelector('.bk-regen');if(rb&&!document.getElementById('bkNew_'+s.id)){const b=document.createElement('button');b.className='bk-new';b.id='bkNew_'+s.id;b.textContent='새로 생성';b.onclick=()=>bkMarkSeen(clsName,s.id);rb.before(b);}}
       if(ta){await bkWriteIn(ta,result,s.id);ta.readOnly=false;}
       if(tr2){tr2.classList.remove('bk-gen-now');tr2.classList.add('bk-gen-done');}
     }
@@ -18423,6 +18434,9 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   const stopped=bulkGenState.stop;
   bulkGenState.status='done';bulkGenState.stop=false;setBtn();
   tbl()?.classList.remove('bk-running');
+  // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)
+  if(bkNewIds.length&&!reviewState.running){reviewTab=tabType;reviewScope=clsName;reviewSubject=tabType==='setech'?(subject||'all'):'all';reviewOnlyIds=new Set(bkNewIds);
+    Promise.resolve(runFullReview()).catch(()=>{}).finally(()=>{reviewOnlyIds=null;});}
   setTimeout(()=>document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done')),1500);
   bulkGenLog(`일괄 생성 ${stopped?'중지':'완료'}: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
   if(typeof showToast==='function')showToast(`${stopped?'중지':'완료'} · ${bulkGenState.done}명 생성${bulkGenState.fail?` · 실패 ${bulkGenState.fail}명`:''}`);
@@ -19106,6 +19120,7 @@ function openReviewHub(){recGoReview();}
 // ===== 전체 검토 (AI 기반: 비문/미완성 문장/학생 중심 표현/반복 표현) =====
 let reviewTab='haengdong';
 let reviewScope='all';
+let reviewOnlyIds=null; // 일괄 생성 뒤 자동 검토: 이번에 새로 만든 학생만
 let reviewEngine=(()=>{try{return localStorage.getItem('aiPrefer')==='gemini'?'gemini':'claude';}catch(e){return 'claude';}})();
 // 검토는 모달을 닫거나 다른 학생으로 이동해도 배경에서 계속 진행되도록 전역 상태로 관리.
 // 오른쪽 아래 위젯이 항상 진행/완료 상태를 보여주고, 클릭하면 결과 모달을 다시 열 수 있음.
@@ -19300,6 +19315,7 @@ function getTabResultsForReview(tabType){
   const list=[];
   all.forEach(s=>{
     if(reviewScope!=='all'&&s.clsName!==reviewScope)return;
+    if(reviewOnlyIds&&!reviewOnlyIds.has(s.id))return;
     if(tabType==='haengdong'){
       if(s.result)list.push({id:s.id,name:s.name,clsName:s.clsName,text:s.result,extra:''});
     }else if(tabType==='setech'){

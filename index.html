@@ -693,7 +693,7 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 tr.bk-gen-done>td{animation:bkFlash 1.4s ease-out;}
 .bk-ta.bk-gen-err{box-shadow:0 0 0 2px #FCA5A5!important;border-radius:10px;}
 .bk-running tbody tr{transition:opacity .5s;}
-.bk-running tbody tr:not(.bk-gen-now):not(.bk-gen-done){opacity:.38;}
+
 tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-ta.bk-gen-wait{color:transparent;}
 .bk-prog{position:absolute;overflow:hidden;border-radius:10px;background:#F8FAFC;border:1px solid #DCE6F2;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity .45s ease;z-index:2;}
@@ -18353,7 +18353,9 @@ function bulkGenLog(msg,type=''){
 let sdGenTicket=0,sdGenTicketN=0;const sdGenCanceled=new Set();
 let bkStopNow=null;
 // 일괄 생성 진행 막대: 걸린 시간으로 진행률을 어림(지난 생성 평균 시간 기준, 끝나기 전엔 95%를 넘지 않음) → 끝나면 100%로 채우고 사라짐
-let bkAvgMs=18000;
+let bkAvgMs=18000,bkUserAt=0;
+// 일괄 생성 중 선생님이 표를 만지고 있는지 (고치는 중이면 화면을 옮기지 않음)
+['keydown','input','wheel','mousedown','touchstart'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target?.closest?.('.bk'))bkUserAt=Date.now();},{capture:true,passive:true}));
 function bkProgStart(ta,name,label){const td=ta?.parentElement;if(!td)return null;if(getComputedStyle(td).position==='static')td.style.position='relative';
   const sp=t=>String(t||'').replace(/\s+/g,'').split('').join(' ');
   const el=document.createElement('div');el.className='bk-prog';el.innerHTML=`<div class="bk-prog-sw"></div><div class="bk-prog-in"><div class="bk-prog-nm">${ctEsc(sp(name))}</div><div class="bk-prog-sub">${ctEsc(sp((label||'')+' 작성 중'))}</div><div class="bk-prog-pc">0%</div><div class="bk-prog-tr"><div class="bk-prog-fill"></div></div></div>`;td.appendChild(el);
@@ -18384,7 +18386,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     if(bulkGenState.stop)break;
     let ta=document.getElementById(`bulkResTa_${s.id}`);const tr=ta?.closest('tr');const before=ta?ta.value:'';
     document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done'));
-    if(tr){tr.classList.add('bk-gen-now');tr.scrollIntoView({behavior:'smooth',block:'center'});}
+    if(tr){tr.classList.add('bk-gen-now');const ae=document.activeElement;if(Date.now()-bkUserAt>6000&&!(ae&&ae.matches?.('textarea,input')&&ae.closest('.bk')))tr.scrollIntoView({behavior:'smooth',block:'center'});}
     if(ta){ta.readOnly=true;ta.value='';ta.classList.remove('bk-gen-err');ta.classList.add('bk-gen-wait');}
     const bkPb=bkProgStart(ta,s.name,label);
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 진행은 이 표에서 보임

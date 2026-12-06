@@ -5152,6 +5152,17 @@ async function plChatSend(){
 }
 // ===== 한글에서 바로: 문서를 문단 단위로 읽고, AI가 고칠 문단을 고르면 그 자리에 글이 써지는 모습 그대로 =====
 // 한글 문서를 AI에게 보여 줄 줄 목록: 여러 줄인 칸·문단은 줄마다 id.0, id.1 … 로 따로 (줄을 합쳐 버리지 않게)
+// 첫 문단을 바탕글 문단 모양으로 (header의 바탕글 스타일이 가리키는 paraPr)
+async function hanBasePara(b64){
+  const zip=await JSZip.loadAsync(b64,{base64:true});const hf=zip.file('Contents/header.xml');if(!hf)return b64;
+  const hx=pfParseXml(await hf.async('string'));const st=pfAll(hx,'style').find(e=>e.getAttribute('id')==='0');const pp=st?.getAttribute('paraPrIDRef');if(pp==null)return b64;
+  const nm=Object.keys(zip.files).filter(n=>/^Contents\/section\d+\.xml$/.test(n)).sort()[0];if(!nm)return b64;
+  const x=pfParseXml(await zip.file(nm).async('string'));const p0=pfKids(x.documentElement,'p')[0];if(!p0)return b64;
+  p0.setAttribute('paraPrIDRef',pp);p0.setAttribute('styleIDRef','0');
+  let str=new XMLSerializer().serializeToString(x);if(!/^<\?xml/.test(str))str='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+str;
+  zip.file(nm,str);zip.file('mimetype','application/hwp+zip',{compression:'STORE'});
+  return zip.generateAsync({type:'base64',compression:'DEFLATE'});
+}
 // 빈 문서(빈 줄뿐)면 AI에게 보여 줄 칸이 하나도 없어 '쓸 자리가 없다'고 함 → 첫 빈 줄을 쓸 자리로 보여 줌
 function hanEmptyFix(doc){if(Object.keys(pfUnits(doc.blocks)).length)return 0;const f=doc.blocks.find(b=>b.t==='p');if(f){delete f.sp;return 1;}
   doc.blocks.unshift({t:'p',id:'s0p0',text:''});return 1;} // 완전히 빈 문서는 읽을 때 빈 줄도 안 남으므로 첫 문단을 직접 둠
@@ -5215,6 +5226,7 @@ async function hanRound(q,extra,pics=[]){
     try{const c=await hanCleanMarks(b64);if(c)b64=c;}catch(e){}
     try{const c=await hanFixPics(b64);if(c)b64=c;}catch(e){}
     const doc=await pfParseHwpx(b64),_emp=hanEmptyFix(doc),ids=pfUnits(doc.blocks),{lines,map:lmap}=hanDocLines(doc.blocks),photoSlots=pics.length?hanPhotoSlots(doc.blocks):[];
+    if(_emp)try{b64=await hanBasePara(b64);}catch(e){} // 빈 문서에 처음 쓸 땐 첫 줄의 원래 정렬(오른쪽 등) 대신 바탕글 모양으로
     if(pics.length){let big=0;try{const{zip,secs}=await pfZipSecs(b64);for(const nm of secs)for(const m of (await zip.file(nm).async('string')).matchAll(/<hp:curSz width="(\d+)" height="(\d+)"/g))if(Math.max(+m[1],+m[2])>=6000)big++;}catch(e){}
       if(big)pics=pics.filter(x=>!x.used);} // 문서에 사진이 이미 있으면 넣었던 사진은 다시 넣지 않음
     const src=plFormSource(plStage),refs=plRefsText();

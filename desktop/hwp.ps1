@@ -126,6 +126,20 @@ function Get-HwpWindow($title) {
   if ($p) { return $p.MainWindowHandle } else { return [IntPtr]::Zero }
 }
 function Get-WinTitle($w) { $p = Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq $w } | Select-Object -First 1; if ($p) { return "$($p.MainWindowTitle)" } else { return '' } }
+function Hide-StrayHwp {
+  # 제목줄 없이(붙여 둔 모양으로) 남아 있는 한글 창을 모두 찾아 원래 창으로 돌리고 숨김.
+  # 프로세스의 대표 창(MainWindowHandle)만 보면 놓치는 경우가 있어 모든 최상위 창을 훑음
+  $ids = @{}; Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | ForEach-Object { $ids[[uint32]$_.Id] = 1 }
+  if (-not $ids.Count) { return 0 }
+  $script:stray = New-Object System.Collections.ArrayList
+  $cb = [GoeW+EP]{ param($hw, $l)
+    $pid2 = [uint32]0; [void][GoeW]::GetWindowThreadProcessId($hw, [ref]$pid2)
+    if ($ids.ContainsKey($pid2) -and [GoeW]::IsWindowVisible($hw) -and (([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000 -and (([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x40000000) -eq 0) { [void]$script:stray.Add($hw) }
+    return $true }
+  [void][GoeW]::EnumWindows($cb, [IntPtr]::Zero)
+  foreach ($hw in $script:stray) { Restore-Win $hw; [void][SdtWin]::ShowWindow($hw, 0) }
+  return $script:stray.Count
+}
 function Restore-Win($w) {
   # 제목줄 없이 붙여 두었던 한글 창을 원래 창으로
   if ($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) { return }
@@ -862,6 +876,7 @@ public static class SdtIco{
         $noCap = ((([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000)
         if ($noCap -or $t -match '싯다르타|siddhartha') { if ($noCap) { Restore-Win $hw }; [void][SdtWin]::ShowWindow($hw, 0); $n++ }
       }
+      try { $n += Hide-StrayHwp } catch {}
       Reply $m.id $true @{ n = $n } $null
     }
     'embHide' {

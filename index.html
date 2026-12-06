@@ -17537,7 +17537,8 @@ ${o.kws?`[키워드]: ${o.kws}\n`:''}
 3. 상충: "가장 ~했다"는 평가가 서로 다른 활동에 두 번 붙는 등 앞뒤가 부딪치는 서술
 4. 흐름: 활동이 실제로 일어난 순서대로 이어지지 않거나, 한 해를 마무리하는 소감·회고가 중간에 끼어 흐름이 끊기는 곳(소감은 끝부분에 모을 것)
 5. 메모에 없는 내용을 지어낸 곳(지어낸 부분은 뺄 것)
-${o.titleRule?`6. 학습지 제목 표기: ${o.titleRule}\n`:''}
+${(()=>{const f=checkForbidden(draft);return f.length?`6. 반드시 고칠 표현(빼거나 일반화, 기관명은 "항공 관련 박물관"처럼): ${f.join(', ')}\n`:'';})()}7. 맞춤법과 띄어쓰기(예: "상호의존적" → "상호 의존적"), 학생 내면을 단정하는 표현("깨달음", "깨달았으며" 등 → "~라고 밝힘", "~는 모습을 보임")
+${o.titleRule?`8. 학습지 제목 표기: ${o.titleRule}\n`:''}
 [고칠 때 지킬 것]
 - 문제가 없는 문장은 그대로 둘 것. 메모에 없는 새 내용을 덧붙이지 말 것
 - 분량은 초안과 비슷하게(${o.bt}바이트 이내) 유지
@@ -17556,31 +17557,39 @@ ${o.lead?`- 글 맨 앞의 "${o.lead}"는 글자 하나 바꾸지 말고 그대�
     return fin;
   }catch(e){console.warn('셀프 리파인 실패',e);return draft;}
 }
-// 문장 끝맺음이 잘린 문장(sdtBadEndings에 걸린 문장)만 AI에게 다시 끝맺게 해서 그 자리만 바꿔 넣음
-async function sdFixEndings(text,genEng){
+// 끝맺음이 잘린 문장, 기재 금지·확인 필요 표현(기관명 등)이 든 문장만 AI에게 고치게 해서 그 자리만 바꿔 넣음
+function sdSpotIssues(sent){
+  const out=[];
+  if(sdtBadEndings(sent).length)out.push('끝맺음이 잘렸거나 종결 어미가 틀림 → "~함/음/됨/임" 같은 명사형 어미와 마침표로 끝낼 것');
+  checkForbidden(sent).forEach(w=>out.push(`${w} → 이 표현을 빼거나 일반화할 것`));
+  return out;
+}
+function sdNeedsFix(text){return(String(text||'').match(/[^.]*?\.(?=\s|$)/g)||[]).some(x=>sdSpotIssues(x).length);}
+async function sdFixSpots(text,genEng){
   if(!text)return text;
-  const sents=text.match(/[^.]*?\.(?=\s|$)/g)||[];
-  const bad=sents.map(x=>x.trim()).filter(x=>sdtBadEndings(x).length);
+  const sents=(text.match(/[^.]*?\.(?=\s|$)/g)||[]).map(x=>x.trim());
+  const bad=sents.map(x=>({문장:x,고칠점:sdSpotIssues(x)})).filter(x=>x.고칠점.length);
   if(!bad.length)return text;
   try{
-    const prompt=`아래 학교생활기록부 문장들은 끝맺음이 잘렸거나 종결 어미가 틀렸다. 각 문장의 내용과 표현은 그대로 두고, 끝부분만 고쳐 "~함", "~음", "~됨", "~임" 같은 명사형 종결 어미와 마침표로 끝나게 하라. 새로운 내용을 덧붙이지 말 것. 다른 말 없이 JSON 배열 ["고친 문장1", "고친 문장2", ...] 하나만 출력(순서와 개수는 입력과 같게).\n\n${JSON.stringify(bad)}`;
+    const prompt=`아래 학교생활기록부 문장들을 각 "고칠점"대로만 고쳐라. 고칠점과 관계없는 내용과 표현은 그대로 두고, 새로운 내용을 덧붙이지 말 것. 기관명은 "항공 관련 박물관"처럼 일반화할 것. 모든 문장은 "~함/음/됨/임" 같은 명사형 어미와 마침표로 끝낼 것. 다른 말 없이 JSON 배열 ["고친 문장1", "고친 문장2", ...] 하나만 출력(순서와 개수는 입력과 같게).\n\n${JSON.stringify(bad)}`;
     const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
     const m=String(d.result||'').match(/\[[\s\S]*\]/);
     const arr=m?JSON.parse(m[0]):[];
-    bad.forEach((orig,i)=>{
-      let fx=String(arr[i]||'').trim().replace(/·/g,',');
+    bad.forEach((b,i)=>{
+      const orig=b.문장;
+      let fx=postProcess(String(arr[i]||'').trim());
       if(!fx)return;
       if(!fx.endsWith('.'))fx+='.';
-      if(sdtBadEndings(fx).length)return;
-      if(fx.length>orig.length+30||fx.length<orig.length*0.7)return;
+      if(sdSpotIssues(fx).length>=b.고칠점.length)return;
+      if(fx.length>orig.length+30||fx.length<orig.length*0.6)return;
       text=text.replace(orig,fx);
     });
-  }catch(e){console.warn('어미 고치기 실패',e);}
+  }catch(e){console.warn('문장 고치기 실패',e);}
   return text;
 }
 function postProcess(text){
   // 중간점(·) 강제 제거 → 쉼표로 치환
-  return sdStripMeta(text).replace(/·/g,',').replace(/,,/g,',');
+  return sdStripMeta(text).replace(/·/g,',').replace(/,,/g,',').replace(/상호의존/g,'상호 의존');
 }
 // 생기부 문장이 아닌 AI의 작업 메모를 걷어 냄: 바이트·글자 수 언급 문장, '~습니다/~요' 존댓말 설명 문장, 구분선·머리말 줄
 function sdStripMeta(text){
@@ -17722,7 +17731,7 @@ ${SDT_RECORD_GUIDE}
       {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,lead:sdLead},genEng);text=sdLeadBody(r,sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(ra)ra.value=sdLeadJoin(text,sdLead);
-      if(sdtBadEndings(sdLeadJoin(text,sdLead)).length){if(btn)btn.innerHTML='<span class="spin"></span> 어미 고치는 중...';text=sdLeadBody(await sdFixEndings(sdLeadJoin(text,sdLead),genEng),sdLead);}
+      if(sdNeedsFix(sdLeadJoin(text,sdLead))){if(btn)btn.innerHTML='<span class="spin"></span> 문장 고치는 중...';text=sdLeadBody(await sdFixSpots(sdLeadJoin(text,sdLead),genEng),sdLead);}
       let preFit='';
       if(bytes(text)>tBody){if(btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
@@ -18388,7 +18397,7 @@ function sdtBadEndings(text){
     if(!last)continue;
     const code=last.charCodeAt(0);
     if(code<0xAC00||code>0xD7A3)continue; // 한글 아닌 끝(숫자·영문 등)은 건너뜀
-    if((code-0xAC00)%28===16)continue; // 받침 ㅁ → 정상 종결
+    {const jg=(code-0xAC00)%28;if(jg===16||jg===10)continue;} // 받침 ㅁ·ㄻ(듦, 삶 등) → 정상 종결
     found.push(sent.slice(-12));
   }
   return[...new Set(found)];
@@ -18522,7 +18531,7 @@ ${SDT_RECORD_GUIDE}
       text=await sdSelfRefine(text,{label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},genEng);
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(ra)ra.value=text;
-      if(sdtBadEndings(text).length){const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 어미 고치는 중...';text=await sdFixEndings(text,genEng);}
+      if(sdNeedsFix(text)){const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 문장 고치는 중...';text=await sdFixSpots(text,genEng);}
       let preFit='';
       if(bytes(text)>t){if(ra)ra.value=text;const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=text;text=await sdFitBytes(text,t,genEng);if(text===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;

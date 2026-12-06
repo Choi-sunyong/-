@@ -938,7 +938,7 @@ public static class SdtIco{
     }
     'preview' {
       # 한글의 미리 보기 화면으로 (거기서 바로 인쇄). 한글 창을 앞으로
-      $ok = $false; try { $ok = [bool]$h.Run('FilePreview') } catch {}
+      $ok = $false; foreach ($an in @('FilePreview', 'PrintPreview')) { if (-not $ok) { try { $ok = [bool]$h.Run($an) } catch {} } }
       if ($script:embedded -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($script:embedded)) { [void][SdtWin]::SetForegroundWindow($script:embedded) }
       Reply $m.id $true @{ ok = $ok } $null
     }

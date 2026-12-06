@@ -12848,7 +12848,8 @@ function recRenderClassTable(c){
   // 검색은 반 상관없이: 같은 분류(담임·교과·동아리)의 모든 반에서 찾음(다른 반 학생은 이름 옆에 반 표시)
   const recSrcCls=q?classes.filter(x=>recCatOf(x)===recCatOf(c)):[c];
   const recClsOf={};recSrcCls.forEach(x=>x.students.forEach(st=>{recClsOf[st.id]=x.name;}));
-  let stus=q?recSrcCls.flatMap(x=>x.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)||String(s.number||'').includes(q))):c.students;
+  const recFtIds=q?sdFtIds(searchQ):null;
+  let stus=q?recSrcCls.flatMap(x=>x.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)||String(s.number||'').includes(q)||recFtIds.has(s.id))):c.students;
   // 상태 거르기(여러 개 함께 고를 수 있음): 고른 상태끼리 마감 → 작성중 → 미작성 순으로 묶어서 보여 줌
   if(recStFilter.size){const ord={done:0,wip:1,none:2};stus=stus.filter(s=>recStFilter.has(getEffectiveStatus(s))).sort((a,b)=>(ord[getEffectiveStatus(a)]-ord[getEffectiveStatus(b)])||((a.number||0)-(b.number||0)));}
   const total=c.students.length;
@@ -12998,7 +12999,7 @@ function renderSb(){
   if(!catClasses.length){l.innerHTML=`<div class="sb-add-stu" onclick="openModal('class')">+ 반 추가</div>`;return;}
   l.innerHTML=`<div class="sb-add-stu" onclick="openModal('class')">+ 반 추가</div>`+catClasses.map(c=>{
     const idx=classes.indexOf(c); // 드래그 재정렬은 항상 전체 classes 배열 기준 인덱스로 동작해야 함
-    const stus=q?c.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)):c.students;
+    const stus=q?c.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)||sdFtIds(searchQ).has(s.id)):c.students;
     const done=c.students.filter(s=>s.status==='done').length;
     const pct=c.students.length?Math.round(done/c.students.length*100):0;
     const progColor=pct>=100?'#16A34A':'#2563EB';
@@ -13835,7 +13836,7 @@ function renderDashFileList(){
 const SDFT_TABS={setech:'세특',jayul:'자율',dongari:'동아리',jinro:'진로',dokseo:'독서',haengdong:'행동특성'};
 let sdFtHits=[],sdFtSel=0;
 function sdFtRe(tok){return new RegExp(tok.replace(/\s+/g,'').split('').map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'),'i');}
-function sdFtSearch(q){
+function sdFtSearch(q,lim){
   const toks=q.trim().split(/\s+/).filter(Boolean);if(!toks.length||q.trim().replace(/\s/g,'').length<2)return[];
   const res=toks.map(sdFtRe),out=[];
   classes.forEach(c=>c.students.forEach(st=>{
@@ -13857,8 +13858,11 @@ function sdFtSearch(q){
       out.push({id:st.id,name:st.name,num:st.number||'',cls:c.name,tab:it.tab,sub:it.sub,inRes,word:m0?m0[0]:'',snip:(a>0?'…':'')+h+(b<src.length?'…':'')});
     });
   }));
-  return out.slice(0,60);
+  return lim===0?out:out.slice(0,lim||60);
 }
+// 검색어가 내용으로 들어 있는 학생 id (표·목록 거르기용)
+let sdFtIdsQ=null,sdFtIdsV=null;
+function sdFtIds(q){if(q!==sdFtIdsQ){sdFtIdsQ=q;sdFtIdsV=new Set(sdFtSearch(q,0).map(h=>h.id));}return sdFtIdsV;}
 function sdFtRun(inp){
   const q=inp.value;sdFtHits=sdFtSearch(q);sdFtSel=0;
   let box=document.getElementById('sdFtBox');
@@ -13966,7 +13970,7 @@ function navigateStudent(dir){
   const c=classes.find(c=>c.name===selCls);
   if(!c)return;
   const q=(searchQ||'').toLowerCase();
-  const stus=q?c.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)):c.students;
+  const stus=q?c.students.filter(s=>s.name.includes(q)||ttpNameMatch(s.name,q)||sdFtIds(searchQ).has(s.id)):c.students;
   if(!stus.length)return;
   const idx=stus.findIndex(s=>s.id===selStu);
   const newIdx=idx<0?0:idx+dir;

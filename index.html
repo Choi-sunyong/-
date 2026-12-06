@@ -1914,6 +1914,7 @@ body.pl-dragging,body.pl-dragging *{user-select:none!important;cursor:grabbing!i
 .pl-pg button.on{background:#1a1a2e;color:#fff;border-color:#1a1a2e;}
 .pl-li{display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:8px;font-size:13px;color:#1a1a2e;cursor:pointer;}
 .pl-li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pl-li .pl-dt{font-style:normal;font-size:11px;color:#9aa3b2;white-space:nowrap;flex-shrink:0;}
 .pl-li:hover{background:#F5F8FC;}
 .pl-ren{flex:1;min-width:0;font:inherit;font-weight:700;color:#1a1a2e;border:1.5px solid #378ADD;border-radius:6px;padding:3px 7px;margin:-4px 0;outline:none;background:#fff;box-shadow:0 0 0 3px rgba(55,138,221,.15);}.pl-li.on{background:#EAF3FC;color:#2F6FC4;font-weight:700;}
 .pl-li button{border:none;background:none;color:#b3bccb;cursor:pointer;font-size:11px;opacity:0;}
@@ -3991,7 +3992,7 @@ function plListView(){const q=plLq.trim().toLowerCase().replace(/\s+/g,'');
   if(q)L=L.filter(p=>(plTitleOf(p)+' '+(p.hanText||'')+' '+plLStr({m:p.memo,c:p.chat,f:p.forms,d:p.doc,fr:p.free}).join(' ')).toLowerCase().replace(/\s+/g,'').includes(q));
   return L;}
 function plListHtml(){const L=plListView(),pages=Math.max(1,Math.ceil(L.length/PL_LPP));plLpg=Math.min(Math.max(0,plLpg),pages-1);
-  const rows=L.slice(plLpg*PL_LPP,plLpg*PL_LPP+PL_LPP).map(p=>`<div class="pl-li${plCur&&p.id===plCur.id?' on':''}" data-id="${p.id}" onclick="plOpen('${p.id}')"><span ondblclick="event.stopPropagation();plRename('${p.id}')" title="두 번 누르면 이름 바꾸기">${ctEsc(plTitleOf(p))}</span><button onclick="event.stopPropagation();plRename('${p.id}')" title="이름 바꾸기">✎</button><button onclick="event.stopPropagation();plDelete('${p.id}')" title="삭제">✕</button></div>`).join('')||'<div class="ttp-muted" style="padding:6px 2px;">없음</div>';
+  const rows=L.slice(plLpg*PL_LPP,plLpg*PL_LPP+PL_LPP).map(p=>`<div class="pl-li${plCur&&p.id===plCur.id?' on':''}" data-id="${p.id}" onclick="plOpen('${p.id}')"><span ondblclick="event.stopPropagation();plRename('${p.id}')" title="두 번 누르면 이름 바꾸기">${ctEsc(plTitleOf(p))}</span><em class="pl-dt">${plCreatedAt(p)}</em><button onclick="event.stopPropagation();plRename('${p.id}')" title="이름 바꾸기">✎</button><button onclick="event.stopPropagation();plDelete('${p.id}')" title="삭제">✕</button></div>`).join('')||'<div class="ttp-muted" style="padding:6px 2px;">없음</div>';
   let pg='';if(pages>1){const a=Math.max(0,Math.min(plLpg-2,pages-5)),b=Math.min(pages,a+5);
     pg=`<div class="pl-pg">${a>0?`<button onclick="plLpg=${a-1};plListRepaint()">‹</button>`:''}${Array.from({length:b-a},(_,i)=>a+i).map(i=>`<button class="${i===plLpg?'on':''}" onclick="plLpg=${i};plListRepaint()">${i+1}</button>`).join('')}${b<pages?`<button onclick="plLpg=${b};plListRepaint()">›</button>`:''}</div>`;}
   return`<div class="pl-list pl-list5">${rows}</div>${pg}`;}
@@ -3999,12 +4000,13 @@ function plListRepaint(){const b=document.getElementById('plListBox');if(b)b.inn
 // 왼쪽(업로드·대화·계획안)을 한글 창과 같은 높이로: 화면 맨 아래까지
 function plFitH(){const box=document.getElementById('plBody');if(!box||!box.classList.contains('han'))return;const t=box.getBoundingClientRect().top+window.scrollY;box.style.setProperty('--plh',Math.max(420,window.innerHeight-t-14)+'px');}
 window.addEventListener('resize',()=>plFitH());
-function plEnsure(){if(!plCur){plCur={id:'p'+Date.now().toString(36),memo:'',doc:plNewDoc(),updated:Date.now()};plList.push(plCur);}if(!plCur.doc)plCur.doc=plNewDoc();return plCur;}
+function plEnsure(){if(!plCur){plCur={id:'p'+Date.now().toString(36),memo:'',doc:plNewDoc(),updated:Date.now(),created:Date.now()};plList.push(plCur);}if(!plCur.doc)plCur.doc=plNewDoc();return plCur;}
 function plNew(){plLq='';plLpg=0;
-  if(plCur&&!plCur.name&&!(plCur.chat||[]).length&&!String(plCur.memo||'').trim()&&Object.values(plCur.forms||{}).every(f=>f.blank)){plRender();return;}
   plCur=null;plEnsure();if(SDT&&heDoc)hanCloseDoc();plRender();plRepaint('title');}
 // 빈 한글 문서(틀의 쪽 설정·글꼴만 남김)를 이 문서의 양식으로 → 오른쪽에 새 한글이 뜸
 let plBlankBusy=false;
+function plBlankName(cur){const used=new Set(plList.filter(p=>p!==cur).map(p=>plTitleOf(p)));if(!used.has('새 문서'))return'새 문서';let n=2;while(used.has(`새 문서(${n})`))n++;return`새 문서(${n})`;}
+function plCreatedAt(p){const t=p.created||parseInt(String(p.id||'').slice(1),36);if(!t||isNaN(t))return'';const d=new Date(t);return`${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;}
 async function plBlankForm(stg){
   if(plBlankBusy||!plCur)return;plBlankBusy=true;const cur=plCur;
   try{
@@ -4028,8 +4030,9 @@ async function plBlankForm(stg){
     if(plCur!==cur)return;
     const id='fb'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     plFormBytes[id]=b64;try{await blobPut('plform_'+id,b64);}catch(e){}
-    cur.forms=cur.forms||{};const f=cur.forms[stg]={id,name:'새 문서',ext:'hwpx',doc:null,base:{},vals:{},blank:1};
+    cur.forms=cur.forms||{};const f=cur.forms[stg]={id,name:plBlankName(cur),ext:'hwpx',doc:null,base:{},vals:{},blank:1};
     plSaveSoon();await pfLoadDoc(f);
+    if(heClosing)try{await heClosing;}catch(e){} // 앞 문서 닫기가 끝난 뒤에 열어야 새 문서가 닫힌 것으로 잘못 처리되지 않음
     if(plCur===cur&&cur.forms[stg]===f){if(cur.hanPaths)delete cur.hanPaths[stg];await plExport();}
   }catch(e){const er=document.getElementById('plErr');if(er)er.textContent='새 한글 문서를 만들지 못했어요: '+(e.message||e);}
   finally{plBlankBusy=false;}

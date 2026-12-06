@@ -994,9 +994,15 @@ public static class SdtIco{
     'saveDocs' {
       # 내 문서\싯다르타 폴더에 hwpx로 저장 (같은 이름이 있으면 덮어씀)
       $dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) '싯다르타'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-      $f = Join-Path $dir (($m.name -replace '[\\/:*?"<>|]', ' ').Trim() + '.hwpx')
-      [void]$h.SaveAs($f, 'HWPX', '')
-      Reply $m.id $true @{ path = $f } $null
+      $base = ($m.name -replace '[\\/:*?"<>|]', ' ').Trim()
+      # 같은 파일이 다른 한글에 열려 잠겨 있으면 저장이 안 되고 임시 폴더 파일로 남음 → 실제로 저장됐는지 확인하고, 안 되면 (2), (3)… 이름으로
+      $saved = ''
+      foreach ($k in 1..6) {
+        $f = Join-Path $dir ($base + $(if ($k -gt 1) { " ($k)" } else { '' }) + '.hwpx')
+        try { [void]$h.SaveAs($f, 'HWPX', '') } catch {}
+        if ("$($h.Path)" -ieq $f) { $saved = $f; break }
+      }
+      Reply $m.id $true @{ path = $saved } $null
     }
     'acts' {
       # 표·문단·글꼴 조작: 글을 찾아 그 자리에서 한글 기능을 실행 (find가 비면 문서 전체)

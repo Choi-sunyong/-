@@ -1,5 +1,5 @@
 // api/kordoc.js
-// 한글 문서 도우미 (kordoc, MIT — github.com/chrisryugj/kordoc). 업무관리 계획안·양식에서 부름.
+// 한글 문서 도우미 (kordoc, MIT — github.com/chrisryugj/kordoc, api/_kordoc 에 묶음으로 둠). 업무관리 계획안·양식에서 부름.
 //  - op 'parse'  : hwp·hwpx·pdf·docx·xlsx → 마크다운 + 양식 화면용 블록 (PDF 양식을 AI 없이 읽음, 참고 파일을 싸게 읽음)
 //  - op 'tohwpx' : hwp → hwpx (PC 프로그램 없이 웹에서 hwp 양식 열기)
 //  - op 'spots'  : 날인 자리("(인)" 등) 목록 + 앞뒤 글
@@ -12,7 +12,7 @@ const SUPABASE_URL = 'https://uxycuvpzsyfvsbwnrexv.supabase.co';
 const MAX_BODY = 4.4 * 1024 * 1024; // Vercel 요청 한도(4.5MB) 안쪽
 
 let kdMod = null;
-const kd = async () => (kdMod ||= await import('kordoc'));
+const kd = async () => (kdMod ||= await import('./_kordoc/kordoc.bundle.mjs'));
 
 async function kdTeacher(req) {
   const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');

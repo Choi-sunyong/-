@@ -2388,7 +2388,7 @@ async function lsSyncPull(){
   lsSyncReady=true;
   return changed;
 }
-function lsSyncReloadOnce(){try{if(sessionStorage.getItem('lsSyncReloaded'))return false;sessionStorage.setItem('lsSyncReloaded','1');}catch(e){return false;}location.reload();return true;}
+function lsSyncReloadOnce(){try{if(sessionStorage.getItem('lsSyncReloaded'))return false;sessionStorage.setItem('lsSyncReloaded','1');}catch(e){return false;}try{heReloadAt=Date.now();}catch(e){}location.reload();return true;}
 // 다른 기기에서 바꾼 설정: 이 창으로 돌아올 때(10분 넘게 지났으면) 다시 받아 보고, 다르면 알려 줌
 let lsSyncLastPull=Date.now();
 window.addEventListener('focus',async()=>{if(!user||Date.now()-lsSyncLastPull<600000)return;lsSyncLastPull=Date.now();
@@ -4970,7 +4970,7 @@ let heClosing=null;
 function hanCloseDoc(){
   if(!SDT||!heDoc)return Promise.resolve();
   if(heClosing)return heClosing;
-  heAutoSave(false);heEmbedOn=false;heEmbedKey='';
+  heAutoSave(false);heEmbedOn=false;heChildOn=false;heEmbedKey='';
   heClosing=(async()=>{try{await window.sdt.hwp('save');}catch(e){}try{await window.sdt.hwp('away',{timeout:30000});}catch(e){try{await window.sdt.hwp('close',{timeout:30000});}catch(e2){}try{await window.sdt.hwp('unembed',{hide:true});}catch(e2){}}
     heDoc=null;heKeep();heAway=true;})().finally(()=>{heClosing=null;});
   return heClosing;
@@ -5429,7 +5429,7 @@ if(window.sdt&&window.sdt.desktop)setInterval(()=>{
   // 새로고침·프로그램 재시작으로 조종이 끊긴 싯다르타 한글 창은 켤 때 한 번 정리 (직접 연 한글 파일을 계속 숨기지 않게 한 번만)
   if(!heActive()&&taskView!=='hwed'&&!heModal()&&!heSweepAt){heSweepAt=Date.now();heAwayBusy=true;window.sdt.hwp('away',{timeout:20000}).then(()=>{heAway=true;heEmbedOn=false;heEmbedKey='';}).catch(()=>{}).finally(()=>{heAwayBusy=false;});return;}
   if(heAway)return;heAwayBusy=true;
-  const go=()=>window.sdt.hwp('unembed',{hide:true}).then(()=>{heAway=true;heEmbedOn=false;heEmbedKey='';}).catch(()=>{}).finally(()=>{heAwayBusy=false;});
+  const go=()=>window.sdt.hwp('unembed',{hide:true}).then(()=>{heAway=true;heEmbedOn=false;heChildOn=false;heEmbedKey='';}).catch(()=>{}).finally(()=>{heAwayBusy=false;});
   if(heEmbedOn&&heDoc){heSave().catch(()=>{}).finally(go);}else go();
 },500);
 function heRender(){
@@ -5450,7 +5450,17 @@ function heRender(){
   heEmbedSync(true);heAutoSave(!!heDoc);
 }
 // 한글 창을 오른쪽 빈 칸(#heHost) 위에 붙여 두고, 싯다르타 창을 옮기거나 크기를 바꾸면 따라감
-let heEmbedT=null,heEmbedKey='',heEmbedOn=false,heEmbedWait=0;
+let heEmbedT=null,heEmbedKey='',heEmbedOn=false,heEmbedWait=0,heChildOn=false,heQuitting=false,heReloadAt=0;
+// 자식 창으로 넣은 한글은 싯다르타 창이 닫히면 같이 부서짐 → 닫기 전에 저장하고 빼낸 뒤 닫음.
+// 새로고침(F5·Ctrl+R)은 창이 그대로라 한글도 그대로 남으므로 막지 않음
+if(window.sdt&&window.sdt.desktop){
+  window.addEventListener('keydown',e=>{if(e.key==='F5'||((e.ctrlKey||e.metaKey)&&(e.key==='r'||e.key==='R')))heReloadAt=Date.now();},true);
+  window.addEventListener('beforeunload',e=>{
+    if(!heChildOn||heQuitting||Date.now()-heReloadAt<3000)return;
+    e.preventDefault();e.returnValue=false;heQuitting=true;
+    (async()=>{try{await heSave();}catch(x){}try{await window.sdt.hwp('unembed',{hide:true,timeout:15000});}catch(x){}heChildOn=false;heEmbedOn=false;window.close();})();
+  });
+}
 // 한글 창: 오른쪽 칸(머리줄 아래)에 한글 제목줄까지 그대로 보이게 붙임 (창 넣기/분리 전환·제목줄 자르기는 없앰 2026-12-06)catch(e){}heEmbedKey='';heEmbedSync(true);}
 // 한글 문서 자동 저장: 한글 AI 편집 화면에 있는 동안 1초마다 + AI가 고친 직후 + 화면을 떠날 때 (바뀐 게 있을 때만 저장됨)
 let heSaveT=null,heSavedAt=0,heSaving=false;
@@ -5463,7 +5473,7 @@ function heAutoSave(on){clearInterval(heSaveT);heSaveT=on?setInterval(()=>{if(he
 function heEmbedSync(force){
   if(!heEmbedT)heEmbedT=setInterval(()=>heEmbedSync(),300);
   const host=document.getElementById('heHost');
-  if(!heActive()||!host||!heDoc){if(heEmbedOn){heEmbedOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
+  if(!heActive()||!host||!heDoc){if(heEmbedOn){heEmbedOn=false;heChildOn=false;heEmbedKey='';heAutoSave(false);heSave().finally(()=>window.sdt?.hwp('unembed',{hide:true}).catch(()=>{}));}if(!host||!heActive()){clearInterval(heEmbedT);heEmbedT=null;}return;}
   if(document.hidden||Date.now()<heEmbedWait||heModal()||heClosing)return;
   const hr=host.getBoundingClientRect(),dpr=window.devicePixelRatio||1,bw=(window.outerWidth-window.innerWidth)/2;
   // 계획안: 넣기(기본)면 한글이 오른쪽 칸 안(위 머리줄 아래부터 오른쪽·아래 끝까지)에 들어가고 한글 제목줄은 잘라 냄. 분리면 예전처럼 오른쪽 전체
@@ -5475,6 +5485,9 @@ function heEmbedSync(force){
   // 싯다르타 화면 배치가 바뀔 때만 다시 맞춤 (선생님이 한글 창 크기를 직접 바꾸면 그대로 둠)
   if(!force&&k===heEmbedKey)return;heEmbedKey=k;
   const cutP=0,hole={};
+  if(heQuitting)return;
+  // 한글 화면: 한글 창을 싯다르타 창의 자식 창으로 넣음 → 창을 옮겨도 같이 움직임(지연 없음)
+  if(taskView==='plan'){heEmbedOn=true;heChildOn=true;window.sdt.hwp('embedChild',{rx:q.rx,ry:q.ry,w:q.w,h:q.h,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).catch(e=>{heEmbedKey='';heEmbedWait=Date.now()+3000;if(/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heChildOn=false;heDoc=null;heKeep();heRender();}});return;}
   heEmbedOn=true;window.sdt.hwp('embed',{...q,...hole,full:0,cut:cutP,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).then(res=>{
     // 선생님이 한글 창 가장자리를 끌어 너비를 바꿨으면 → 대화 칸 너비를 그만큼 맞춤(기억)
     if(!res?.user)return;const box=document.getElementById('plBody');if(!box)return;

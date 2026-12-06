@@ -20,6 +20,8 @@ public class SdtWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RC r);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int sz);
   [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr r, bool redraw);
+  [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr c, IntPtr p);
+  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
   [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
   [DllImport("gdi32.dll")] public static extern int CombineRgn(IntPtr d, IntPtr a, IntPtr b, int mode);
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
@@ -142,10 +144,28 @@ function Hide-StrayHwp {
   foreach ($hw in $script:stray) { Restore-Win $hw; [void][SdtWin]::ShowWindow($hw, 0) }
   return $script:stray.Count
 }
+function Find-ChildHwp {
+  # 싯다르타 창 안에 자식 창으로 넣어 둔 한글 창 (새로고침·스크립트 재시작 뒤에도 찾게)
+  $own = $script:own; if ($own -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($own)) { $own = Get-OwnWindow; $script:own = $own }
+  if ($own -eq [IntPtr]::Zero) { return [IntPtr]::Zero }
+  $ids = @{}; Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | ForEach-Object { $ids[[uint32]$_.Id] = 1 }
+  if (-not $ids.Count) { return [IntPtr]::Zero }
+  $script:kid = [IntPtr]::Zero
+  $cb = [GoeW+EP]{ param($hw, $l)
+    $pid2 = [uint32]0; [void][GoeW]::GetWindowThreadProcessId($hw, [ref]$pid2)
+    if ($ids.ContainsKey($pid2) -and [SdtWin]::GetParent($hw) -eq $own) { $script:kid = $hw; return $false }
+    return $true }
+  [void][GoeW]::EnumChildWindows($own, $cb, [IntPtr]::Zero)
+  return $script:kid
+}
 function Restore-Win($w) {
   # 제목줄 없이 붙여 두었던 한글 창을 원래 창으로
   if ($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) { return }
   [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true); $script:rgn = ''
+  if ((([Int64][SdtWin]::GetLong($w, -16)) -band [Int64]0x40000000) -ne 0) {
+    [void][SdtWin]::SetParent($w, [IntPtr]::Zero)
+    [void][SdtWin]::SetLong($w, -16, [IntPtr]((([Int64][SdtWin]::GetLong($w, -16)) -band (-bnot [Int64]0x40000000)) -bor [Int64]0x00CF0000))
+  }
   $st = [Int64][SdtWin]::GetLong($w, -16) -bor [Int64]0x00CF0000
   [void][SdtWin]::SetLong($w, -16, [IntPtr]$st); [void][SdtWin]::SetLong($w, -8, [IntPtr]::Zero)
   [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0004 -bor 0x0020)
@@ -568,7 +588,7 @@ function Goe-Read($known) {
 
 function Run-Cmd($m) {
   # 창 위치만 다루는 명령은 한글 프로그램을 새로 띄우지 않음
-  if (@('place', 'embed', 'embHide', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon') -notcontains $m.cmd) { $h = Get-Hwp }
+  if (@('place', 'embed', 'embedChild', 'embHide', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon') -notcontains $m.cmd) { $h = Get-Hwp }
     switch ($m.cmd) {
     'ocr' { Reply $m.id $true (Ocr-Image "$($m.b64)") $null }
     'goeRead' { Reply $m.id $true @{ wins = @(Goe-Read @($m.known)) } $null }
@@ -878,7 +898,8 @@ public static class SdtIco{
         $n++
       }
       if ($script:embedded -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($script:embedded)) { Restore-Win $script:embedded; [void][SdtWin]::ShowWindow($script:embedded, 0) }
-      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null
+      try { $kw = Find-ChildHwp; if ($kw -ne [IntPtr]::Zero) { Restore-Win $kw; [void][SdtWin]::ShowWindow($kw, 0); $n++ } } catch {}
+      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null; $script:childAt = ''
       Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object {
         $t = "$($_.MainWindowTitle)"; $hw = $_.MainWindowHandle
         $noCap = ((([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000)
@@ -886,6 +907,31 @@ public static class SdtIco{
       }
       try { $n += Hide-StrayHwp } catch {}
       Reply $m.id $true @{ n = $n } $null
+    }
+    'embedChild' {
+      # 한글 창을 싯다르타 창의 자식 창으로 넣음 → 싯다르타 창과 같이 움직임 (위치는 싯다르타 창 안쪽 좌표 rx, ry)
+      $own = $script:own; if ($own -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($own)) { $own = Get-OwnWindow; $script:own = $own }
+      if ($own -eq [IntPtr]::Zero) { Reply $m.id $false $null '싯다르타 창을 찾지 못했어요.'; return }
+      $w = $script:embedded
+      if ($w -ne [IntPtr]::Zero -and (-not [SdtWin]::IsWindow($w) -or ($m.title -and -not (Get-WinTitle $w).Contains([string]$m.title) -and [SdtWin]::GetParent($w) -ne $own))) { $w = [IntPtr]::Zero }
+      if ($w -eq [IntPtr]::Zero) { $w = Find-ChildHwp }
+      if ($w -eq [IntPtr]::Zero) { for ($k = 0; $k -lt 20 -and $w -eq [IntPtr]::Zero; $k++) { $w = Get-HwpWindow $m.title; if ($w -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 } } }
+      if ($w -eq [IntPtr]::Zero) { Reply $m.id $false $null '한글 창을 찾지 못했어요.'; return }
+      if ([SdtWin]::GetParent($w) -ne $own) {
+        $old = [Int64][SdtWin]::GetLong($w, -16)
+        if (($old -band [Int64]0x40000000) -eq 0) { $script:oldStyle = [IntPtr]$old }
+        $st = ($old -band (-bnot [Int64]0x80CF0000)) -bor [Int64]0x40000000 -bor [Int64]0x04000000   # 팝업·제목줄·테두리 빼고 자식 창(+형제 겹침 방지)
+        [void][SdtWin]::SetLong($w, -8, [IntPtr]::Zero)
+        [void][SdtWin]::SetLong($w, -16, [IntPtr]$st)
+        [void][SdtWin]::SetParent($w, $own)
+      }
+      $script:embedded = $w
+      $rk = "$w|$($m.rx)|$($m.ry)|$($m.w)|$($m.h)"
+      if ($m.force -or $script:childAt -ne $rk) {
+        [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, [int]$m.rx, [int]$m.ry, [int]$m.w, [int]$m.h, 0x0010 -bor 0x0020 -bor 0x0040)
+        $script:childAt = $rk
+      }
+      Reply $m.id $true @{ child = $true } $null
     }
     'embHide' {
       # 싯다르타 창(설정 등)이 떠 있는 동안 붙여 둔 한글 창을 잠깐 숨김 / 다시 보임 (붙인 상태·제목줄 자르기는 그대로)
@@ -897,19 +943,21 @@ public static class SdtIco{
       # 붙여 둔 한글 창을 원래 창으로 되돌림 (+hide면 내려 둠). 새로고침으로 기록이 사라져도 제목줄 없는 한글 창은 모두 찾아서 처리
       $ws = @()
       if ($script:embedded -ne [IntPtr]::Zero -and [SdtWin]::IsWindow($script:embedded)) { $ws += $script:embedded }
+      try { $kw = Find-ChildHwp; if ($kw -ne [IntPtr]::Zero -and $ws -notcontains $kw) { $ws += $kw } } catch {}
       Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object {
         $hw = $_.MainWindowHandle
         if ((([Int64][SdtWin]::GetLong($hw, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000 -and $ws -notcontains $hw) { $ws += $hw }
       }
       foreach ($w in $ws) {
         [void][SdtWin]::SetWindowRgn($w, [IntPtr]::Zero, $true)
+        if ((([Int64][SdtWin]::GetLong($w, -16)) -band [Int64]0x40000000) -ne 0) { [void][SdtWin]::SetParent($w, [IntPtr]::Zero); [void][SdtWin]::SetLong($w, -16, [IntPtr]((([Int64][SdtWin]::GetLong($w, -16)) -band (-bnot [Int64]0x40000000)) -bor [Int64]0x00CF0000)) }
         [void][SdtWin]::SetLong($w, -8, [IntPtr]::Zero)
         if ($w -eq $script:embedded -and $script:oldStyle -ne [IntPtr]::Zero) { [void][SdtWin]::SetLong($w, -16, $script:oldStyle) }
         else { [void][SdtWin]::SetLong($w, -16, [IntPtr](([Int64][SdtWin]::GetLong($w, -16)) -bor 0x00CF0000)) }
         [void][SdtWin]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, 0, 0, 0x0020 -bor 0x0001 -bor 0x0002 -bor 0x0004)
         if ($m.hide) { [void][SdtWin]::ShowWindow($w, 6) }
       }
-      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null; $script:rgn = ''
+      $script:embedded = [IntPtr]::Zero; $script:lastSet = $null; $script:rgn = ''; $script:childAt = ''
       Reply $m.id $true @{ n = $ws.Count } $null
     }
     'openB64' {

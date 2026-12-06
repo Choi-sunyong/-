@@ -6492,7 +6492,7 @@ function plExport(){const k=plStage;if(plCur?.forms?.[k])return plFormExport(k);
 // ===== 날인: 도장 그림을 한 번 올려 두고, 지금 문서의 (인) 자리에 찍음 (kordoc, api/kordoc.js) =====
 // 도장은 app_kv 'seal_img' = {b64(png)}. PC 프로그램은 한글에 열린 문서에, 웹은 내려받을 한글 파일에 찍음
 let kdCapture=null,kdSealSt=null;
-async function kdStampPick(){
+async function kdStampPick(key='seal_img'){
   const file=await new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/png,image/jpeg';i.onchange=()=>res(i.files?.[0]||null);i.click();});
   if(!file)return null;
   const im=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),x=new Image();x.onload=()=>{URL.revokeObjectURL(u);res(x);};x.onerror=rej;x.src=u;});
@@ -6501,7 +6501,7 @@ async function kdStampPick(){
   // 흰 바탕은 투명하게 (스캔한 도장)
   if(file.type!=='image/png'){const d=g.getImageData(0,0,c.width,c.height),a=d.data;for(let i=0;i<a.length;i+=4){if(a[i]>235&&a[i+1]>235&&a[i+2]>235)a[i+3]=0;}g.putImageData(d,0,0);}
   const b64=c.toDataURL('image/png').split(',')[1];
-  await kvSet('seal_img',{b64});return b64;
+  await kvSet(key,{b64});return b64;
 }
 // 지금 문서(한글 파일) 가져오기
 async function kdCurDoc(){
@@ -6515,18 +6515,21 @@ function kdSealModal(){
   const spots=st.spots||[];
   m.innerHTML=`<div class="sv-mbox kd-seal" onclick="event.stopPropagation()" style="width:min(420px,92vw)">
     <div class="pl-lib-hd"><b>날인</b></div>
-    <div style="display:flex;align-items:center;gap:12px">${st.img?`<img src="data:image/png;base64,${st.img}" style="width:64px;height:64px;object-fit:contain;border:1px solid #e0e0ee;border-radius:8px;background:#fff">`:'<div style="width:64px;height:64px;border:1px dashed #c8cfdc;border-radius:8px"></div>'}<button class="ttp-btn" onclick="kdSealStamp()">${st.img?'도장 바꾸기':'도장 올리기'}</button></div>
+    <div style="display:flex;gap:10px">${[[1,'도장'],[2,'글씨']].map(([n,l])=>{const im=st.imgs[n],on=st.sel===n;return`<div onclick="kdSealSel(${n})" style="flex:1;display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;cursor:pointer;border:${on?'2px solid #2F6FC4':'1px solid #e0e0ee'};background:${on?'#F5F9FF':'#fff'};margin:${on?'0':'1px'}">${im?`<img src="data:image/png;base64,${im}" style="width:56px;height:56px;object-fit:contain;border:1px solid #e0e0ee;border-radius:8px;background:#fff">`:'<div style="width:56px;height:56px;border:1px dashed #c8cfdc;border-radius:8px"></div>'}<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><b style="font-size:13px;color:${on?'#2F6FC4':'#1a1a2e'}">${l}</b><button class="ttp-btn" onclick="event.stopPropagation();kdSealStamp(${n})">${im?'바꾸기':'올리기'}</button></div></div>`;}).join('')}</div>
     <div style="display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto">${st.busy&&!spots.length?'<span class="ttp-muted">불러오는 중...</span>':spots.length?spots.map((t,i)=>`<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" ${st.pick.has(i)?'checked':''} onchange="kdSealSt.pick[this.checked?'add':'delete'](${i})">${ctEsc(t)} <b>${ctEsc(st.anchor)}</b></label>`).join(''):`<span class="ttp-muted">${ctEsc(st.err||'(인) 없음')}</span>`}</div>
     <div style="display:flex;justify-content:flex-end;gap:8px"><button class="ttp-btn" onclick="kdSealClose()">닫기</button><button class="ttp-btn" style="background:#1a1a2e;color:#fff;border-color:#1a1a2e" ${!st.img||!st.pick.size||st.busy?'disabled':''} onclick="kdSealGo()">${st.busy&&spots.length?'찍는 중...':'날인'}</button></div>
   </div>`;
   m.onclick=()=>kdSealClose();m.classList.add('on');
 }
 function kdSealClose(){const m=document.getElementById('svModal');if(m)m.classList.remove('on');kdSealSt=null;}
-async function kdSealStamp(){try{const b=await kdStampPick();if(b&&kdSealSt){kdSealSt.img=b;kdSealModal();}}catch(e){alert('도장 그림을 읽지 못했어요.');}}
+// 날인 그림 두 가지(1 도장 · 2 글씨). 고른 것은 'seal_pick'에 기억해 다음에도 그대로 씀
+async function kdSealStamp(n=1){try{const b=await kdStampPick(n===2?'seal_img2':'seal_img');if(b&&kdSealSt){kdSealSt.imgs[n]=b;kdSealSel(n);}}catch(e){ttpToast('그림을 읽지 못했어요');}}
+function kdSealSel(n){const st=kdSealSt;if(!st)return;st.sel=n;st.img=st.imgs[n]||'';kvSet('seal_pick',{n}).catch(()=>{});kdSealModal();}
 async function kdSealOpen(){
   if(!plCur){return;}
-  const v=await kvGet('seal_img');
-  kdSealSt={img:v?.b64||'',anchor:'(인)',spots:[],pick:new Set([0]),busy:true,doc:null};kdSealModal();
+  const [v1,v2,pk]=await Promise.all([kvGet('seal_img'),kvGet('seal_img2'),kvGet('seal_pick')]).catch(()=>[null,null,null]);
+  const imgs={1:v1?.b64||'',2:v2?.b64||''},sel=pk?.n===2?2:1;
+  kdSealSt={imgs,sel,img:imgs[sel],anchor:'(인)',spots:[],pick:new Set([0]),busy:true,doc:null};kdSealModal();
   try{
     const doc=await kdCurDoc();if(!kdSealSt)return;kdSealSt.doc=doc;
     const r=await kdCall('spots',{b64:doc.b64,anchor:kdSealSt.anchor});if(!kdSealSt)return;

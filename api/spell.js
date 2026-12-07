@@ -106,7 +106,30 @@ function spDist(a, b) {
 export async function spDict(text) {
   const hs = await spHunspell();
   const out = [], seen = new Set(), toks = text.split(/\s+/);
+  // 쪼개진 낱말 잇기: "항 공사", "적 극 적으로", "탐구 하기", "활동에 서"처럼 붙여야 맞는 말이 되는 연속된 토막(2~4개)을 찾음
+  const core = t => t.replace(/^[^가-힣]+|[^가-힣]+$/g, '');
+  const FREE = new Set('이 그 저 한 두 세 네 몇 더 잘 못 또 꼭 늘 곧 좀 각 및 수 것 등 때 중 데 뿐 줄 듯 첫 새 온 옛 단 총 전 제 해 할 볼 갈 될 같이 함께 다시 먼저 서로 직접 모두 계속 아직 이미 바로 스스로 그런 이런 저런 아주 매우 너무 가장 모든 여러'.split(' '));
+  const DEP = new Set('수 것 등 때 중 뿐 줄 듯 데 바 지 리 만큼 대로 해 돼 봐 줘 가 와'.split(' '));
+  const joined = new Set();
+  for (let i = 0; i < toks.length - 1; i++) {
+    for (let k = Math.min(4, toks.length - i); k >= 2; k--) {
+      const seg = toks.slice(i, i + k), cs = seg.map(core);
+      if (cs.some(c => !c || /[^가-힣]/.test(c))) continue;
+      if (seg.slice(0, -1).some(t => /[^가-힣]$/.test(t)) || seg.slice(1).some(t => /^[^가-힣]/.test(t))) continue; // 문장 부호를 사이에 두면 잇지 않음
+      const adn = c => { const x = c.charCodeAt(c.length - 1) - 0xAC00; return x >= 0 && (x % 28 === 8 || x % 28 === 4); }; // 앞말이 '할, 볼, 한, 는'처럼 꾸미는 꼴이면 뒤의 '수, 것, 때'는 띄는 게 맞음
+      if (FREE.has(cs[0]) || cs.some((c, x) => x > 0 && DEP.has(c) && (c.length > 1 || adn(cs[x - 1])))) continue;
+      const one = cs.some(c => c.length === 1), verb = /^[하했한할함해되된될됨돼]/.test(cs[k - 1]), bad = cs.some(c => c.length > 1 && !hs.spell(c));
+      if (!(one || verb || bad)) continue;
+      const j = cs.join('');
+      if (!hs.spell(j)) continue;
+      const tail = seg[k - 1].slice(seg[k - 1].indexOf(cs[k - 1]) + cs[k - 1].length), head = seg[0].slice(0, seg[0].indexOf(cs[0]));
+      out.push({ origin: seg.join(' ').slice(head.length, seg.join(' ').length - tail.length), revised: j, alts: [j], cat: 'SPACING', help: '' });
+      for (let x = i; x < i + k; x++) joined.add(x);
+      i += k - 1; break;
+    }
+  }
   for (let ti = 0; ti < toks.length; ti++) {
+    if (joined.has(ti)) continue;
     const raw = toks[ti];
     const w = raw.replace(/^[^가-힣]+|[^가-힣]+$/g, '');
     if (w.length < 2 || /[^가-힣]/.test(w) || seen.has(w)) continue;

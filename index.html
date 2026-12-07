@@ -4275,6 +4275,7 @@ async function plAltAI(memo,text){
 규칙: 지시와 관계없는 줄은 한 글자도 바꾸지 않고 순서도 유지합니다. 고치는 줄은 원래 줄과 같은 형식(시각은 HH:MM, 금액은 "5,000원*18" 꼴)으로 씁니다. 시각을 옮기라는 지시는 관련된 모든 시각 줄에 계산해서 반영합니다. 빼라는 항목의 줄은 지웁니다. 지시에 없는 내용을 지어내지 않습니다.`;
   const user=`기본안 메모:\n${memo}\n\n예비안 지시:\n${text}`;
   const out=plEngine()==='gemini'?attParseJSON(await attGemini(sys,[{text:user}],{type:'OBJECT',properties:{memo:{type:'STRING'}},required:['memo']})):attParseJSON(await attClaude(sys+'\nJSON 외의 설명은 쓰지 마세요.',[{type:'text',text:user}],4096));
+  await sdSpellObj(out);
   const m=String(out.memo||'').trim();if(!m)throw new Error('빈 응답');return m;
 }
 // 1안과 같은 줄은 1안에서 다듬은 문구를 그대로 씀 (예비안마다 AI를 또 부르지 않게)
@@ -4795,6 +4796,7 @@ async function plPolish(dd){
       const A={type:'ARRAY',items:{type:'STRING'}},props={title:{type:'STRING'}};keys.forEach(k=>props[k]=A);
       out=attParseJSON(await attGemini(sys+plCmdTxt('plan'),[{text:user}],{type:'OBJECT',properties:props,required:['title',...keys]}));
     }else out=attParseJSON(await attClaude(sys+plCmdTxt('plan')+'\nJSON 외의 설명은 쓰지 마세요.',[{type:'text',text:user}],4096));
+    await sdSpellObj(out);
     if(plCur?.doc!==d&&plGetDoc(0)!==d)return; // 기다리는 사이 다른 계획안을 열었으면 건드리지 않음
     if(plCur.doc===d)plSnap();
     const ok=k=>Array.isArray(out[k])&&out[k].length===src[k].length;
@@ -4909,6 +4911,7 @@ ops에는 시각·금액·인원수·회차·메뉴 같은 숫자를 쓰지 않�
   try{
     const A={type:'ARRAY',items:{type:'STRING'}};
     const out=eng==='gemini'?attParseJSON(await attGemini(sys+plCmdTxt('plan'),[{text:user}],{type:'OBJECT',properties:{purpose:A,policy:A,items:A,news:{type:'STRING'},cautions:A,ops:{type:'ARRAY',items:{type:'OBJECT',properties:{item:{type:'STRING'},detail:A,who:{type:'STRING'},when:{type:'STRING'}},required:['item','detail','who','when']}}},required:['purpose','policy','ops']})):attParseJSON(await attClaude(sys+plCmdTxt('plan'),[{type:'text',text:user}],3000));
+    await sdSpellObj(out);
     const T=v=>String(v??'').replace(/\s+/g,' ').trim(),L=a=>(Array.isArray(a)?a:[]).map(T).filter(Boolean);
     const hw={sig,news:T(out.news),cautions:L(out.cautions).slice(0,3),items:L(out.items).slice(0,6),purpose:L(out.purpose).slice(0,5),policy:L(out.policy).slice(0,3),ops:(Array.isArray(out.ops)?out.ops:[]).slice(0,6).map(o=>({item:T(o.item),detail:L(o.detail).filter(t=>!/\d{1,2}:\d{2}|[\d,]+\s*원|\d+\s*명/.test(t)).slice(0,2),who:T(o.who),when:T(o.when)})).filter(o=>o.item)};
     if(!hw.purpose.length)hw.purpose=base.purpose;if(!hw.policy.length)hw.policy=base.policy;if(!hw.ops.length)hw.ops=base.ops;
@@ -5379,7 +5382,9 @@ async function hanRound(q,extra,pics=[]){
       catch(e){if(apiKey&&/high demand|overload|busy|UNAVAILABLE|503|429|혼잡|일시/i.test(String(e.message||e))){heProg('Gemini가 붐벼서 Claude로 쓰는 중...');raw=await askClaude();}else throw e;}}
     else raw=await askClaude();
     let out;try{out=attParseJSON(String(raw));}catch(e){out={items:[],reply:String(raw).replace(/\*\*/g,'').trim().slice(0,800),ask:[]};}
+    heProg('맞춤법 검사 중...');const spH=[];await sdSpellObj({items:out?.items||[],tables:out?.tables||[]},spH);
     const styles=(Array.isArray(out?.styles)?out.styles:[]).filter(x=>x&&x.id);
+    spH.forEach(([o,,id])=>{if(id!=null)styles.push({id:String(id),part:o,shade:'#FFF59D'});}); // 맞춤법 제안 자리는 한글 문서에 노란 형광펜
     hanActsQ=(Array.isArray(out?.acts)?out.acts:[]).filter(x=>x&&HAN_ACT_OPS.includes(String(x.op))).map(x=>({find:String(x.find||''),op:String(x.op),n:Math.max(1,Math.min(40,+x.n||1)),value:String(x.value??'')})).slice(0,30);
     const ask=[]; // 묻지 않고 바로 씀
     // 사진 자리: AI가 표(t)·분류(g)·순서(o)를 정하고, 같은 분류끼리 한 줄에 모아(분류가 바뀌면 새 줄) 위에서부터. 왼쪽 칸에는 분류 이름
@@ -5492,6 +5497,7 @@ async function plWebEdit(q){
     const prompt=`문서:\n${lines.join('\n').slice(0,120000)}\n\n요청: ${q}${heLog.length>1?`\n\n이전 대화:\n${heLog.slice(-8,-1).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}`:''}`;
     const schema={type:'OBJECT',properties:{items:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}},reply:{type:'STRING'}},required:['items','reply']};
     const out=eng==='gemini'?attParseJSON(await attGemini(sys,[{text:prompt}],schema)):attParseJSON(await attClaude(sys+'\n형식: {"items":[{"id":"","text":""}],"reply":""}',[{type:'text',text:prompt}],8000));
+    await sdSpellObj(out);
     const changed=[];f.vals=f.vals||{};(out?.items||[]).forEach(it=>{it.id=String(it.id||'').replace(/\(.*$/,'').trim();if(ids[it.id]&&typeof it.text==='string'){const v=pfClean(it.text.replace(/\\n/g,'\n'));if(v!==(f.vals[it.id]??ids[it.id].text)){f.vals[it.id]=v;changed.push(it.id);}}});
     const n=changed.length;if(n)f.filled=1;
     plSaveSoon();pfRepaint();
@@ -5891,6 +5897,7 @@ async function pfFill(stg){
       :attParseJSON(await attClaude(sys+'\n- reply: 무엇을 채웠는지, 비워 둔 칸이 있으면 그것도 한두 문장으로(존댓말)\n형식: {"items":[{"id":"","text":""}],"reply":""}',[{type:'text',text:prompt}],8000));
     const outs=await Promise.all(parts.map((pt,k)=>ask(promptOf(pt.join('\n'),k))));
     const out={items:outs.flatMap(o=>o?.items||[]),reply:outs.map(o=>String(o?.reply||'').trim()).filter(Boolean).join(' ')};
+    await sdSpellObj(out);
     PF_REPLY=String(out?.reply||'').trim();
     const vals={...(f.base||{})};(out?.items||[]).forEach(it=>{const x=ids[it.id];if(x&&typeof it.text==='string')vals[it.id]=pfClean(it.text.replace(/\\n/g,'\n'));});
     Object.keys(vals).forEach(k=>{if(vals[k]===ids[k]?.text)delete vals[k];});
@@ -6513,6 +6520,7 @@ async function frGenerate(k){
   try{
     const out=eng==='gemini'?attParseJSON(await attGemini(sys,[{text:ctx}],PF_SCHEMA))
       :attParseJSON(await attClaude(sys+'\n형식: {"blocks":[{"type":"p","text":"","align":"center","size":16,"bold":true},{"type":"table","widths":[20,80],"rows":[[{"text":"일시","head":true},{"text":""}]]}]}',[{type:'text',text:ctx}],8000));
+    await sdSpellObj(out);
     const blocks=pfNormBlocks(out?.blocks);if(!blocks.length)throw new Error('빈 답이 왔어요.');
     f.doc={blocks};f.vals={};plSaveSoon();
     if(SDT&&plStage===k){ // 한글에서 칸이 차례로 채워지게
@@ -6898,6 +6906,7 @@ async function svGenerate(){
       const A={type:'ARRAY',items:{type:'STRING'}};
       const schema={type:'OBJECT',properties:{date:{type:'STRING'},participants:A,places:{type:'ARRAY',items:{type:'OBJECT',properties:{name:{type:'STRING'},addr:{type:'STRING'},points:A},required:['name','addr','points']}},summary:A},required:['date','participants','places','summary']};
       out=attParseJSON(eng==='gemini'?await attGemini(sys+plCmdTxt('survey'),[{text:ctx}],schema):await attClaude(sys+plCmdTxt('survey'),[{type:'text',text:ctx}],4000));
+      await sdSpellObj(out);
     }catch(e){if(err)err.textContent='AI 정리를 못 해서 메모 줄 그대로 넣었어요: '+(e.message||e);out=null;}
     finally{plBusyBtn(false);}
   }
@@ -17594,7 +17603,7 @@ async function sdFixSpots(text,genEng){
 // 글을 쓰는 모든 기능에서 sdSpell(글)을 부르면 됨: kind 'auto'는 바로 고친 글을 돌려주고, 'hint'는 sdSpellHints에 넣어 노란 형광펜으로만 보임.
 // 따옴표 안(학습지 제목 등)은 고치지 않음. 엔진이 모두 실패하면 글을 그대로 돌려줌.
 const sdSpellHints={};
-async function sdSpell(text){
+async function sdSpell(text,hintsOut){
   if(!text||!String(text).trim())return text;
   try{
     const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return text;
@@ -17603,7 +17612,7 @@ async function sdSpell(text){
     const j=await r.json();
     let out=text;
     (j.blocks||[]).forEach(b=>{
-      if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;return;}
+      if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;if(hintsOut)hintsOut.push([b.origin,b.revised]);return;}
       const q=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(out)))q.push([m.index,m.index+m[0].length]);}
       let res='',last=0,i=out.indexOf(b.origin);
       while(i>-1){if(!q.some(([x,y])=>i<y&&i+b.origin.length>x)){res+=out.slice(last,i)+b.revised;last=i+b.origin.length;}i=out.indexOf(b.origin,i+b.origin.length);}
@@ -17611,6 +17620,22 @@ async function sdSpell(text){
     });
     return out;
   }catch(e){console.warn('맞춤법 검사 실패',e);return text;}
+}
+// AI가 쓴 문서(JSON)의 글을 한꺼번에 맞춤법 검사기에 넣고 고친 글을 제자리에 넣음. hintsOut에는 [원래, 제안, 그 글이 든 항목의 id]
+const SD_SPELL_SKIP=new Set(['id','align','type','op','find','color','widths','head','bold','italic','underline','size','del','after','like','shade','part','reply','replyTitle','section','value','sig','date','when','who']);
+async function sdSpellObj(obj,hintsOut,skip){
+  const leaves=[],sk=new Set([...SD_SPELL_SKIP,...(skip||[])]);
+  const walk=(o,owner)=>{if(!o||typeof o!=='object')return;const own=(o.id!=null&&!Array.isArray(o))?o:owner;
+    Object.keys(o).forEach(k=>{const v=o[k];if(typeof v==='string'){if(!sk.has(k)&&/[가-힣]/.test(v)&&v.trim().length>=4)leaves.push({o,k,owner:own});}else if(v&&typeof v==='object')walk(v,own);});};
+  walk(obj,null);if(!leaves.length)return obj;
+  const SEP='\n\n◆◆◆\n\n';
+  for(let i=0;i<leaves.length;){
+    const grp=[];let len=0;while(i<leaves.length&&(len+leaves[i].o[leaves[i].k].length<4500||!grp.length)){grp.push(leaves[i]);len+=leaves[i].o[leaves[i].k].length+SEP.length;i++;}
+    const hs=[];const fixed=await sdSpell(grp.map(l=>l.o[l.k]).join(SEP),hs);
+    const parts=fixed.split(SEP);if(parts.length===grp.length)grp.forEach((l,j)=>{l.o[l.k]=parts[j];});
+    if(hintsOut)hs.forEach(([o,r])=>{const l=grp.find(x=>String(x.o[x.k]).includes(o));hintsOut.push([o,r,l?.owner?.id??null]);});
+  }
+  return obj;
 }
 function postProcess(text){
   // 중간점(·) 강제 제거 → 쉼표로 치환

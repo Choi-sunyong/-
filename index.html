@@ -15960,7 +15960,7 @@ function sdWsToMemo(tabType,i){
 
 /* ===== 생성 결과 하이라이트: 기재 금지어는 빨강, 확인이 필요한 표현(의심 패턴)은 노랑 =====
    textarea 뒤에 같은 글자 배치의 층을 깔고, 그 층에만 색을 칠함(글자는 textarea가 그대로 보여 줌) */
-var sdTinyHint=new Set();
+var sdLocalHint=new Map();
 function sdHlRanges(text){
   const out=[];if(!text)return out;
   const add=(st,en,c)=>{if(en>st)out.push([st,en,c]);};
@@ -15969,8 +15969,10 @@ function sdHlRanges(text){
   words.filter(Boolean).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}});
   FORBIDDEN_PATTERNS.forEach(p=>{const re=new RegExp(p.regex.source,p.regex.flags.includes('g')?p.regex.flags:p.regex.flags+'g');let m;while((m=re.exec(text))){add(m.index,m.index+m[0].length,'y');if(!m[0].length)re.lastIndex++;}});
   {const re=/'[^'\n]{2,60}'|‘[^’\n]{2,60}’|"[^"\n]{2,60}"|“[^”\n]{2,60}”|「[^」\n]{2,60}」/g;let m;while((m=re.exec(text)))add(m.index,m.index+m[0].length,'a');} // 활동 이름(따옴표) 형광펜
-  {const re=/\S+ {2,}\S+/g;let m;while((m=re.exec(text))){sdSpellHints[m[0]]=m[0].replace(/ {2,}/g,' ');add(m.index,m.index+m[0].length,'y');}} // 띄어쓰기 두 칸 이상
-  {const re=/(^|[.!?]\s+)([^.!?\s]{1,4}\.)(?=\s|$)/g;let m;while((m=re.exec(text))){const st=m.index+m[1].length;sdTinyHint.add(m[2]);add(st,st+m[2].length,'r');}} // "적음."처럼 한 낱말짜리 문장
+  sdLocalHint.clear();const lh=(k,l)=>{const o=sdLocalHint.get(k);sdLocalHint.set(k,o&&o!==l&&!o.includes(l)?o+', '+l:(o||l));};
+  {const re=/ {2,}/g;let m;while((m=re.exec(text))){const a=text.slice(Math.max(0,m.index-6),m.index).replace(/^\S*\s/,''),b=text.slice(m.index+m[0].length,m.index+m[0].length+6).replace(/\s\S*$/,'');lh(m[0],`띄어쓰기 ${m[0].length}칸: ${a}${'␣'.repeat(m[0].length)}${b}`);add(m.index,m.index+m[0].length,'r');}} // 띄어쓰기 두 칸 이상: 빈칸 자체를 빨갛게
+  {const re=/(^|[.!?]\s+)([^.!?\s]{1,4}\.)(?=\s|$)/g;let m;while((m=re.exec(text))){const st=m.index+m[1].length;lh(m[2],'내용 없는 문장 '+m[2]);add(st,st+m[2].length,'r');}} // "적음."처럼 한 낱말짜리 문장
+  {const OK=/^(CEO|PD|UCC|IT|POP|CF|TV|PAPS|SNS|PPT|AI|UN|OECD)$/;const re=/[ㄱ-ㅎㅏ-ㅣ]+|[\u2E80-\u2FDF\u3400-\u9FFF\uF900-\uFAFF]+|[!@#$%^&*;~`|\\<>{}\[\]=+_]+|[.,]{2,}|,\.|[A-Za-z]+/g;let m;while((m=re.exec(text))){if(OK.test(m[0]))continue;lh(m[0],'이상한 글자 '+m[0]);add(m.index,m.index+m[0].length,'r');}} // 낱자(ㅜㅐ), 한자, 엉뚱한 기호, 영어
   Object.keys(sdBimunHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}}); // 비문 의심
   Object.keys(sdSpellHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'y');i+=w.length;}}); // 맞춤법 제안(바른)
   {const re=/[^.]*?\.(?=\s|$)/g;let m;while((m=re.exec(text))){if(!sdtBadEndings(m[0]).length)continue;const en=m.index+m[0].length;const ws=m[0].trimEnd().slice(0,-1).search(/\S+$/);add(ws>-1?m.index+ws:m.index,en,'r');}} // 문장 끝맺음 잘림("규칙을 접.") 빨강
@@ -16035,7 +16037,7 @@ function sdHlEd(ta,rangesFn,opt={}){
 const sdCheckedTyped=new Set();
 async function sdCheckTyped(v,repaint){
   v=String(v||'').trim();if(!v||sdCheckedTyped.has(v))return;sdCheckedTyped.add(v);if(sdCheckedTyped.size>200)sdCheckedTyped.clear();
-  const blocks=await sdSpellFetch(v);let n=0;
+  const e0=sdSpellErr;const blocks=await sdSpellFetch(v);let n=sdSpellErr!==e0?1:0;if(sdSpellErr)sdCheckedTyped.delete(v);
   (blocks||[]).forEach(b=>{if(b.origin&&b.revised&&b.origin!==b.revised&&sdSpellHints[b.origin]!==b.revised){sdSpellHints[b.origin]=b.revised;n++;}});
   if(n)repaint();
 }
@@ -16043,8 +16045,8 @@ function sdHlAttach(id){
   const ta=document.getElementById(id);if(!ta||ta._sdHl)return;
   const legend=document.createElement('div');legend.className='sd-hl-legend';
   const ed=sdHlEd(ta,sdHlRanges,{cls:'sd-hl-res',check:sdCheckTyped,onGone:()=>legend.remove(),onPaint:(v,rs)=>{
-    const redAll=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],isB=x=>(sdBimunHints||{})[x]||sdTinyHint.has(x),bim=redAll.filter(isB),omi=redAll.filter(x=>!isB(x)&&x.trim().endsWith('.')),red=redAll.filter(x=>!isB(x)&&!x.trim().endsWith('.')),yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>{const x=v.slice(r[0],r[1]);return (sdSpellHints||{})[x]?`${x} → ${sdSpellHints[x]}`:x;}))];
-    legend.innerHTML=(bim.length?bim.map(x=>`<span class="r">${escHtml((sdBimunHints||{})[x]||'내용 없는 문장 '+x)}</span>`).join(''):'')+(omi.length?`<span class="r">어미 오류 ${escHtml(omi.join(', '))}</span>`:'')+(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
+    const redAll=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],isB=x=>(sdBimunHints||{})[x]||sdLocalHint.has(x),bim=redAll.filter(isB),omi=redAll.filter(x=>!isB(x)&&x.trim().endsWith('.')),red=redAll.filter(x=>!isB(x)&&!x.trim().endsWith('.')),yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>{const x=v.slice(r[0],r[1]);return (sdSpellHints||{})[x]?`${x} → ${sdSpellHints[x]}`:x;}))];
+    legend.innerHTML=(sdSpellErr?`<span class="y">${escHtml(sdSpellErr)}</span>`:'')+(bim.length?bim.map(x=>`<span class="r">${escHtml((sdBimunHints||{})[x]||sdLocalHint.get(x)||x)}</span>`).join(''):'')+(omi.length?`<span class="r">어미 오류 ${escHtml(omi.join(', '))}</span>`:'')+(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
   if(ed)ed.after(legend);
 }
 
@@ -17676,14 +17678,17 @@ ${text}`;
 // 글을 쓰는 모든 기능에서 sdSpell(글)을 부르면 됨: kind 'auto'는 바로 고친 글을 돌려주고, 'hint'는 sdSpellHints에 넣어 노란 형광펜으로만 보임.
 // 따옴표 안(학습지 제목 등)은 고치지 않음. 엔진이 모두 실패하면 글을 그대로 돌려줌.
 var sdSpellHints={};
+var sdSpellErr='';
 async function sdSpellFetch(text){
   if(!text||!String(text).trim())return [];
   try{
     const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return [];
     const r=await fetch('/api/spell',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
-    if(!r.ok)return [];
-    return (await r.json()).blocks||[];
-  }catch(e){console.warn('맞춤법 검사 실패',e);return [];}
+    if(!r.ok){sdSpellErr='맞춤법 검사 연결 안 됨 ('+r.status+')';console.warn(sdSpellErr,await r.text().catch(()=>''));return [];}
+    const j=await r.json();const eng=j.engines||{};const bad=Object.entries(eng).filter(([,v])=>v!=='ok');
+    sdSpellErr=bad.length&&bad.length===Object.keys(eng).length?'맞춤법 검사 연결 안 됨':'';if(bad.length)console.warn('맞춤법 엔진 오류',eng);
+    return j.blocks||[];
+  }catch(e){sdSpellErr='맞춤법 검사 연결 안 됨';console.warn('맞춤법 검사 실패',e);return [];}
 }
 // 받은 교정을 글에 넣음. 검사한 뒤에 글이 조금 바뀌었어도, 원래 표현이 남아 있는 곳만 고침
 function sdSpellApply(text,blocks,hintsOut){

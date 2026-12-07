@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 
 export const config = { maxDuration: 30 };
@@ -83,7 +84,8 @@ async function spBareun(text, apiKey) {
 let spHs = null;
 async function spHunspell() {
   if (spHs) return spHs;
-  const { loadModule } = createRequire(import.meta.url)(path.join(HS_DIR, 'hunspell.bundle.cjs'));
+  const hsFile = path.join(HS_DIR, 'hunspell.bundle.cjs');
+  const { loadModule } = createRequire(hsFile)(hsFile); // import.meta는 쓰지 않음(Vercel이 CommonJS로 바꿔 돌리면 파일을 읽자마자 멈춤)
   const f = await loadModule();
   spHs = f.create(f.mountBuffer(fs.readFileSync(path.join(HS_DIR, 'ko.aff')), 'ko.aff'), f.mountBuffer(fs.readFileSync(path.join(HS_DIR, 'ko.dic')), 'ko.dic'));
   return spHs;
@@ -103,12 +105,16 @@ function spDist(a, b) {
 }
 export async function spDict(text) {
   const hs = await spHunspell();
-  const out = [], seen = new Set();
-  for (const raw of text.split(/\s+/)) {
+  const out = [], seen = new Set(), toks = text.split(/\s+/);
+  for (let ti = 0; ti < toks.length; ti++) {
+    const raw = toks[ti];
     const w = raw.replace(/^[^가-힣]+|[^가-힣]+$/g, '');
     if (w.length < 2 || /[^가-힣]/.test(w) || seen.has(w)) continue;
     seen.add(w);
     if (hs.spell(w)) continue;
+    // "아 이디어를"처럼 앞 한 글자와 붙이면 맞는 말이 되는 경우: 띄어쓰기 잘못
+    const pv = ti > 0 ? toks[ti - 1].replace(/^[^가-힣]+/, '') : '';
+    if (/^[가-힣]$/.test(pv) && hs.spell(pv + w)) { out.push({ origin: pv + ' ' + w, revised: pv + w, alts: [pv + w], cat: 'SPACING', help: '' }); continue; }
     const sug = (hs.suggest(w) || []).slice(0, 5);
     const alts = sug.filter(x => !x.includes(' ') && spDist(w, x) <= 3);
     const sp = sug.find(x => x.includes(' ') && spNoSpace(x) === w);
@@ -159,7 +165,7 @@ export async function spGeullint(text) {
 let spHl = null;
 const HL_LABEL = { translationese: '번역투', doublePassive: '이중 피동', spelling: '맞춤법', nounPile: '명사 나열' };
 export async function spHanlint(text) {
-  spHl ||= await import('./_hanlint/src/index.js');
+  spHl ||= await import(pathToFileURL(path.join(process.cwd(), 'api', '_hanlint', 'src', 'index.js')).href);
   const out = [];
   for (const f of spHl.lintText(text) || []) {
     const quote = String(f.quote || '');

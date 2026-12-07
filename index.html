@@ -15967,6 +15967,7 @@ function sdWsToMemo(tabType,i){
 
 /* ===== 생성 결과 하이라이트: 기재 금지어는 빨강, 확인이 필요한 표현(의심 패턴)은 노랑 =====
    textarea 뒤에 같은 글자 배치의 층을 깔고, 그 층에만 색을 칠함(글자는 textarea가 그대로 보여 줌) */
+var sdTinyHint=new Set();
 function sdHlRanges(text){
   const out=[];if(!text)return out;
   const add=(st,en,c)=>{if(en>st)out.push([st,en,c]);};
@@ -15975,6 +15976,8 @@ function sdHlRanges(text){
   words.filter(Boolean).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}});
   FORBIDDEN_PATTERNS.forEach(p=>{const re=new RegExp(p.regex.source,p.regex.flags.includes('g')?p.regex.flags:p.regex.flags+'g');let m;while((m=re.exec(text))){add(m.index,m.index+m[0].length,'y');if(!m[0].length)re.lastIndex++;}});
   {const re=/'[^'\n]{2,60}'|‘[^’\n]{2,60}’|"[^"\n]{2,60}"|“[^”\n]{2,60}”|「[^」\n]{2,60}」/g;let m;while((m=re.exec(text)))add(m.index,m.index+m[0].length,'a');} // 활동 이름(따옴표) 형광펜
+  {const re=/\S+ {2,}\S+/g;let m;while((m=re.exec(text))){sdSpellHints[m[0]]=m[0].replace(/ {2,}/g,' ');add(m.index,m.index+m[0].length,'y');}} // 띄어쓰기 두 칸 이상
+  {const re=/(^|[.!?]\s+)([^.!?\s]{1,4}\.)(?=\s|$)/g;let m;while((m=re.exec(text))){const st=m.index+m[1].length;sdTinyHint.add(m[2]);add(st,st+m[2].length,'r');}} // "적음."처럼 한 낱말짜리 문장
   Object.keys(sdBimunHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}}); // 비문 의심
   Object.keys(sdSpellHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'y');i+=w.length;}}); // 맞춤법 제안(바른)
   {const re=/[^.]*?\.(?=\s|$)/g;let m;while((m=re.exec(text))){if(!sdtBadEndings(m[0]).length)continue;const en=m.index+m[0].length;const ws=m[0].trimEnd().slice(0,-1).search(/\S+$/);add(ws>-1?m.index+ws:m.index,en,'r');}} // 문장 끝맺음 잘림("규칙을 접.") 빨강
@@ -16008,7 +16011,19 @@ function sdHlEd(ta,rangesFn,opt={}){
     last=v;if(opt.onPaint)opt.onPaint(v,rs);};
   ed.addEventListener('compositionstart',()=>{comp=true;});
   ed.addEventListener('compositionend',()=>{comp=false;sync();});
-  const sync=()=>{if(comp)return;const v=getT();if(v===last)return;ta.value=v;last=v;ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);};
+  // 되돌리기(Ctrl+Z): 한 글자씩이 아니라, 1.5초 안에 이어 친 것을 한 묶음으로 되돌림. Ctrl+Shift+Z / Ctrl+Y 다시 실행
+  const hist=[{v:ta.value,c:null}];let hi=0,hAt=0;
+  const hPush=v=>{const c=caret(),now=Date.now();if(now-hAt>1500||hi<hist.length-1){hist.splice(hi+1);hist.push({v,c});hi=hist.length-1;}else hist[hi]={v,c};hAt=now;if(hist.length>200){hist.shift();hi--;}};
+  const hGo=d=>{if(d<0&&hi===0)return;if(d>0&&hi>=hist.length-1)return;
+    if(d<0&&Date.now()-hAt<=1500)hAt=0; // 묶음 도중이면 그 묶음을 닫고 되돌림
+    hi+=d;const st=d<0?hist[hi]:hist[hi];const v=st.v;ta.value=v;last=v;ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);
+    const nc=(d<0?hist[hi+1]?.c:st.c)||[v.length,v.length];const pos=Math.min(nc[0],v.length);select(pos,pos);hAt=0;};
+  ed.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const k=e.key.toLowerCase();
+    if(k==='z'&&!e.shiftKey){e.preventDefault();hGo(-1);}else if((k==='z'&&e.shiftKey)||k==='y'){e.preventDefault();hGo(1);}});
+  ed.addEventListener('beforeinput',e=>{if(e.inputType==='historyUndo'){e.preventDefault();hGo(-1);}else if(e.inputType==='historyRedo'){e.preventDefault();hGo(1);}});
+  let chkT=null;
+  const sync=()=>{if(comp)return;const v=getT();if(v===last)return;ta.value=v;last=v;hPush(v);ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);
+    if(opt.check){clearTimeout(chkT);chkT=setTimeout(()=>opt.check(v,()=>{if(last===v)render(v);}),1500);}};
   ed.addEventListener('input',()=>{if(!comp)sync();});
   ed.addEventListener('focus',()=>ta.dispatchEvent(new Event('focus')));
   ed.addEventListener('blur',()=>{sync();ta.dispatchEvent(new Event('blur'));ta.dispatchEvent(new Event('change',{bubbles:true}));});
@@ -16020,15 +16035,23 @@ function sdHlEd(ta,rangesFn,opt={}){
   // 생성·재생성처럼 코드가 ta.value를 바꾸면 따라 그림
   const t=setInterval(()=>{if(!ed.isConnected||!ta.isConnected){clearInterval(t);ed.remove();opt.onGone&&opt.onGone();return;}
     const want=ro()?'false':'plaintext-only';if(ed.contentEditable!==want)ed.contentEditable=want;
-    if(!comp&&ta.value!==last&&document.activeElement!==ed)render(ta.value);},300);
+    if(!comp&&ta.value!==last&&document.activeElement!==ed){render(ta.value);hist.length=0;hist.push({v:ta.value,c:null});hi=0;hAt=0;if(opt.check){clearTimeout(chkT);const v=ta.value;chkT=setTimeout(()=>opt.check(v,()=>{if(last===v)render(v);}),800);}}},300);
   return ed;
+}
+// 선생님이 결과 칸에서 직접 고친 글도 맞춤법 검사기에 넣음(입력을 멈추고 1.5초 뒤). 글은 바꾸지 않고 전부 노란 형광펜 제안으로만 보임
+const sdCheckedTyped=new Set();
+async function sdCheckTyped(v,repaint){
+  v=String(v||'').trim();if(!v||sdCheckedTyped.has(v))return;sdCheckedTyped.add(v);if(sdCheckedTyped.size>200)sdCheckedTyped.clear();
+  const blocks=await sdSpellFetch(v);let n=0;
+  (blocks||[]).forEach(b=>{if(b.origin&&b.revised&&b.origin!==b.revised&&sdSpellHints[b.origin]!==b.revised){sdSpellHints[b.origin]=b.revised;n++;}});
+  if(n)repaint();
 }
 function sdHlAttach(id){
   const ta=document.getElementById(id);if(!ta||ta._sdHl)return;
   const legend=document.createElement('div');legend.className='sd-hl-legend';
-  const ed=sdHlEd(ta,sdHlRanges,{cls:'sd-hl-res',onGone:()=>legend.remove(),onPaint:(v,rs)=>{
-    const redAll=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],bim=redAll.filter(x=>(sdBimunHints||{})[x]),omi=redAll.filter(x=>!(sdBimunHints||{})[x]&&x.trim().endsWith('.')),red=redAll.filter(x=>!(sdBimunHints||{})[x]&&!x.trim().endsWith('.')),yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>{const x=v.slice(r[0],r[1]);return (sdSpellHints||{})[x]?`${x} → ${sdSpellHints[x]}`:x;}))];
-    legend.innerHTML=(bim.length?bim.map(x=>`<span class="r">${escHtml(sdBimunHints[x])}</span>`).join(''):'')+(omi.length?`<span class="r">어미 오류 ${escHtml(omi.join(', '))}</span>`:'')+(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
+  const ed=sdHlEd(ta,sdHlRanges,{cls:'sd-hl-res',check:sdCheckTyped,onGone:()=>legend.remove(),onPaint:(v,rs)=>{
+    const redAll=[...new Set(rs.filter(r=>r[2]==='r').map(r=>v.slice(r[0],r[1])))],isB=x=>(sdBimunHints||{})[x]||sdTinyHint.has(x),bim=redAll.filter(isB),omi=redAll.filter(x=>!isB(x)&&x.trim().endsWith('.')),red=redAll.filter(x=>!isB(x)&&!x.trim().endsWith('.')),yel=[...new Set(rs.filter(r=>r[2]==='y').map(r=>{const x=v.slice(r[0],r[1]);return (sdSpellHints||{})[x]?`${x} → ${sdSpellHints[x]}`:x;}))];
+    legend.innerHTML=(bim.length?bim.map(x=>`<span class="r">${escHtml((sdBimunHints||{})[x]||'내용 없는 문장 '+x)}</span>`).join(''):'')+(omi.length?`<span class="r">어미 오류 ${escHtml(omi.join(', '))}</span>`:'')+(red.length?`<span class="r">기재 금지 ${escHtml(red.join(', '))}</span>`:'')+(yel.length?`<span class="y">확인 필요 ${escHtml(yel.join(', '))}</span>`:'');}});
   if(ed)ed.after(legend);
 }
 

@@ -21577,6 +21577,27 @@ async function attReadNiceDirect(files){
   }
   return monthly?{monthly,summary}:null;
 }
+// 기록 날짜(M/D)에서 가장 많은 달
+function attMonthOfRecs(data){const c={};(data?.students||[]).forEach(s=>(s.records||[]).forEach(r=>{const m=parseInt(String(r.날짜||'').split('/')[0]);if(m>0)c[m]=(c[m]||0)+1;}));const k=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];return k?+k:null;}
+// 같은 스프레드시트에서 그 달·같은 반 탭을 찾음 (제목 줄의 "N학년 N반"과 "(N월)"로 판단)
+async function attFindMonthTab(key,sid,month,curRows){
+  const head=(curRows||[]).slice(0,6).map(r=>(r||[]).join(' ')).join(' ');
+  const cls=(head.match(/\d\s*학년\s*\d{1,2}\s*반/)||[])[0]?.replace(/\s+/g,'')||'';
+  const tabs=await fetchGSheetTabs(key,sid);
+  const ranges=tabs.map(t=>'ranges='+encodeURIComponent(`'${t}'!A1:ZZ6`)).join('&');
+  const r=await gsFetchRetry(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchGet?key=${key}&${ranges}`);
+  if(!r.ok)return null;
+  const vr=(await r.json()).valueRanges||[];
+  for(let i=0;i<tabs.length;i++){
+    const t=(vr[i]?.values||[]).map(x=>(x||[]).join(' ')).join(' '),tn=t.replace(/\s+/g,'');
+    if(cls&&!tn.includes(cls))continue;
+    const m=(t.match(/\((\d{1,2})월\)/)||t.match(/(\d{1,2})월/)||[])[1];
+    if(+m!==month)continue;
+    const rows=await fetchGSheetValues(key,sid,tabs[i]);const parsed=attParseSheetGrid(rows);
+    if(parsed&&parsed.month===month)return{tab:tabs[i],rows,parsed};
+  }
+  return null;
+}
 // ===== 구글시트 ↔ 나이스 대조를 프로그램이 직접 (두 자료가 모두 정확히 읽혔을 때) =====
 function attKindParts(k){k=attCanonKind(k);const g=(k.match(/^(출석인정|미인정|질병|기타)/)||[])[1]||'';return{g,t:k.slice(g.length)};}
 const ATT_G_RANK={'미인정':3,'질병':2,'기타':1.5,'출석인정':1},ATT_T_RANK={'조퇴':3,'결석':2,'결과':1.5,'지각':1};
@@ -22540,6 +22561,9 @@ async function attRun() {
     let sheetFiles = attStore.sheet;
     let sheetIsExactCells = false;
     let sheetParsed = null;
+    // 나이스 달을 먼저 알아 둠 — 시트 탭이 다른 달이면 같은 달 탭으로 바꿔 읽고, 없으면 멈춤(다른 달끼리 대조하면 전부 불일치로 쏟아짐)
+    const niceDirectEarly = await attReadNiceDirect(attStore.nice);
+    const niceMonth = attMonthOfRecs(niceDirectEarly?.monthly);
     if (useGSheet) {
       try {
         const sid = parseGSheetId(gsCfg.url);
@@ -22549,6 +22573,13 @@ async function attRun() {
         sheetIsExactCells = true;
         attLog('구글시트 API 연동 성공 - 셀 값을 직접 가져왔어요 (오독 불가능)', 'ok');
         try { sheetParsed = attParseSheetGrid(rows); } catch (pe) { sheetParsed = null; }
+        if (niceMonth && sheetParsed?.month && sheetParsed.month !== niceMonth) {
+          attLog(`시트 탭(${gsCfg.tab || '첫 탭'})은 ${sheetParsed.month}월, 나이스는 ${niceMonth}월 — ${niceMonth}월 탭을 찾는 중...`, 'er');
+          const alt = await attFindMonthTab(gsCfg.apiKey, sid, niceMonth, rows);
+          if (!alt) throw new Error(`구글시트에서 ${niceMonth}월 탭을 못 찾았어요. 시트 연동 설정에서 ${niceMonth}월 탭을 골라 주세요. (지금 탭: ${gsCfg.tab || '첫 탭'} = ${sheetParsed.month}월)`);
+          sheetParsed = alt.parsed; sheetExtractedText = gsheetValuesToTableText(alt.rows);
+          attLog(`${niceMonth}월 탭 '${alt.tab}'으로 바꿔 읽었어요`, 'ok');
+        }
       } catch (e) {
         attLog('구글시트 API 연동 실패: ' + e.message + ' - 업로드된 파일로 대체합니다.', 'er');
         sheetExtractedText = (await Promise.all(attStore.sheet.map(f => f.name.toLowerCase().endsWith('.pdf') ? extractPdfText(f) : Promise.resolve(null)))).filter(Boolean).join('\n---\n');
@@ -22637,7 +22668,7 @@ async function attRun() {
 
     const niceExtraTexts = ['나이스 출결 현황에서 출결 이상 학생 전원의 기록을 추출하세요.'];
     if (niceExtractedText) niceExtraTexts.push(`다음은 이 PDF에서 프로그램이 직접 추출한 정확한 텍스트입니다 (글자가 100% 정확함, 이미지 판독 오류 없음). 한 줄(개행)이 표의 한 가로줄(행)이고, "|" 로 구분된 각 조각이 그 줄의 각 칸(열)입니다 — 실제 표 좌표를 기준으로 재구성한 것이므로 어느 글자가 어느 행/칸에 속하는지는 이 구분을 기준으로 판단하세요. 사유·이름 등 글자 내용과 번호-이름이 같은 줄인지는 이 텍스트를 최우선으로 신뢰하고, 어느 교시가 표시됐는지(체크 여부)만 이미지를 참고하세요:\n\n${niceExtractedText}`);
-    const niceDirect = await attReadNiceDirect(attStore.nice);
+    const niceDirect = niceDirectEarly;
     let niceData;
     if (niceDirect) {
       niceData = attCanonData(niceDirect.monthly);

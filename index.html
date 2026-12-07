@@ -18788,12 +18788,18 @@ function bkSplitAdd(sp,clsName,s,text,old){const list=sp.el.querySelector('#bkSp
 function bkSpMarks(t){return escHtml(String(t||'')).replace(/('[^'\n]{2,60}'|‘[^’\n]{2,60}’|"[^"\n]{2,60}"|“[^”\n]{2,60}”|「[^」\n]{2,60}」)/g,'<mark>$1</mark>')+'\n';}
 function bkSplitClose(sp){if(!sp)return;sp.el.classList.add('bk-sp-in');
   setTimeout(()=>{sp.el.remove();const w=sp.wrap;w.classList.add('bk-out');w.style.display='';document.querySelectorAll('.bk .bulk-ta').forEach(t=>{try{autoGrowTa(t);}catch(e){}});requestAnimationFrame(()=>requestAnimationFrame(()=>w.classList.remove('bk-out')));},360);}
+const BK_STAGES={'생성':[0,42,16000],'다듬는':[42,66,12000],'문장 검사':[66,82,9000],'문장 고치는':[82,90,7000],'맞춤법':[90,94,3000],'분량':[94,99,7000]}; // [시작 %, 끝 %, 그 단계 평균 걸리는 시간]
 function bkProgStart(ta,name,label){const td=ta?.parentElement;if(!td)return null;if(getComputedStyle(td).position==='static')td.style.position='relative';
   const sp=t=>String(t||'').replace(/\s+/g,'').split('').join(' ');
   const el=document.createElement('div');el.className='bk-prog';el.innerHTML=`<div class="bk-prog-sw"></div><div class="bk-prog-sw bk-prog-sw2"></div><div class="bk-prog-in"><div class="bk-prog-nm">${ctEsc(sp(name))}</div><div class="bk-prog-sub">${ctEsc(sp((label||'')+' 작성 중'))}</div><div class="bk-prog-pc">0%</div><div class="bk-prog-tr"><div class="bk-prog-fill"></div></div></div>`;td.appendChild(el);
   const place=()=>{if(!ta.isConnected)return;el.style.left=ta.offsetLeft+'px';el.style.top=ta.offsetTop+'px';el.style.width=ta.offsetWidth+'px';el.style.height=Math.max(120,ta.offsetHeight)+'px';};place();
   const t0=Date.now(),fill=el.querySelector('.bk-prog-fill'),pct=el.querySelector('.bk-prog-pc');requestAnimationFrame(()=>el.classList.add('on'));
-  const tick=()=>{place();const p=Math.min(95,Math.round(100*(1-Math.exp(-(Date.now()-t0)/(bkAvgMs*0.55)))));fill.style.width=p+'%';pct.textContent=p+'%';};tick();
+  // 진행 막대: 시간으로 짐작하지 않고, 생성 버튼에 뜨는 단계(초안→다듬기→문장 검사→…)마다 구간을 나눠 채움. 단계 안에서는 천천히 다가가기만 함
+  let stg='',stgAt=t0,shown=0;
+  const tick=()=>{place();const bt=(document.getElementById('tabGenBtn')||document.getElementById('genBtn'))?.textContent||'';
+    const k=Object.keys(BK_STAGES).find(x=>bt.includes(x))||'생성';if(k!==stg){stg=k;stgAt=Date.now();}
+    const [lo,hi,ms]=BK_STAGES[stg];const want=lo+(hi-lo)*(1-Math.exp(-(Date.now()-stgAt)/ms));shown=Math.max(shown,want);
+    const p=Math.min(99,Math.floor(shown));fill.style.width=p+'%';pct.textContent=p+'%';};tick();
   return{el,t0,iv:setInterval(tick,200),fill,pct};}
 // 학생별 작성에서도 일괄 기록과 같은 진행 화면(이름, 단계, 진행 막대, 빛)을 결과 칸 위에 띄움. 단계 글은 생성 버튼 글을 따라감. 일괄 생성(숨은 화면)에서는 띄우지 않음
 function sdProgOn(ra,name,label,btn){

@@ -139,10 +139,11 @@ export async function spDict(text) {
     const pv = ti > 0 ? toks[ti - 1].replace(/^[^가-힣]+/, '') : '';
     if (/^[가-힣]$/.test(pv) && hs.spell(pv + w)) { out.push({ origin: pv + ' ' + w, revised: pv + w, alts: [pv + w], cat: 'SPACING', help: '' }); continue; }
     const sug = (hs.suggest(w) || []).slice(0, 5);
-    const alts = sug.filter(x => !x.includes(' ') && spDist(w, x) <= 3);
+    // 사전에 없는 전문어, 합성어(탄화수소, 항공유, 분리배출 등)에 엉뚱한 낱말을 내미는 일이 많아서, 자모 한 개만 다른 오타와 긴 낱말 띄어쓰기만 제안
+    const alts = sug.filter(x => !x.includes(' ') && spDist(w, x) <= 1);
     const sp = sug.find(x => x.includes(' ') && spNoSpace(x) === w);
-    if (alts.length && !(sp && sug.indexOf(sp) < sug.indexOf(alts[0]) && spDist(w, alts[0]) > 1)) out.push({ origin: w, revised: alts.slice(0, 2).join(', '), alts: sp ? [...alts, sp] : alts, cat: 'TYPO', help: '' });
-    else if (sp) out.push({ origin: w, revised: sp, alts: [sp], cat: 'SPACING', help: '' });
+    if (alts.length) out.push({ origin: w, revised: alts.slice(0, 2).join(', '), alts: sp ? [...alts, sp] : alts, cat: 'TYPO', help: '' });
+    else if (sp && Array.from(w).length >= 6 && sp.split(' ').every(x => hs.spell(x))) out.push({ origin: w, revised: sp, alts: [sp], cat: 'SPACING', help: '' });
   }
   return out;
 }
@@ -229,6 +230,7 @@ export function spMerge(text, results) {
     const engines = [...new Set(who.map(c => c.engine))];
     const single = ranked.length === 1;
     const spacing = spNoSpace(origin) === spNoSpace(revised);
+    if (engines.length === 1 && engines[0] === 'dict' && who.every(c => c.cat === 'TYPO')) continue; // 사전 혼자 낸 오타 제안은 엉뚱한 경우가 많아 버림(다른 엔진과 같을 때만 씀)
     const style = who.every(c => c.cat === 'STYLE');
     const auto = single && !style && (
       engines.length >= 2 ||

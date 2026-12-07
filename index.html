@@ -21579,7 +21579,17 @@ async function attReadNiceDirect(files){
   return monthly?{monthly,summary}:null;
 }
 // ===== 출결 대조 시트 연결: 나이스 확장프로그램과 같은 Apps Script(달·반을 넘기면 그 달 시트 TSV를 줌) =====
-function attGasCfg(){let c={};try{c=JSON.parse(localStorage.getItem('attGasCfg')||'{}');}catch(e){}return{url:c.url||'',key:c.key||'',tab:c.tab||localStorage.getItem('gsheetTab')||cmCfg().tab||''};}
+function attGasCfg(){let c={};try{c=JSON.parse(localStorage.getItem('attGasCfg')||'{}');}catch(e){}
+  // 따로 안 넣었으면 학급관리 출결현황 연결(웹 앱 주소·키)을 그대로 씀
+  const cm=cmCfg();if(!c.url&&cm.url&&cm.key)return{url:cm.url,key:cm.key,tab:c.tab||cm.tab||'',sid:cm.sid||'',fromCm:true};
+  return{url:c.url||'',key:c.key||'',tab:c.tab||localStorage.getItem('gsheetTab')||cm.tab||''};}
+// 학급관리 연결이 주는 JSON(students·marks·notes)을 시트 칸 모양으로 되돌림 → attParseSheetGrid로 똑같이 읽음
+function attCmJsonToRows(d){
+  const days=(d.days||[]).map(x=>x.d);
+  const rows=[[`(${d.month}월)`],['번호','성명',...days.map(()=>''),'비고','결석일수','증빙서류'],['','',...days.map(String),'','','']];
+  (d.students||[]).forEach(st=>rows.push([String(st.no),st.name||'',...days.map(x=>st.marks?.[x]||''),(st.notes||[]).join('\n'),(st.counts||[]).join('\n'),(st.docs||[]).join('\n')]));
+  return rows;
+}
 function attParseTSV(text){const rows=[];let row=[],cell='',q=false;for(let i=0;i<text.length;i++){const c=text[i];
   if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=c;}
   else if(c==='"'&&cell==='')q=true;else if(c==='\t'){row.push(cell);cell='';}
@@ -21587,7 +21597,15 @@ function attParseTSV(text){const rows=[];let row=[],cell='',q=false;for(let i=0;
   if(cell!==''||row.length){row.push(cell);rows.push(row);}return rows;}
 async function attGasLoad(cfg,month){
   const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'key='+encodeURIComponent(cfg.key)+'&month='+month+'&tab='+encodeURIComponent(cfg.tab)+'&t='+Date.now();
-  let d;try{d=await (await gsFetchRetry(u)).json();}catch(e){throw new Error('시트 연결 응답을 읽지 못했어요. Apps Script 주소를 확인해 주세요.');}
+  let d;
+  if(cfg.fromCm){
+    try{d=await (await fetch(cfg.url,{method:'POST',body:JSON.stringify({key:cfg.key,sid:cfg.sid||'',tab:cfg.tab,month,action:'read'})})).json();}catch(e){throw new Error('학급관리 시트 연결 응답을 읽지 못했어요.');}
+    if(d&&d.error)throw new Error(d.error);
+    if(d&&d.tsv)return attParseTSV(String(d.tsv));
+    if(d&&d.students){if(d.month&&d.month!==month)throw new Error(`학급관리 시트 연결은 ${d.month}월 시트를 줘요. ${month}월 시트가 필요해요.`);return attCmJsonToRows(d);}
+    throw new Error('학급관리 시트 연결에서 시트를 받지 못했어요.');
+  }
+  try{d=await (await gsFetchRetry(u)).json();}catch(e){throw new Error('시트 연결 응답을 읽지 못했어요. Apps Script 주소를 확인해 주세요.');}
   if(!d||!d.ok)throw new Error((d&&d.error)||`${month}월 시트를 불러오지 못했어요`);
   return attParseTSV(String(d.tsv||''));
 }

@@ -9517,11 +9517,28 @@ function editItemPrompt(id,dateStr,currentTitle,source,currentTime){
   if(!row)return;
   const safe=currentTitle.replace(/"/g,'&quot;');
   const safeTime=(currentTime||'').replace(/"/g,'&quot;');
-  row.innerHTML=`<input autocomplete="off" id="editInput_${id}" value="${safe}" style="flex:1;min-width:0;font-size:12px;padding:6px 8px;border:1px solid #378ADD;border-radius:6px;box-sizing:border-box;" onkeydown="if(event.key==='Enter')saveEditItem('${id}','${dateStr}','${source}');if(event.key==='Escape')cancelEditItem('${dateStr}','${source}')"/>
-    <input autocomplete="off" id="editTimeInput_${id}" value="${safeTime}" placeholder="00:00 ~ 00:00" inputmode="numeric" oninput="onTimeRangeInput(this)" onclick="openDashTimePicker(this)" style="width:96px;flex-shrink:0;font-size:11px;font-weight:700;padding:6px 4px;border:1px solid #378ADD;border-radius:6px;box-sizing:border-box;text-align:center;margin-left:6px;cursor:pointer;"/>
-    <button onclick="saveEditItem('${id}','${dateStr}','${source}')" style="font-size:11px;padding:6px 10px;border-radius:6px;border:none;background:#378ADD;color:#fff;cursor:pointer;margin-left:6px;flex-shrink:0;">저장</button>
-    <button onclick="cancelEditItem('${dateStr}','${source}')" style="font-size:11px;padding:6px 8px;border-radius:6px;border:none;background:transparent;color:#999;cursor:pointer;flex-shrink:0;">취소</button>`;
-  document.getElementById(`editInput_${id}`)?.focus();
+  // 수정 칸도 원래 줄 모양(배경, 왼쪽 색 줄, 글자 크기) 그대로 두고 글자 칸만 바뀜
+  const cs=getComputedStyle(row),acc=cs.borderLeftColor&&cs.borderLeftWidth!=='0px'?cs.borderLeftColor:'#378ADD',fs=cs.fontSize||'11.5px';
+  row.dataset.evColor='';
+  const inp=`border:none;outline:none;background:rgba(255,255,255,.6);border-radius:5px;font-family:inherit;font-size:${fs};color:#1a1a2e;padding:3px 6px;box-sizing:border-box;`;
+  row.innerHTML=`<span id="editColor_${id}" onclick="sdEvPickColor(this,'${id}','${source}')" style="width:14px;height:14px;border-radius:4px;background:${acc};border:1px solid rgba(0,0,0,.15);flex-shrink:0;cursor:pointer;"></span>
+    <input autocomplete="off" id="editInput_${id}" value="${safe}" style="flex:1;min-width:0;${inp}" onkeydown="if(event.key==='Enter'&&!event.isComposing)saveEditItem('${id}','${dateStr}','${source}');if(event.key==='Escape')cancelEditItem('${dateStr}','${source}');">
+    <input autocomplete="off" id="editTimeInput_${id}" value="${safeTime}" placeholder="00:00 ~ 00:00" inputmode="numeric" oninput="onTimeRangeInput(this)" onclick="openDashTimePicker(this)" style="width:96px;flex-shrink:0;font-weight:700;${inp}" onkeydown="if(event.key==='Enter'&&!event.isComposing)saveEditItem('${id}','${dateStr}','${source}');if(event.key==='Escape')cancelEditItem('${dateStr}','${source}');">
+    <button onclick="saveEditItem('${id}','${dateStr}','${source}')" style="font-size:${fs};font-weight:700;padding:3px 10px;border-radius:5px;border:none;background:${acc};color:#fff;cursor:pointer;flex-shrink:0;">저장</button>
+    <button onclick="cancelEditItem('${dateStr}','${source}')" style="font-size:${fs};padding:3px 4px;border:none;background:transparent;color:rgba(0,0,0,.45);cursor:pointer;flex-shrink:0;">취소</button>`;
+  const ti=document.getElementById(`editInput_${id}`);if(ti){ti.focus();ti.setSelectionRange(ti.value.length,ti.value.length);}
+}
+// 일정 한 개의 색 바꾸기: 할일 색 고르는 창을 그대로 쓰고, 고른 색은 그 줄에 바로 보이며 저장할 때 반영
+let sdEvColorCb=null;
+function sdEvPickColor(el,id,source){
+  openTodoColorPicker(el,'todo');
+  sdEvColorCb=hex=>{
+    const row=document.getElementById(({cal:'calRow_',sch:'schRow_',today:'todayRow_',dash:'dashRow_'}[source]||'')+id);if(!row)return;
+    row.dataset.evColor=hex;const acc=computeAccentColor(hex);
+    if(row.style.background||row.style.backgroundColor)row.style.background=hexToRgba(hex,0.32);
+    if(row.style.borderLeft)row.style.borderLeftColor=acc;
+    el.style.background=acc;const sv=row.querySelector('button');if(sv)sv.style.background=acc;
+  };
 }
 async function saveEditItem(id,dateStr,source){
   const input=document.getElementById(`editInput_${id}`);
@@ -9529,6 +9546,7 @@ async function saveEditItem(id,dateStr,source){
   const tr=parseTimeRangeInput(document.getElementById(`editTimeInput_${id}`)?.value);
   if(tr.invalid){alert('시간 형식이 올바르지 않아요. 예: 09:00 ~ 09:50');return;}
   const patch={title,start_time:tr.start,end_time:tr.end};
+  {const row=input?.closest('[id$="_'+id+'"]');if(row?.dataset.evColor)patch.color=row.dataset.evColor;}
   const{error}=await sb.from('personal_events').update(patch).eq('id',id);
   if(error){alert('수정 실패: '+error.message);return;}
   refreshAfterEdit(dateStr,source);
@@ -9739,6 +9757,7 @@ function setFavoriteTodoColor(hex,kind){
 }
 let activeColorPickerKind='todo';
 function pickTodoColor(hex){
+  if(sdEvColorCb){const cb=sdEvColorCb;sdEvColorCb=null;closeTodoColorPickerPopup();cb(hex);return;}
   setTodoColor(hex,activeColorPickerKind);
   closeTodoColorPickerPopup();
 }
@@ -9751,7 +9770,7 @@ function setDefaultTodoColor(){
   const s=document.getElementById('todoFavoriteSwatch');
   if(s){s.style.background=c;s.style.borderColor='#378ADD';s.style.cursor='pointer';}
 }
-function closeTodoColorPickerPopup(){document.getElementById('todoColorPickerPopup')?.remove();}
+function closeTodoColorPickerPopup(){document.getElementById('todoColorPickerPopup')?.remove();sdEvColorCb=null;}
 function openTodoColorPicker(anchorEl,kind){
   activeColorPickerKind=kind||'todo';
   closeTodoColorPickerPopup();

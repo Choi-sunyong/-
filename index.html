@@ -1185,7 +1185,7 @@ body.sdt-pane .nav-rail,body.sdt-pane #tfBtn,body.sdt-pane #agBtn,body.sdt-pane 
 .att-bar>div{display:flex;align-items:center;gap:10px;}
 .att-bar .ct2-btn{margin-left:auto;height:32px;font-size:12.5px;padding:0 12px;}
 .att-smsg{font-size:13.5px;font-weight:700;color:#1a1a2e;}
-.att-log{background:#1a1a2e;border-radius:12px;padding:13px 15px;display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto;box-shadow:0 6px 18px rgba(26,26,46,.18);}
+.att-log{background:#1a1a2e;border-radius:12px;padding:13px 15px;display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto;box-shadow:0 6px 18px rgba(26,26,46,.18);}.att-gauge{flex:1;min-width:120px;height:8px;background:#EEF2F7;border-radius:99px;overflow:hidden}.att-gauge i{display:block;height:100%;width:0;background:#2563EB;border-radius:99px;transition:width .3s ease}.att-pct{font-size:13px;font-weight:700;color:#2563EB;min-width:42px;text-align:right;font-variant-numeric:tabular-nums}.att-bar.err .att-gauge i{background:#ef4444}.att-bar.err .att-pct{color:#ef4444}.att-bar.ok .att-gauge i{background:#22c55e}.att-bar.ok .att-pct{color:#16a34a}.att-pop{position:fixed;right:84px;bottom:16px;z-index:99998;width:300px;background:#fff;border:1px solid #E3E8F0;border-radius:16px;box-shadow:0 14px 40px rgba(20,40,80,.18);padding:14px 16px;cursor:pointer;display:none;font-family:inherit}.att-pop b{display:flex;align-items:center;gap:8px;font-size:14px;color:#1a1a2e}.att-pop b i{width:8px;height:8px;border-radius:50%;flex:none}.att-pop span{display:block;margin-top:6px;font-size:12.5px;color:#4b5563;line-height:1.5;word-break:keep-all}.att-pop .x{position:absolute;top:8px;right:10px;border:0;background:none;color:#9ca3af;font-size:13px;cursor:pointer;opacity:0}.att-pop:hover .x{opacity:1}
 .att-log:empty{display:none;}
 .att-ll{display:flex;gap:10px;font-size:11.5px;font-family:ui-monospace,Consolas,monospace;color:#9ca3af;}
 .att-ll span:first-child{color:#4b5563;flex-shrink:0;}
@@ -21868,8 +21868,8 @@ function restoreAttMainView() {
   if (attJobState.status === 'running') {
     main.innerHTML = `
       <div id="att-sbar" class="att-bar">
-        <div class="att-dot" style="width:8px;height:8px;border-radius:50%;background:#3b82f6;animation:sp 1s linear infinite;flex-shrink:0;"></div>
         <div class="att-smsg">분석 중...</div>
+        <div class="att-gauge"><i style="width:${attProgPct}%"></i></div><div class="att-pct">${attProgPct}%</div>
       </div>
       <div id="att-logbox" class="att-log">${attLogHtml()}</div>`;
     const el = document.getElementById('att-logbox');
@@ -21890,8 +21890,7 @@ function restoreAttMainView() {
         <div style="display:flex;align-items:center;gap:10px;"><div class="att-dot" style="width:8px;height:8px;border-radius:50%;background:#ef4444;"></div><div class="att-smsg">오류 발생</div></div>
         <button class="ct2-btn" onclick="startNewAttRun()">새로 시작</button>
       </div>
-      <div id="att-logbox" class="att-log">${attLogHtml()}</div>
-      <div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:14px;color:#dc2626;font-size:13px;"><strong>오류:</strong> ${escHtml(attJobState.error || '')}</div>`;
+      <div id="att-logbox" class="att-log">${attLogHtml()}</div>`;
   }
 }
 
@@ -21947,9 +21946,8 @@ let attWidgetDismissed=false;
 function ensureAttWidget(){
   if(attWidgetEl&&document.body.contains(attWidgetEl))return attWidgetEl;
   const el=document.createElement('div');
-  el.id='attWidget';
-  el.style.cssText='position:fixed;bottom:20px;right:148px;z-index:99998;width:52px;height:52px;border-radius:50%;display:none;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.25);font-family:inherit;color:#fff;text-align:center;line-height:1.1;';
-  el.onclick=()=>goAttendanceCompare();
+  el.id='attWidget';el.className='att-pop';
+  el.onclick=()=>{attWidgetDismissed=true;saveAttJobState();updateAttWidget();goAttendanceCompare();};
   document.body.appendChild(el);
   attWidgetEl=el;
   return el;
@@ -21967,28 +21965,18 @@ function attComputeUnresolvedCount(cmp){
   });
   return count;
 }
+// 끝났거나 멈췄을 때만 우하단 네모 팝업 — 누르면 출결 대조 결과 화면으로
 function updateAttWidget(){
   const el=ensureAttWidget();
-  if(!attJobState||attWidgetDismissed){el.style.display='none';return;}
-  if(attJobState.status==='running'){
-    el.style.display='flex';
-    el.style.background='#7C3AED';
-    el.title='출결 대조 진행 중... (클릭하면 화면으로 이동)';
-    el.innerHTML=`<div style="font-size:9px;">대조중</div><div style="font-size:16px;">⏳</div>`;
-  }else if(attJobState.status==='done'){
-    el.style.display='flex';
+  if(!attJobState||attWidgetDismissed||!['done','error'].includes(attJobState.status)){el.style.display='none';return;}
+  const x=`<button class="x" onclick="event.stopPropagation();attWidgetDismissed=true;saveAttJobState();updateAttWidget();" title="닫기">✕</button>`;
+  if(attJobState.status==='done'){
     const n=attComputeUnresolvedCount(attLastCompareData);
-    el.style.background=n?'#dc2626':'#22c55e';
-    el.title=n?`출결 대조 완료 (남은 불일치 ${n}건) - 클릭해서 보기`:'출결 대조 완료 (전부 해결됨) - 클릭해서 보기';
-    el.innerHTML=`<span onclick="event.stopPropagation();attWidgetDismissed=true;saveAttJobState();updateAttWidget();" title="닫기" style="position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;background:#fff;color:#888;font-size:11px;line-height:18px;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer;">✕</span>`+(n?`<div style="font-size:9px;">남음</div><div style="font-size:16px;font-weight:700;">${n}</div>`:`<div style="font-size:13px;font-weight:700;">완료</div>`);
-  }else if(attJobState.status==='error'){
-    el.style.display='flex';
-    el.style.background='#dc2626';
-    el.title=`출결 대조 오류: ${attJobState.error||''} (클릭해서 확인)`;
-    el.innerHTML=`<span onclick="event.stopPropagation();attWidgetDismissed=true;saveAttJobState();updateAttWidget();" title="닫기" style="position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;background:#fff;color:#888;font-size:11px;line-height:18px;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer;">✕</span><div style="font-size:20px;">⚠️</div>`;
+    el.innerHTML=`${x}<b><i style="background:${n?'#ef4444':'#22c55e'}"></i>출결 대조 완료</b><span>${n?`불일치 ${n}건`:'불일치 없음'}</span>`;
   }else{
-    el.style.display='none';
+    el.innerHTML=`${x}<b><i style="background:#ef4444"></i>출결 대조 멈춤</b><span>${escHtml(attJobState.error||'')}</span>`;
   }
+  el.style.display='block';
 }
 // 완료/오류로 저장돼 있던 대조 작업을 지우고 파일 업로드 화면으로 되돌림(새 대조를 다시 시작할 때 사용)
 function startNewAttRun(){
@@ -22084,13 +22072,18 @@ function attLog(msg, type = '') {
   if (attJobState) saveAttJobState();
 }
 
-function attSetStatus(msg, cls = 'running') {
+let attProgPct = 0;
+function attSetStatus(msg, cls = 'running', pct) {
+  if (pct != null) attProgPct = Math.max(0, Math.min(100, Math.round(pct)));
+  if (cls === 'done') attProgPct = 100;
   const bar = document.getElementById('att-sbar'); if (!bar) return;
-  const colors = { running: '#3b82f6', done: '#22c55e', err: '#ef4444' };
-  bar.querySelector('.att-dot').style.background = colors[cls] || '#9ca3af';
-  if (cls === 'running') bar.querySelector('.att-dot').style.animation = 'sp 1s linear infinite';
-  else bar.querySelector('.att-dot').style.animation = '';
+  bar.classList.toggle('err', cls === 'err'); bar.classList.toggle('ok', cls === 'done');
+  const dot = bar.querySelector('.att-dot');
+  if (dot) { dot.style.background = { running: '#3b82f6', done: '#22c55e', err: '#ef4444' }[cls] || '#9ca3af'; dot.style.animation = cls === 'running' ? 'sp 1s linear infinite' : ''; }
   bar.querySelector('.att-smsg').textContent = msg;
+  const g = bar.querySelector('.att-gauge i'), t = bar.querySelector('.att-pct');
+  if (g) g.style.width = attProgPct + '%';
+  if (t) t.textContent = attProgPct + '%';
 }
 
 async function attToB64(file) {
@@ -22598,7 +22591,7 @@ async function attRun() {
 
   const btn = document.getElementById('att-run-btn');
   btn.disabled = true; btn.textContent = '분석 중...';
-  attLogs = [];
+  attLogs = []; attProgPct = 0;
   attJobState = { status: 'running', engine, startedAt: Date.now(), finishedAt: null, error: null };
   attWidgetDismissed = false;
   attLog(`분석 엔진: ${engine === 'gemini' ? 'Gemini' : 'Claude'}`, '');
@@ -22608,8 +22601,8 @@ async function attRun() {
 
   document.getElementById('att-main').innerHTML = `
     <div id="att-sbar" class="att-bar">
-      <div class="att-dot" style="width:8px;height:8px;border-radius:50%;background:#3b82f6;animation:sp 1s linear infinite;flex-shrink:0;"></div>
       <div class="att-smsg">분석 시작...</div>
+      <div class="att-gauge"><i></i></div><div class="att-pct">0%</div>
     </div>
     <div id="att-logbox" class="att-log"></div>`;
 
@@ -22618,7 +22611,7 @@ async function attRun() {
     let docsData = null;
     if (attStore.docs.length > 0) {
       attLog('출결 서류 분석 중...', 'act');
-      attSetStatus('출결 서류 분석 중...');
+      attSetStatus('출결 서류 분석 중...', 'running', 2);
       const docSys = `당신은 한국 고등학교 출결 서류 분석 전문가입니다.
 진료확인서·보호자확인서·소견서 등에서 정보를 추출하세요.
 서류 명칭은 문서 맨 위에 크게 적힌 제목을 그대로 쓰세요(본문 속 "소견", "진료" 같은 단어로 서류 종류를 추측하지 마세요 — 제목이 "보호자 확인서"면 무조건 보호자확인서입니다).
@@ -22653,7 +22646,7 @@ async function attRun() {
             const i = next++;
             try { results[i] = await attCallStructured(docSys, [files[i]], ['이 서류 한 장에서 이름·날짜·서류명·사유를 추출하세요.'], ATT_SCHEMA_DOCS); }
             catch (e) { results[i] = null; attLog(`서류 읽기 실패: ${files[i].name} — 확인 필요`, 'er'); }
-            doneN++; attSetStatus(`출결 서류 분석 중... (${doneN}/${files.length})`);
+            doneN++; attSetStatus(`출결 서류 분석 중... (${doneN}/${files.length})`, 'running', 2 + 83 * doneN / files.length);
           }
         };
         await Promise.all([worker(), worker(), worker()]);
@@ -22667,7 +22660,7 @@ async function attRun() {
 
     // ── 1. 구글 시트 파싱 ──
     attLog('구글 시트 분석 중...', 'act');
-    attSetStatus('구글 시트 분석 중...');
+    attSetStatus('구글 시트 분석 중...', 'running', attStore.docs.length ? 87 : 30);
     let sheetExtractedText = '';
     let sheetFiles = attStore.sheet;
     let sheetIsExactCells = false;
@@ -22761,7 +22754,7 @@ async function attRun() {
     let niceData = { students: [] }, niceDirect = null;
     if (attStore.nice.length) {
     attLog('나이스 기록 분석 중...', 'act');
-    attSetStatus('나이스 기록 분석 중...');
+    attSetStatus('나이스 기록 분석 중...', 'running', 90);
     const niceExtractedText = (await Promise.all(attStore.nice.map(f => f.name.toLowerCase().endsWith('.pdf') ? extractPdfText(f) : Promise.resolve(null)))).filter(Boolean).join('\n---\n');
     if (!niceExtractedText) attLog('나이스 PDF에서 글자를 못 찾았어요 - 스캔본이면 AI가 이미지로 읽어서 오독 위험이 커요.', 'er');
     const niceSys = `당신은 나이스(NEIS) 출결 데이터 전문가입니다.
@@ -22808,7 +22801,7 @@ async function attRun() {
 
     // ── 4. 대조 ──
     attLog('3중 대조 분석 중...', 'act');
-    attSetStatus('대조 중...');
+    attSetStatus('대조 중...', 'running', 93);
     const compareSys = `당신은 학교 출결 대조 전문가입니다.
 구글시트·나이스·서류 세 가지를 대조하여 불일치를 찾으세요.
 
@@ -22891,7 +22884,7 @@ async function attRun() {
       const niceBatch = { students: (niceData.students || []).filter(s => nums.has(s.번호)) };
       const batchLabel = numBatches.length > 1 ? ` (${bi + 1}/${numBatches.length}번째 묶음)` : '';
       attLog(`3중 대조 분석 중${batchLabel}...`, 'act');
-      attSetStatus(`대조 중${batchLabel}...`);
+      attSetStatus(`대조 중${batchLabel}...`, 'running', 93 + 6 * bi / numBatches.length);
       const part = await attCallStructured(compareSys + docOnlyNote, [], [`[구글시트]\n${JSON.stringify(sheetBatch, null, 2)}\n\n[나이스]\n${codeCompare ? '(프로그램이 이미 대조함 — 생략)' : JSON.stringify(niceBatch, null, 2)}\n\n[서류]\n${docsData ? JSON.stringify(docsData, null, 2) : '없음'}\n\n위 데이터를 대조해서 불일치를 모두 찾아주세요.`], ATT_SCHEMA_COMPARE, 2, 64000);
       (part.issues || []).filter(i => !codeCompare || ATT_DOC_TYPES.includes(i.유형)).forEach(i => compareData.issues.push(i));
       const st = part.통계 || {};
@@ -22961,8 +22954,6 @@ async function attRun() {
   } catch (e) {
     attLog('오류: ' + e.message, 'er');
     attSetStatus('오류 발생', 'err');
-    document.getElementById('att-main')?.insertAdjacentHTML('beforeend',
-      `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:14px;color:#dc2626;font-size:13px;"><strong>오류:</strong> ${e.message}</div>`);
     attJobState.status = 'error';
     attJobState.error = e.message;
     attJobState.finishedAt = Date.now();

@@ -218,7 +218,7 @@ export default async function handler(req, res) {
   if (!text.trim()) { res.status(200).json({ blocks: [], engines: {} }); return; }
   if (text.length > 5000) { res.status(400).json({ error: '글이 너무 길어요.' }); return; }
   const apiKey = process.env.BAREUN_API_KEY;
-  const jobs = { nara: spTimeout(spNara(text), 12000), dict: spTimeout(spDict(text), 8000), geullint: spTimeout(spGeullint(text), 9000), hanlint: spTimeout(spHanlint(text), 6000) };
+  const jobs = { nara: spTimeout(spNara(text), 7000), dict: spTimeout(spDict(text), 8000), geullint: spTimeout(spGeullint(text), 9000), hanlint: spTimeout(spHanlint(text), 6000) };
   if (apiKey) jobs.bareun = spTimeout(spBareun(text, apiKey), 10000);
   const names = Object.keys(jobs);
   const settled = await Promise.allSettled(names.map(n => jobs[n]));

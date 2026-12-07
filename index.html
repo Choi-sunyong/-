@@ -725,7 +725,7 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-sp-q{font-size:12.5px;color:#64748B;margin-top:12px;line-height:1.9;}.bk-sp-q b{color:#1a1a2e;font-weight:600;}
 .bk-prog{position:absolute;overflow:hidden;border-radius:10px;background:#F8FAFC;border:1px solid #DCE6F2;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity .45s ease;z-index:2;}
 .bk-prog.on{opacity:1;}
-.bk-prog-sw{position:absolute;top:0;bottom:0;width:40%;left:-45%;background:linear-gradient(100deg,transparent 0%,rgba(147,180,255,0) 20%,rgba(147,180,255,.28) 50%,rgba(255,255,255,.7) 55%,rgba(147,180,255,0) 80%,transparent 100%);animation:bkSweep 2.6s cubic-bezier(.45,0,.2,1) infinite;}
+.bk-prog-sw{position:absolute;top:0;bottom:0;width:40%;left:-45%;background:linear-gradient(100deg,transparent 0%,rgba(147,180,255,0) 20%,rgba(147,180,255,.28) 50%,rgba(255,255,255,.7) 55%,rgba(147,180,255,0) 80%,transparent 100%);animation:bkSweep 5.2s cubic-bezier(.45,0,.2,1) infinite;}
 .bk-prog-in{position:absolute;left:22px;right:22px;top:50%;transform:translateY(-50%);}
 .bk-prog-nm{font-size:17px;font-weight:600;color:#1E3A8A;letter-spacing:.2em;animation:bkRise 1.2s cubic-bezier(.2,.8,.2,1) both;}
 .bk-prog-sub{margin-top:6px;font-size:11.5px;color:#7C8BA5;letter-spacing:.25em;animation:bkBreathe 2.4s ease-in-out infinite;}
@@ -2268,6 +2268,7 @@ async function aiAsk(req){
     if(useG?isG:!aiSub())return of(input,init); // Gemini를 쓰면 Gemini 요청은 그대로, Claude 요청만 Gemini로 바꿔 보냄
     let b={};try{b=JSON.parse(init?.body||'{}');}catch(e){}
     const req=isA?aiFromAnthropic(b):aiFromGemini(b);
+    if(isA&&b.sdtModel&&aiConn()==='claude')req.model=b.sdtModel; // 검사 단계처럼 가벼운 일은 빠른 모델로
     let text;
     try{text=useG?await aiGeminiAsk(of,req):await aiAsk(req);}
     catch(e){let msg=String(e?.message||e).replace(/^Error invoking remote method 'ai': (Error: )?/,'');
@@ -17585,7 +17586,7 @@ async function sdFixSpots(text,genEng){
   if(!bad.length)return text;
   try{
     const prompt=`아래 학교생활기록부 문장들을 각 "고칠점"대로만 고쳐라. 고칠점과 관계없는 내용과 표현은 그대로 두고, 새로운 내용을 덧붙이지 말 것. 기관명은 "항공 관련 박물관"처럼 일반화할 것. 학생 내면 단정은 교사 관찰자 시점("~라고 밝힘", "~라고 서술함", "~를 소감으로 남김", "~하는 모습을 보임")으로 바꾸되, 여러 문장이 같은 마무리 표현으로 끝나지 않게 고르게 쓸 것. 모든 문장은 "~함/음/됨/임" 같은 명사형 어미와 마침표로 끝낼 것. 다른 말 없이 JSON 배열 ["고친 문장1", "고친 문장2", ...] 하나만 출력(순서와 개수는 입력과 같게).\n\n${JSON.stringify(bad)}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
     const m=String(d.result||'').match(/\[[\s\S]*\]/);
     const arr=m?JSON.parse(m[0]):[];
     bad.forEach((b,i)=>{
@@ -17613,7 +17614,7 @@ async function sdBimun(text,genEng,lead){
 다른 말 없이 JSON 하나만: {"비문":[{"문장":"","종류":"","이유":"","수정":""}]} (없으면 빈 배열)
 
 ${text}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
     const m=String(d.result||'').match(/\{[\s\S]*\}/);if(!m)return text;
     const list=(JSON.parse(m[0])['비문']||[]).filter(x=>x&&x['문장']);
     list.forEach(x=>{
@@ -17629,24 +17630,29 @@ ${text}`;
 // 글을 쓰는 모든 기능에서 sdSpell(글)을 부르면 됨: kind 'auto'는 바로 고친 글을 돌려주고, 'hint'는 sdSpellHints에 넣어 노란 형광펜으로만 보임.
 // 따옴표 안(학습지 제목 등)은 고치지 않음. 엔진이 모두 실패하면 글을 그대로 돌려줌.
 var sdSpellHints={};
-async function sdSpell(text,hintsOut){
-  if(!text||!String(text).trim())return text;
+async function sdSpellFetch(text){
+  if(!text||!String(text).trim())return [];
   try{
-    const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return text;
+    const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return [];
     const r=await fetch('/api/spell',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
-    if(!r.ok)return text;
-    const j=await r.json();
-    let out=text;
-    (j.blocks||[]).forEach(b=>{
-      if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;if(hintsOut)hintsOut.push([b.origin,b.revised]);return;}
-      const q=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(out)))q.push([m.index,m.index+m[0].length]);}
-      let res='',last=0,i=out.indexOf(b.origin);
-      while(i>-1){if(!q.some(([x,y])=>i<y&&i+b.origin.length>x)){res+=out.slice(last,i)+b.revised;last=i+b.origin.length;}i=out.indexOf(b.origin,i+b.origin.length);}
-      out=res+out.slice(last);
-    });
-    return out;
-  }catch(e){console.warn('맞춤법 검사 실패',e);return text;}
+    if(!r.ok)return [];
+    return (await r.json()).blocks||[];
+  }catch(e){console.warn('맞춤법 검사 실패',e);return [];}
 }
+// 받은 교정을 글에 넣음. 검사한 뒤에 글이 조금 바뀌었어도, 원래 표현이 남아 있는 곳만 고침
+function sdSpellApply(text,blocks,hintsOut){
+  let out=String(text||'');
+  (blocks||[]).forEach(b=>{
+    if(!out.includes(b.origin))return;
+    if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;if(hintsOut)hintsOut.push([b.origin,b.revised]);return;}
+    const q=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(out)))q.push([m.index,m.index+m[0].length]);}
+    let res='',last=0,i=out.indexOf(b.origin);
+    while(i>-1){if(!q.some(([x,y])=>i<y&&i+b.origin.length>x)){res+=out.slice(last,i)+b.revised;last=i+b.origin.length;}i=out.indexOf(b.origin,i+b.origin.length);}
+    out=res+out.slice(last);
+  });
+  return out;
+}
+async function sdSpell(text,hintsOut){return sdSpellApply(text,await sdSpellFetch(text),hintsOut);}
 // AI가 쓴 문서(JSON)의 글을 한꺼번에 맞춤법 검사기에 넣고 고친 글을 제자리에 넣음. hintsOut에는 [원래, 제안, 그 글이 든 항목의 id]
 const SD_SPELL_SKIP=new Set(['id','align','type','op','find','color','widths','head','bold','italic','underline','size','del','after','like','shade','part','reply','replyTitle','section','value','sig','date','when','who']);
 async function sdSpellObj(obj,hintsOut,skip){
@@ -17734,6 +17740,7 @@ async function generateTab(tabType,label,feedback=''){
   const ra=document.getElementById('tabResArea');
   if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> 생성 중...';}
   if(ra)ra.value='';
+  const sdPb=sdProgOn(ra,s.name,label,btn);
   const data=getTabData(tabType);
   const career=getCareerInfo(s);
   const command=document.getElementById('tabCommand')?.value||data.command||'';
@@ -17808,10 +17815,11 @@ ${SDT_RECORD_GUIDE}
       {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,lead:sdLead},genEng);text=sdLeadBody(r,sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(ra)ra.value=sdLeadJoin(text,sdLead);
+      const spP=sdSpellFetch(sdLeadJoin(text,sdLead)); // 맞춤법 검사는 문장 검사와 동시에 돌림
       {if(btn)btn.innerHTML='<span class="spin"></span> 문장 검사 중...';text=sdLeadBody(await sdBimun(sdLeadJoin(text,sdLead),genEng,sdLead),sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(sdNeedsFix(sdLeadJoin(text,sdLead))){if(btn)btn.innerHTML='<span class="spin"></span> 문장 고치는 중...';text=sdLeadBody(await sdFixSpots(sdLeadJoin(text,sdLead),genEng),sdLead);}
-      {if(btn)btn.innerHTML='<span class="spin"></span> 맞춤법 검사 중...';text=sdLeadBody(await sdSpell(sdLeadJoin(text,sdLead)),sdLead);}
+      {if(btn)btn.innerHTML='<span class="spin"></span> 맞춤법 검사 중...';text=sdLeadBody(sdSpellApply(sdLeadJoin(text,sdLead),await spP),sdLead);}
       let preFit='';
       if(bytes(text)>tBody){if(btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
@@ -17836,6 +17844,7 @@ ${SDT_RECORD_GUIDE}
     else if(/50[024]/.test(msg)){hint='\n\n서버 오류예요. 잠시 후 다시 시도해 주세요.';}
     if(ra)ra.value=`오류: ${msg}${hint}`;
   }
+  await sdProgOff(sdPb,ra);
   if(btn){btn.disabled=false;btn.innerHTML='생성';}
   sdSyncPreFitLink(tabType);
 }
@@ -18100,7 +18109,7 @@ function genEngineToggleHtml(){
   const mk=(k,label)=>`<button class="${eng===k?'on':''}" onclick="setGenEngine('${k}')">${label}</button>`;
   return `<div class="sd2-eng"><span>엔진</span><div class="rec-modes">${mk('claude','Claude')}${mk('gemini','Gemini')}</div></div>`;
 }
-async function callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample}){
+async function callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample,model}){
   const userContent=[];
   if(fileOld?.base64)userContent.push({type:'document',source:{type:'base64',media_type:fileOld.mediaType||'application/pdf',data:fileOld.base64}});
   if(Array.isArray(fileRefs)){
@@ -18113,7 +18122,7 @@ async function callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample}){
   const r=await fetch('https://api.anthropic.com/v1/messages',{
     method:'POST',
     headers:{'Content-Type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:4000,messages:[{role:'user',content:userContent}]})
+    body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:4000,messages:[{role:'user',content:userContent}],...(model&&aiSub()?{sdtModel:model}:{})})
   });
   const data=await r.json();
   if(data.error)throw new Error(data.error.message);
@@ -18551,6 +18560,7 @@ async function generate(feedback=''){
   const btn=document.getElementById('genBtn'),ra=document.getElementById('resArea');
   if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> 생성 중...';}
   if(ra)ra.value='';
+  const sdPb=sdProgOn(ra,s.name,'행동특성 및 종합의견',btn);
   const t=parseInt(document.getElementById('byteTarget')?.value||'1000');
   const posK=s.keywords.filter(k=>k.type==='pos');
   const negK=s.keywords.filter(k=>k.type==='neg');
@@ -18615,10 +18625,11 @@ ${SDT_RECORD_GUIDE}
       text=await sdSelfRefine(text,{label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},genEng);
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(ra)ra.value=text;
+      const spP=sdSpellFetch(text); // 맞춤법 검사는 문장 검사와 동시에 돌림
       {const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 문장 검사 중...';text=await sdBimun(text,genEng,'');}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(sdNeedsFix(text)){const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 문장 고치는 중...';text=await sdFixSpots(text,genEng);}
-      {const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 맞춤법 검사 중...';text=await sdSpell(text);}
+      {const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 맞춤법 검사 중...';text=sdSpellApply(text,await spP);}
       let preFit='';
       if(bytes(text)>t){if(ra)ra.value=text;const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=text;text=await sdFitBytes(text,t,genEng);if(text===preFit)preFit='';}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
@@ -18652,6 +18663,7 @@ ${SDT_RECORD_GUIDE}
     else if(/50[024]/.test(msg)){hint='\n\n서버 오류예요. 잠시 후 다시 시도해 주세요.';}
     if(ra)ra.value=`오류: ${msg}${hint}`;
   }
+  await sdProgOff(sdPb,ra);
   if(btn){btn.disabled=false;btn.innerHTML='생성';}
   sdSyncPreFitLink('haengdong');
   updBC();
@@ -18715,6 +18727,15 @@ function bkProgStart(ta,name,label){const td=ta?.parentElement;if(!td)return nul
   const t0=Date.now(),fill=el.querySelector('.bk-prog-fill'),pct=el.querySelector('.bk-prog-pc');requestAnimationFrame(()=>el.classList.add('on'));
   const tick=()=>{place();const p=Math.min(95,Math.round(100*(1-Math.exp(-(Date.now()-t0)/(bkAvgMs*0.55)))));fill.style.width=p+'%';pct.textContent=p+'%';};tick();
   return{el,t0,iv:setInterval(tick,200),fill,pct};}
+// 학생별 작성에서도 일괄 기록과 같은 진행 화면(이름, 단계, 진행 막대, 빛)을 결과 칸 위에 띄움. 단계 글은 생성 버튼 글을 따라감. 일괄 생성(숨은 화면)에서는 띄우지 않음
+function sdProgOn(ra,name,label,btn){
+  if(!ra||!ra.offsetParent)return null;
+  const pb=bkProgStart(ra,name,label);if(!pb)return null;
+  const sub=pb.el.querySelector('.bk-prog-sub'),sp=t=>String(t||'').replace(/\s+/g,'').split('').join(' ');
+  let last='';pb.iv2=setInterval(()=>{const t=(btn?.textContent||'').replace(/\.+$/,'').trim();if(t&&t!==last&&sub){last=t;sub.textContent=sp(t);}},250);
+  return pb;
+}
+async function sdProgOff(pb,ra){if(!pb)return;clearInterval(pb.iv2);await bkProgEnd(pb,!/^오류:/.test(ra?.value||''));}
 async function bkProgEnd(pb,ok){if(!pb)return;clearInterval(pb.iv);
   if(ok){bkAvgMs=Math.round(bkAvgMs*0.6+(Date.now()-pb.t0)*0.4);pb.fill.style.width='100%';pb.pct.textContent='100%';await new Promise(r=>setTimeout(r,420));}
   pb.el.classList.remove('on');setTimeout(()=>pb.el.remove(),460);}

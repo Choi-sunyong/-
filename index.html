@@ -17263,6 +17263,7 @@ async function submitQuickNoteForClass(clsName){
       if(getQnEngine()!=='gemini'&&geminiApiKey&&/authenticat|oauth|401|구독/i.test(e1.message||''))polished=(await geminiCall(sys,content)).trim();
       else throw e1;
     }
+    polished=await sdSpell(polished); // 맞춤법 검사기(띄어쓰기 등 바로 고침)
     if(inp)inp.value='';
     qnUpdateHighlight(clsName);
     qnUpdateStudentPreview(clsName);
@@ -17589,31 +17590,26 @@ async function sdFixSpots(text,genEng){
   }catch(e){console.warn('문장 고치기 실패',e);}
   return text;
 }
-// 바른(bareun.ai) 맞춤법 검사(서버 api/spell.js): 띄어쓰기·오타·표준어는 바로 고치고, 나머지 제안은 노란 형광펜(sdSpellHints)으로만 표시.
-// 따옴표 안(학습지 제목 등)은 고치지 않음. 키가 없거나 실패하면 그대로 둠.
+// 싯다르타 맞춤법 검사기(서버 api/spell.js: 부산대 + 바른(키 있을 때) + hunspell 사전을 합침).
+// 글을 쓰는 모든 기능에서 sdSpell(글)을 부르면 됨: kind 'auto'는 바로 고친 글을 돌려주고, 'hint'는 sdSpellHints에 넣어 노란 형광펜으로만 보임.
+// 따옴표 안(학습지 제목 등)은 고치지 않음. 엔진이 모두 실패하면 글을 그대로 돌려줌.
 const sdSpellHints={};
-let sdSpellOff=false;
 async function sdSpell(text){
-  if(!text||sdSpellOff)return text;
+  if(!text||!String(text).trim())return text;
   try{
     const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return text;
     const r=await fetch('/api/spell',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
-    if(r.status===503)return text;
     if(!r.ok)return text;
     const j=await r.json();
-    const cps=Array.from(text);
-    const quoted=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(text))){const a=Array.from(text.slice(0,m.index)).length;quoted.push([a,a+Array.from(m[0]).length]);}}
-    const AUTO=new Set(['SPACING','STANDARD','TYPO','3','4','5']);
-    const edits=[];
+    let out=text;
     (j.blocks||[]).forEach(b=>{
-      let st=b.offset,len=b.length||Array.from(b.origin).length;
-      if(cps.slice(st,st+len).join('')!==b.origin){const i=text.indexOf(b.origin);if(i<0)return;st=Array.from(text.slice(0,i)).length;len=Array.from(b.origin).length;}
-      if(quoted.some(([a,c])=>st<c&&st+len>a))return;
-      if(AUTO.has(String(b.category)))edits.push([st,len,b.revised]);
-      else sdSpellHints[b.origin]=b.revised;
+      if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;return;}
+      const q=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(out)))q.push([m.index,m.index+m[0].length]);}
+      let res='',last=0,i=out.indexOf(b.origin);
+      while(i>-1){if(!q.some(([x,y])=>i<y&&i+b.origin.length>x)){res+=out.slice(last,i)+b.revised;last=i+b.origin.length;}i=out.indexOf(b.origin,i+b.origin.length);}
+      out=res+out.slice(last);
     });
-    edits.sort((a,b)=>b[0]-a[0]).forEach(([st,len,rv])=>cps.splice(st,len,...Array.from(rv)));
-    return cps.join('');
+    return out;
   }catch(e){console.warn('맞춤법 검사 실패',e);return text;}
 }
 function postProcess(text){

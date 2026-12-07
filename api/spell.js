@@ -1,13 +1,21 @@
 // api/spell.js
-// 생기부 문장 맞춤법 검사.
-//  - Vercel 환경변수 BAREUN_API_KEY(koba-...)가 있으면 바른(bareun.ai) 맞춤법 교정 API
-//  - 없으면 옛 부산대 맞춤법 검사기(nara-speller.co.kr/old_speller) — 선생님 개인 업무용, 생성할 때 한 번씩만 부름
-//  어느 쪽이 실패하면 503을 돌려주고, 싯다르타는 검사를 건너뜀.
-// 선생님 로그인 토큰이 있어야 함. 보내는 건 생기부 문장뿐이고 저장하지 않음.
+// 싯다르타 맞춤법 검사기: 엔진 여러 개를 함께 돌려 결과를 합침. 선생님 로그인 토큰이 있어야 함. 글은 저장하지 않음.
+//  - nara  : 옛 부산대 맞춤법 검사기(nara-speller.co.kr/old_speller) — 띄어쓰기, 문법. 선생님 개인 업무용, 글 하나에 한 번만 부름
+//  - bareun: Vercel 환경변수 BAREUN_API_KEY(koba-...)가 있을 때만 — 띄어쓰기, 표준어, 오타
+//  - dict  : hunspell 한국어 사전(api/_hunspell, NOTICE 참고) — 서버 안에서 단어 오타만 봄
+// 합치는 규칙(kind):
+//  - auto: 띄어쓰기만 다른 교정(부산대·바른), 두 엔진 이상이 같은 답, 바른의 오타·표준어 교정 → 싯다르타가 바로 고침
+//  - hint: 엔진 하나만 지적했거나 답이 엇갈림 → 노란 형광펜 제안
+// 따옴표 안('학습지 제목' 등)에만 있는 표현은 결과에서 뺌.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
 export const config = { maxDuration: 30 };
 
 const SUPABASE_URL = 'https://uxycuvpzsyfvsbwnrexv.supabase.co';
+const HS_DIR = path.join(process.cwd(), 'api', '_hunspell');
 
 async function spTeacher(req) {
   const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -21,47 +29,14 @@ async function spTeacher(req) {
   } catch (e) { return false; }
 }
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') { res.status(405).json({ error: 'POST만 지원해요.' }); return; }
-  if (!(await spTeacher(req))) { res.status(401).json({ error: '로그인이 필요해요.' }); return; }
-  const apiKey = process.env.BAREUN_API_KEY;
-  const text = String(req.body?.text || '');
-  if (!text.trim()) { res.status(200).json({ blocks: [] }); return; }
-  if (text.length > 5000) { res.status(400).json({ error: '글이 너무 길어요.' }); return; }
-  if (!apiKey) {
-    try { res.status(200).json({ blocks: await spNara(text) }); }
-    catch (e) { res.status(503).json({ error: String(e?.message || e) }); }
-    return;
-  }
-  try {
-    const r = await fetch('https://api.bareun.ai/bareun.RevisionService/CorrectError', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
-      body: JSON.stringify({
-        document: { content: text, language: 'ko_KR' },
-        encodingType: 'UTF32',
-        config: { disableSingleQuoteCorrection: true }
-      })
-    });
-    const d = await r.json().catch(() => null);
-    if (!r.ok) { res.status(502).json({ error: d?.message || ('바른 오류 ' + r.status) }); return; }
-    const blocks = (d?.revisedBlocks || []).map(b => ({
-      origin: b?.origin?.content || '',
-      offset: Number(b?.origin?.beginOffset || 0),
-      length: Number(b?.origin?.length || 0),
-      revised: b?.revised || '',
-      category: String(b?.revisions?.[0]?.category ?? 'UNKNOWN'),
-      help: (d?.helps && b?.revisions?.[0]?.helpId && d.helps[b.revisions[0].helpId]?.comment) || ''
-    })).filter(b => b.origin && b.revised && b.origin !== b.revised);
-    res.status(200).json({ revised: d?.revised || '', blocks });
-  } catch (e) {
-    res.status(502).json({ error: String(e?.message || e) });
-  }
+function spTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error('시간 초과')), ms))]);
 }
+const spNoSpace = s => String(s || '').replace(/\s+/g, '');
 
-// 옛 부산대 맞춤법 검사기: 결과 화면 HTML 안의 data = [...] 를 읽음. 띄어쓰기만 다른 교정은 SPACING(바로 고침), 나머지는 NARA(형광펜 제안)
-async function spNara(text) {
-  const blocks = [];
+// ── 부산대 ──
+export async function spNara(text) {
+  const out = [];
   for (let i = 0; i < text.length; i += 1400) {
     const part = text.slice(i, i + 1400);
     const r = await fetch('https://nara-speller.co.kr/old_speller/results', {
@@ -69,18 +44,129 @@ async function spNara(text) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', Referer: 'https://nara-speller.co.kr/old_speller/' },
       body: new URLSearchParams({ text1: part, chkKey: '', btnModeChange: 'on' }).toString()
     });
-    if (!r.ok) throw new Error('부산대 검사기 오류 ' + r.status);
+    if (!r.ok) throw new Error('부산대 ' + r.status);
     const html = await r.text();
     const m = html.match(/data\s*=\s*(\[[\s\S]*?\]);\s*pageIdx\s*=/);
-    if (!m) { if (/맞춤법과\s*문법\s*오류를\s*찾지\s*못했습니다/.test(html)) continue; throw new Error('부산대 검사기 결과를 읽지 못함'); }
-    const pages = JSON.parse(m[1]);
-    for (const pg of pages) for (const e of (pg.errInfo || [])) {
+    if (!m) { if (/맞춤법과\s*문법\s*오류를\s*찾지\s*못했습니다/.test(html)) continue; throw new Error('부산대 결과를 읽지 못함'); }
+    for (const pg of JSON.parse(m[1])) for (const e of (pg.errInfo || [])) {
       const origin = String(e.orgStr || '');
       const revised = String(e.candWord || '').split('|').map(x => x.trim()).filter(Boolean)[0] || '';
-      if (!origin || !revised || origin === revised) continue;
-      const spacing = origin.replace(/\s+/g, '') === revised.replace(/\s+/g, '');
-      blocks.push({ origin, offset: -1, length: 0, revised, category: spacing ? 'SPACING' : 'NARA', help: String(e.help || '').replace(/<[^>]+>/g, '').trim() });
+      if (origin && revised && origin !== revised) out.push({ origin, revised, cat: spNoSpace(origin) === spNoSpace(revised) ? 'SPACING' : 'OTHER', help: String(e.help || '').replace(/<[^>]+>/g, '').trim() });
     }
   }
+  return out;
+}
+
+// ── 바른 ──
+async function spBareun(text, apiKey) {
+  const r = await fetch('https://api.bareun.ai/bareun.RevisionService/CorrectError', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
+    body: JSON.stringify({ document: { content: text, language: 'ko_KR' }, encodingType: 'UTF32', config: { disableSingleQuoteCorrection: true } })
+  });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error('바른 ' + (d?.message || r.status));
+  const NUM = { 3: 'SPACING', 4: 'STANDARD', 5: 'TYPO' };
+  return (d?.revisedBlocks || []).map(b => {
+    const c = b?.revisions?.[0]?.category;
+    const cat = typeof c === 'number' ? (NUM[c] || 'OTHER') : String(c || 'OTHER');
+    return { origin: b?.origin?.content || '', revised: b?.revised || '', cat: ['SPACING', 'STANDARD', 'TYPO'].includes(cat) ? cat : 'OTHER',
+      help: (d?.helps && b?.revisions?.[0]?.helpId && d.helps[b.revisions[0].helpId]?.comment) || '' };
+  }).filter(b => b.origin && b.revised && b.origin !== b.revised);
+}
+
+// ── 사전(hunspell) ──
+let spHs = null;
+async function spHunspell() {
+  if (spHs) return spHs;
+  const { loadModule } = createRequire(import.meta.url)(path.join(HS_DIR, 'hunspell.bundle.cjs'));
+  const f = await loadModule();
+  spHs = f.create(f.mountBuffer(fs.readFileSync(path.join(HS_DIR, 'ko.aff')), 'ko.aff'), f.mountBuffer(fs.readFileSync(path.join(HS_DIR, 'ko.dic')), 'ko.dic'));
+  return spHs;
+}
+// 자모 단위 편집 거리: 원래 단어와 많이 다른 제안(처음 보는 고유명사, 신조어에 엉뚱한 단어를 내미는 경우)은 버리려고
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ', JONG = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+function spJamo(w) {
+  let o = '';
+  for (const ch of w) { const c = ch.charCodeAt(0) - 0xAC00; if (c < 0 || c > 11171) { o += ch; continue; } o += CHO[Math.floor(c / 588)] + JUNG[Math.floor(c % 588 / 28)] + (c % 28 ? JONG[c % 28] : ''); }
+  return o;
+}
+function spDist(a, b) {
+  a = spJamo(a); b = spJamo(b);
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } }
+  return d[b.length];
+}
+export async function spDict(text) {
+  const hs = await spHunspell();
+  const out = [], seen = new Set();
+  for (const raw of text.split(/\s+/)) {
+    const w = raw.replace(/^[^가-힣]+|[^가-힣]+$/g, '');
+    if (w.length < 2 || /[^가-힣]/.test(w) || seen.has(w)) continue;
+    seen.add(w);
+    if (hs.spell(w)) continue;
+    const sug = (hs.suggest(w) || []).slice(0, 5);
+    const alts = sug.filter(x => !x.includes(' ') && spDist(w, x) <= 3);
+    const sp = sug.find(x => x.includes(' ') && spNoSpace(x) === w);
+    if (alts.length && !(sp && sug.indexOf(sp) < sug.indexOf(alts[0]) && spDist(w, alts[0]) > 1)) out.push({ origin: w, revised: alts.slice(0, 2).join(', '), alts: sp ? [...alts, sp] : alts, cat: 'TYPO', help: '' });
+    else if (sp) out.push({ origin: w, revised: sp, alts: [sp], cat: 'SPACING', help: '' });
+  }
+  return out;
+}
+
+// ── 합치기 ──
+export function spMerge(text, results) {
+  const quoted = [];
+  { const re = /'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g; let m; while ((m = re.exec(text))) quoted.push([m.index, m.index + m[0].length]); }
+  const onlyInQuote = o => { let i = -1; while ((i = text.indexOf(o, i + 1)) > -1) { if (!quoted.some(([a, b]) => i >= a && i < b)) return false; } return true; };
+  const by = new Map();
+  for (const [engine, list] of Object.entries(results)) for (const c of list) {
+    if (!text.includes(c.origin) || onlyInQuote(c.origin)) continue;
+    if (!by.has(c.origin)) by.set(c.origin, []);
+    by.get(c.origin).push({ ...c, engine });
+  }
+  // 사전은 제안 목록(alts) 안에 다른 엔진의 답이 있으면 그 답에 한 표를 보탬
+  for (const cs of by.values()) {
+    const other = cs.filter(c => c.engine !== 'dict').map(c => c.revised);
+    cs.forEach(c => { if (c.engine === 'dict' && c.alts) { const hit = other.find(r => c.alts.includes(r)); if (hit) c.revised = hit; } });
+  }
+  // 한 엔진이 더 넓게 잡은 교정(예: "의존적임을 깨달았으며")과 좁게 잡은 교정(예: "의존적임을")이 겹치면 짧은 쪽만 남김
+  const keys = [...by.keys()];
+  const blocks = [];
+  for (const origin of keys) {
+    if (keys.some(k => k !== origin && k.length < origin.length && origin.includes(k))) continue;
+    const cs = by.get(origin);
+    const votes = new Map();
+    cs.forEach(c => votes.set(c.revised, [...(votes.get(c.revised) || []), c]));
+    const hasB = v => v[1].some(c => c.engine === 'bareun') ? 1 : 0;
+    const ranked = [...votes.entries()].sort((a, b) => new Set(b[1].map(c => c.engine)).size - new Set(a[1].map(c => c.engine)).size || hasB(b) - hasB(a));
+    const [revised, who] = ranked[0];
+    const engines = [...new Set(who.map(c => c.engine))];
+    const single = ranked.length === 1;
+    const spacing = spNoSpace(origin) === spNoSpace(revised);
+    const auto = single && (
+      engines.length >= 2 ||
+      (spacing && engines.some(e => e !== 'dict')) ||
+      who.some(c => c.engine === 'bareun' && (c.cat === 'TYPO' || c.cat === 'STANDARD'))
+    );
+    blocks.push({ origin, revised, kind: auto ? 'auto' : 'hint', engines, help: (who.find(c => c.help) || {}).help || '' });
+  }
   return blocks;
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST만 지원해요.' }); return; }
+  if (!(await spTeacher(req))) { res.status(401).json({ error: '로그인이 필요해요.' }); return; }
+  const text = String(req.body?.text || '');
+  if (!text.trim()) { res.status(200).json({ blocks: [], engines: {} }); return; }
+  if (text.length > 5000) { res.status(400).json({ error: '글이 너무 길어요.' }); return; }
+  const apiKey = process.env.BAREUN_API_KEY;
+  const jobs = { nara: spTimeout(spNara(text), 12000), dict: spTimeout(spDict(text), 8000) };
+  if (apiKey) jobs.bareun = spTimeout(spBareun(text, apiKey), 10000);
+  const names = Object.keys(jobs);
+  const settled = await Promise.allSettled(names.map(n => jobs[n]));
+  const results = {}, status = {};
+  settled.forEach((s, i) => { if (s.status === 'fulfilled') { results[names[i]] = s.value; status[names[i]] = 'ok'; } else status[names[i]] = String(s.reason?.message || s.reason); });
+  if (!Object.keys(results).length) { res.status(503).json({ error: '맞춤법 엔진이 모두 응답하지 않음', engines: status }); return; }
+  res.status(200).json({ blocks: spMerge(text, results), engines: status });
 }

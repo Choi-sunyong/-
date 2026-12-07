@@ -14212,9 +14212,20 @@ function sdLeadBody(text,lead){
     const words=lead.replace(/['"‘’“”]/g,' ').split(/\s+/).map(w=>w.replace(/(에서|에|의|을|를|은|는|이|가)$/,'')).filter(w=>w.length>=2&&!/^(활동|시간|수업)$/.test(w));
     const m=/^([^.,]{0,45}?(활동|시간|동아리|프로그램)\s*(에서|에|중에|을 통해|를 통해))[\s,]+/.exec(text);
     if(m&&words.some(w=>w.length>=3||w==='동아리'?m[1].includes(w):false)){text=text.slice(m[0].length);continue;}
+    {const stem=lead.replace(/\s*\S+$/,''),f=/^[^.]*?\.(?=\s|$)/.exec(text);if(stem&&f&&norm(f[0]).startsWith(norm(stem))&&norm(f[0]).length<=norm(lead).length+4){text=text.slice(f[0].length).replace(/^\s+/,'');continue;}} // "…동아리 '코리아윙즈'에 참여함."처럼 문두만 끝맺은 첫 문장
     break;
   }
   return text;
+}
+// 다듬기, 문장 검사 등이 문두를 "…참여함."처럼 끊어 버리면 되살림: 첫 문장이 문두만 끝맺은 짧은 문장이면 그 문장을 문두로 바꿔 뒤와 잇고, 그 밖에 문두가 깨졌으면 그 단계 결과를 버림(null)
+function sdFixLead(joined,lead){
+  lead=String(lead||'').trim();joined=String(joined||'').trim();if(!lead)return joined;
+  const norm=x=>x.replace(/[\s'"‘’“”]/g,'');
+  if(norm(joined).startsWith(norm(lead)))return joined;
+  const stem=lead.replace(/\s*\S+$/,'');if(!stem)return null;
+  const m=joined.match(/^[^.]*?\.(?=\s|$)/);
+  if(m&&norm(m[0]).startsWith(norm(stem))&&norm(m[0]).length<=norm(lead).length+4){const rest=joined.slice(m[0].length).trim();return rest?lead+' '+rest:null;}
+  return null;
 }
 function sdLeadJoin(body,lead){lead=String(lead||'').trim();body=String(body||'').trim();if(!lead)return body;if(!body)return body;return lead+' '+body;}
 function sdStudentHtml(o){
@@ -17691,6 +17702,7 @@ async function sdSpellObj(obj,hintsOut,skip){
 function postProcess(text){
   // 중간점(·) 강제 제거 → 쉼표로 치환
   // 따옴표는 일자 작은따옴표(')만: 동글동글 따옴표는 나이스에서 띄어쓰기 오류가 남(2026 하반기 기재 연수). 『』, <>, ** 도 지양
+  text=String(text||'').replace(/['‘][^'’\n]{0,20}마무리 활동(?:\s*\(소감문\))?['’](?:에서는|에서)/g,'한 해 활동을 마무리하며').replace(/['‘]([^'’\n]{0,20}마무리 활동)(?:\s*\(소감문\))?['’]/g,'$1');
   return sdStripMeta(text).replace(/·/g,',').replace(/,,/g,',').replace(/상호의존/g,'상호 의존').replace(/[‘’“”"]/g,"'").replace(/[『「]/g,"'").replace(/[』」]/g,"'").replace(/\*\*/g,'').replace(/<([^<>\n]{1,40})>/g,"'$1'");
 }
 // 생기부 문장이 아닌 AI의 작업 메모를 걷어 냄: 바이트·글자 수 언급 문장, '~습니다/~요' 존댓말 설명 문장, 구분선·머리말 줄
@@ -17831,13 +17843,13 @@ ${SDT_RECORD_GUIDE}
       text=sdLeadBody(postProcess(text),sdLead);
       if(ra)ra.value=sdLeadJoin(text,sdLead);
       if(btn)btn.innerHTML='<span class="spin"></span> 다듬는 중...';
-      {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,lead:sdLead},genEng);text=sdLeadBody(r,sdLead);}
+      {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,lead:sdLead},genEng);text=sdLeadBody(sdFixLead(r,sdLead)??sdLeadJoin(text,sdLead),sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
       if(ra)ra.value=sdLeadJoin(text,sdLead);
       const spP=sdSpellFetch(sdLeadJoin(text,sdLead)); // 맞춤법 검사는 문장 검사와 동시에 돌림
-      {if(btn)btn.innerHTML='<span class="spin"></span> 문장 검사 중...';text=sdLeadBody(await sdBimun(sdLeadJoin(text,sdLead),genEng,sdLead),sdLead);}
+      {if(btn)btn.innerHTML='<span class="spin"></span> 문장 검사 중...';{const o=sdLeadJoin(text,sdLead);text=sdLeadBody(sdFixLead(await sdBimun(o,genEng,sdLead),sdLead)??o,sdLead);}}
       if(sdTk&&sdGenCanceled.has(sdTk))return;
-      if(sdNeedsFix(sdLeadJoin(text,sdLead))){if(btn)btn.innerHTML='<span class="spin"></span> 문장 고치는 중...';text=sdLeadBody(await sdFixSpots(sdLeadJoin(text,sdLead),genEng),sdLead);}
+      if(sdNeedsFix(sdLeadJoin(text,sdLead))){if(btn)btn.innerHTML='<span class="spin"></span> 문장 고치는 중...';{const o=sdLeadJoin(text,sdLead);text=sdLeadBody(sdFixLead(await sdFixSpots(o,genEng),sdLead)??o,sdLead);}}
       {if(btn)btn.innerHTML='<span class="spin"></span> 맞춤법 검사 중...';text=sdLeadBody(sdSpellApply(sdLeadJoin(text,sdLead),await spP),sdLead);}
       let preFit='';
       if(bytes(text)>tBody){if(btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}

@@ -630,7 +630,7 @@ function giLiveDraw(){
     <div class="gbar"><i style="width:${Math.round(nDone/G.n*100)}%"></i></div>
     <div class="gst"><div><b>${avg}</b><span>평균</span></div><div><b>${nDone}</b><span>완료</span></div><div><b>${G.n-nDone}</b><span>남음</span></div></div>
     ${!G.fin&&G.name?`<div class="gnow" onclick="giFollow()"><span class="gspin"></span><b>${giEsc(G.name)}</b><span class="gs">${sec}초</span></div>`:''}
-    <div class="gls">${G.done.map(x=>`<div onclick="giPin(${x.id})" class="gr${x.ok?'':' bad'}${Date.now()-(x.at||0)<700?' nw':''}${giOpenId===x.id&&dr?' cur':''}${(giState.students[x.id]||{}).seenAt?' seen':''}"><span class="gn">${giEsc(String(x.num||''))}</span><span class="gm">${giEsc(x.name)}</span>${x.ok?`<span class="glv">${String(x.lv||'').split('·').map(v=>`<i>${giEsc(v)}</i>`).join('')}</span><span class="gsc${x.tot>=27?' hi':x.tot!=null&&x.tot<=18?' lo':''}">${x.tot??'–'}</span>`:'<span></span><span class="gsc">실패</span>'}</div>`).join('')}</div>
+    <div class="gls">${G.done.map(x=>`<div onclick="giPin(${x.id})" class="gr${x.ok?'':' bad'}${Date.now()-(x.at||0)<700?' nw':''}${giOpenId===x.id&&dr?' cur':''}${(giState.students[x.id]||{}).seenAt?' seen':''}"><span class="gn">${giEsc(String(x.num||''))}</span><span class="gm">${giEsc(x.name)}</span>${x.ok?`<span class="glv">${String(x.lv||'').split('·').map(v=>`<i>${giEsc(v)}</i>`).join('')}</span><span class="gsc${x.tot>=27?' hi':x.tot!=null&&x.tot<=18?' lo':''}">${x.tot??'–'}</span>`:`<span></span><span class="gsc" title="${giEsc(x.err||'')}">실패</span>`}</div>`).join('')}</div>
     <div class="gf">${G.fin?'<button onclick="document.getElementById(\'gLive\').remove();giGl=null">닫기</button>':`<button onclick="giGl.stop=true;this.textContent='멈추는 중';this.disabled=true">멈추기</button>`}</div>`;
   const l2=b.querySelector('.gls');if(l2)l2.scrollTop=keep;
   const cr=l2&&l2.querySelector('.gr.cur');
@@ -648,7 +648,16 @@ async function giAsk(system,user,maxTokens){
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('AI 응답 오류 '+r.status));
   return String(j.text||'');
 }
-function giJson(t){const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('AI 응답을 읽지 못했어요');return JSON.parse(m[0]);}
+// AI가 문자열 안에 큰따옴표("게임 사전검열 폐지" 같은 기사 제목)나 줄바꿈을 그대로 넣으면 JSON.parse가 깨짐 → 고쳐서 다시 읽음 (2026-12-07)
+function gcJsonFix(t){let o='',inS=false;for(let i=0;i<t.length;i++){const c=t[i];
+  if(!inS){o+=c;if(c==='"')inS=true;continue;}
+  if(c==='\\'){o+=c+(t[i+1]||'');i++;continue;}
+  if(c==='"'){let j=i+1;while(j<t.length&&/\s/.test(t[j]))j++;if(j>=t.length||/[,}\]:]/.test(t[j])){o+=c;inS=false;}else o+='\\"';continue;}
+  if(c==='\n'){o+='\\n';continue;}if(c==='\r')continue;if(c==='\t'){o+=' ';continue;}o+=c;}return o;}
+function giJson(t){const m=String(t||'').replace(/```json|```/g,'').match(/\{[\s\S]*\}/);if(!m)throw new Error('AI 응답을 읽지 못했어요');
+  try{return JSON.parse(m[0]);}catch(e){try{return JSON.parse(gcJsonFix(m[0]));}catch(e2){throw new Error('AI 응답을 읽지 못했어요');}}}
+// JSON으로 못 읽으면 한 번 더 물어봄
+async function gcAskJson(sys,input,max){try{return giJson(await giAsk(sys,input,max));}catch(e){if(!/읽지 못했/.test(e.message||''))throw e;return giJson(await giAsk(sys+'\n앞서 낸 답을 JSON으로 읽지 못했다. JSON 하나만 출력하고, 문자열 안에서는 큰따옴표 대신 작은따옴표를 쓴다.',input,max));}}
 function giFix(o,k){const lv=GI_RUB[k].lv.map(x=>x[0]);o=o||{};let v=+o.level;if(!lv.includes(v))v=lv.reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)||(Math.abs(b-v)===Math.abs(a-v)&&b<a)?b:a);
   return{level:v,reason:String(o.reason||''),comment:String(o.comment||''),quotes:(o.quotes||[]).slice(0,2).map(String)};}
 function giMarks(arr,keys){return (arr||[]).filter(x=>x&&x.q&&keys.includes(x.k)).slice(0,12).map(x=>({k:x.k,c:x.c==='bad'?'bad':'good',q:String(x.q).slice(0,120),why:String(x.why||'').slice(0,40)}));}
@@ -720,7 +729,7 @@ ${giRubTxt(['a1','a2'])}
 - note에는 교사가 확인할 점(예: 모둠원끼리 적은 문제가 서로 다름, 자료 출처가 불분명함)이 있을 때만 한 문장. 없으면 빈 문자열.
 반드시 아래 JSON만 출력한다.
 {"note":"...","a1":{"level":10,"reason":"...","comment":"...","quotes":["..."]},"a2":{"level":8,"reason":"...","comment":"...","quotes":["..."]},"marks":[{"k":"a1","c":"good","q":"...","why":"..."}]}${avoid.length?`\n\n이미 쓴 코멘트(같은 문장이나 같은 짜임으로 쓰지 말 것):\n${avoid.map(x=>'- '+x).join('\n')}`:''}`;
-  const j=giJson(await giAsk(sys,gcGroupInput(c),2400));
+  const j=await gcAskJson(sys,gcGroupInput(c),2400);
   const ai={a1:giFix(j.a1,'a1'),a2:giFix(j.a2,'a2'),note:String(j.note||''),marks:giMarks(j.marks,['a1','a2']),at:new Date().toISOString()};
   const g=(giState.groups[c.gk]=giState.groups[c.gk]||{});g.ai=ai;
   // 선생님이 확정한 모둠은 점수·코멘트를 그대로 두고 AI 제안만 바꿈
@@ -744,7 +753,7 @@ ${giRubTxt(['a3'])}
 - note에는 교사가 확인할 점(예: 기록이 거의 비어 있음, 역할 결과물이 다른 모둠원 것과 똑같음)이 있을 때만 한 문장. 없으면 빈 문자열.
 반드시 아래 JSON만 출력한다.
 {"note":"...","a3":{"level":7,"reason":"...","comment":"...","quotes":["..."]},"marks":[{"k":"a3","c":"good","q":"...","why":"..."}]}${avoid.length?`\n\n이미 쓴 코멘트(같은 문장이나 같은 짜임으로 쓰지 말 것):\n${avoid.map(x=>'- '+x).join('\n')}`:''}`;
-  const j=giJson(await giAsk(sys,gcStuInput(sid),1600));
+  const j=await gcAskJson(sys,gcStuInput(sid),1600);
   const ai={a3:giFix(j.a3,'a3'),note:String(j.note||''),marks:giMarks(j.marks,['a3']),at:new Date().toISOString()};
   const o=(giState.students[sid]=giState.students[sid]||{});o.ai=ai;
   if(!o.final){o.a3=ai.a3.level;o.comments=Object.assign({},o.comments||{});delete o.comments.a3;}
@@ -766,8 +775,8 @@ ${fixed?'':`고를 수 있는 요소: ${cand.join(', ')}. 이 학생이 직접 �
 반드시 아래 JSON만 출력한다.
 {"k":"a3","why":"...","comment":"..."}`;
   const input=gcGroupInput(P.ctx)+'\n\n'+gcStuInput(sid);
-  let j=giJson(await giAsk(sys,input,900));
-  if(GC_ADJ_BAN.test((j.why||'')+(j.comment||'')))j=giJson(await giAsk(sys+'\n방금 답에 동료평가나 남의 평가 이야기가 들어갔다. 이 학생 본인 기록만 근거로 다시 쓴다.',input,900));
+  let j=await gcAskJson(sys,input,900);
+  if(GC_ADJ_BAN.test((j.why||'')+(j.comment||'')))j=await gcAskJson(sys+'\n방금 답에 동료평가나 남의 평가 이야기가 들어갔다. 이 학생 본인 기록만 근거로 다시 쓴다.',input,900);
   if(GC_ADJ_BAN.test((j.why||'')+(j.comment||'')))j.comment='';
   const k=fixed||(cand.includes(j.k)?j.k:(cand.includes('a3')?'a3':cand[0]));
   o.adjAi={k,why:String(j.why||'').slice(0,80),comment:String(j.comment||''),at:new Date().toISOString()};
@@ -775,7 +784,8 @@ ${fixed?'':`고를 수 있는 요소: ${cand.join(', ')}. 이 학생이 직접 �
   if(o.cmAdj==null||!o.final)o.cmAdj=null;
 }
 // 학생 한 명: 모둠 제안이 없거나(또는 이번 '전체 다시'에서 아직 안 받았으면) 모둠 먼저, 그다음 개인
-async function giAI(sid,quiet,gDone){
+let giLastErr='';
+async function giAI(sid,quiet,gDone){giLastErr='';
   const b=document.getElementById('aiOneBtn');if(b&&giOpenId===sid){b.disabled=true;b.textContent='읽는 중…';}
   try{
     const c=giParts(sid).ctx,g=giState.groups[c.gk]||{};
@@ -783,7 +793,7 @@ async function giAI(sid,quiet,gDone){
     await gcStuAI(sid);
     if(giParts(sid).loss)await gcAdjAI(sid);
     giSave();if(!quiet)giRender();return true;
-  }catch(e){if(b&&giOpenId===sid){b.disabled=false;b.textContent='AI 제안 받기';}if(!quiet)alert('AI 제안을 받지 못했어요: '+(e.message||e));return false;}
+  }catch(e){giLastErr=String(e&&e.message||e);console.error('3차 AI 채점 실패',sid,e);if(b&&giOpenId===sid){b.disabled=false;b.textContent='AI 제안 받기';}if(!quiet)alert('AI 제안을 받지 못했어요: '+(e.message||e));return false;}
 }
 async function giOne(id){
   if(giGl&&!giGl.fin)giGl.follow=false;const s=giStu.find(x=>x.id===id);
@@ -831,7 +841,7 @@ async function giBulkRun(all,job){
     const m=document.getElementById('bulkMsg');if(m)m.textContent=`${i+1}/${targets.length} · ${s.name}`;
     if(giGl.follow){giOpenStu(s.id);const d=document.getElementById('drawer');if(d)d.classList.add('gBulk');giHolo(s.name);}
     const good=await giAI(s.id,true,gDone);if(good)ok++;
-    giGl.done.unshift({at:Date.now(),id:s.id,name:s.name,num:s.number,ok:good});
+    giGl.done.unshift({at:Date.now(),id:s.id,name:s.name,num:s.number,ok:good,err:good?'':giLastErr});
     J.doneIds.push(s.id);if(gDone)J.gDone=[...gDone];J.done=giGl.done.map(x=>Object.assign({},x,{at:0}));J.at=Date.now();giJob(J);
     const watching=giGl.follow||(giOpenId===s.id&&document.getElementById('drawer'));
     if(giGl.follow)await giHoloOff();

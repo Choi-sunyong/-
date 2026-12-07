@@ -3,14 +3,18 @@
 //  - nara  : 옛 부산대 맞춤법 검사기(nara-speller.co.kr/old_speller) — 띄어쓰기, 문법. 선생님 개인 업무용, 글 하나에 한 번만 부름
 //  - bareun: Vercel 환경변수 BAREUN_API_KEY(koba-...)가 있을 때만 — 띄어쓰기, 표준어, 오타
 //  - dict  : hunspell 한국어 사전(api/_hunspell, NOTICE 참고) — 서버 안에서 단어 오타만 봄
+//  - geullint: 글린트(api/_geullint, MIT) — 서버 안에서 자주 틀리는 표기·활용(몇일, 됬, 할께 등)을 규칙으로 잡음
+//  - hanlint : 한린트(api/_hanlint, MIT) — 서버 안에서 번역투, 이중 피동, 맞춤법 일부를 잡음
 // 합치는 규칙(kind):
-//  - auto: 띄어쓰기만 다른 교정(부산대·바른), 두 엔진 이상이 같은 답, 바른의 오타·표준어 교정 → 싯다르타가 바로 고침
+//  - auto: 띄어쓰기만 다른 교정(부산대·바른), 두 엔진 이상이 같은 답, 확실한 교정(바른의 오타·표준어, 글린트 safeFix, 한린트 맞춤법·이중 피동) → 싯다르타가 바로 고침
 //  - hint: 엔진 하나만 지적했거나 답이 엇갈림 → 노란 형광펜 제안
 // 따옴표 안('학습지 제목' 등)에만 있는 표현은 결과에서 뺌.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
 
 export const config = { maxDuration: 30 };
 
@@ -114,6 +118,58 @@ export async function spDict(text) {
   return out;
 }
 
+// 바뀐 곳을 어절 단위로 잘라 냄: a(원래 문장)와 b(고친 문장)에서 다른 부분을 앞뒤 공백까지 넓힘
+function spDiff(a, b) {
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  while (i > 0 && !/\s/.test(a[i - 1])) i--;
+  while (j > 0 && !/\s/.test(a[a.length - j])) j--;
+  const o = a.slice(i, a.length - j).trim(), r = b.slice(i, b.length - j).trim();
+  return o && o !== r ? { origin: o, revised: r } : null;
+}
+
+// ── 글린트(geullint) ──
+let spGlBin = null;
+function spGlPath() {
+  if (spGlBin) return spGlBin;
+  const src = path.join(process.cwd(), 'api', '_geullint', 'geullint');
+  try { fs.accessSync(src, fs.constants.X_OK); spGlBin = src; }
+  catch (e) { const dst = path.join(os.tmpdir(), 'geullint'); if (!fs.existsSync(dst)) { fs.copyFileSync(src, dst); fs.chmodSync(dst, 0o755); } spGlBin = dst; }
+  return spGlBin;
+}
+export async function spGeullint(text) {
+  const f = path.join(os.tmpdir(), `gl-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+  fs.writeFileSync(f, text, 'utf8');
+  try {
+    const raw = await new Promise((ok, no) => execFile(spGlPath(), ['--format', 'json', f], { timeout: 8000, maxBuffer: 4 << 20 }, (err, so) => { if (so) ok(so); else no(err || new Error('글린트 결과 없음')); }));
+    const buf = Buffer.from(text, 'utf8'), out = [];
+    for (const d of (JSON.parse(raw).diagnostics || [])) {
+      const sug = (d.suggestions || [])[0];
+      if (!sug || d.range?.start == null) continue;
+      const st = buf.subarray(0, d.range.start).toString('utf8').length, en = buf.subarray(0, d.range.end).toString('utf8').length;
+      let a = st, b = en; while (a > 0 && !/\s/.test(text[a - 1])) a--; while (b < text.length && !/\s/.test(text[b])) b++;
+      const origin = text.slice(a, b).replace(/[.,!?]+$/, ''), revised = (text.slice(a, st) + sug + text.slice(en, b)).replace(/[.,!?]+$/, '');
+      if (origin && origin !== revised) out.push({ origin, revised, cat: spNoSpace(origin) === spNoSpace(revised) ? 'SPACING' : 'OTHER', sure: !!d.safeFix && d.severity === 'error', help: d.message || '' });
+    }
+    return out;
+  } finally { try { fs.unlinkSync(f); } catch (e) {} }
+}
+
+// ── 한린트(hanlint) ──
+let spHl = null;
+const HL_LABEL = { translationese: '번역투', doublePassive: '이중 피동', spelling: '맞춤법', nounPile: '명사 나열' };
+export async function spHanlint(text) {
+  spHl ||= await import('./_hanlint/src/index.js');
+  const out = [];
+  for (const f of spHl.lintText(text) || []) {
+    const quote = String(f.quote || '');
+    if (f.fix && quote) { const d = spDiff(quote, String(f.fix)); if (d) { out.push({ ...d, cat: spNoSpace(d.origin) === spNoSpace(d.revised) ? 'SPACING' : 'OTHER', sure: f.rule === 'spelling' || f.rule === 'doublePassive', help: String(f.why || '') }); continue; } }
+    const m = String(f.why || '').match(/`([^`]{2,20})`/);
+    if (m && quote.includes(m[1].replace(/^[을를이가]\s?/, ''))) out.push({ origin: m[1].replace(/^[을를이가]\s?/, ''), revised: HL_LABEL[f.rule] || '문체', cat: 'STYLE', help: String(f.why || '') });
+  }
+  return out;
+}
+
 // ── 합치기 ──
 export function spMerge(text, results) {
   const quoted = [];
@@ -144,10 +200,11 @@ export function spMerge(text, results) {
     const engines = [...new Set(who.map(c => c.engine))];
     const single = ranked.length === 1;
     const spacing = spNoSpace(origin) === spNoSpace(revised);
-    const auto = single && (
+    const style = who.every(c => c.cat === 'STYLE');
+    const auto = single && !style && (
       engines.length >= 2 ||
       (spacing && engines.some(e => e !== 'dict')) ||
-      who.some(c => c.engine === 'bareun' && (c.cat === 'TYPO' || c.cat === 'STANDARD'))
+      who.some(c => c.sure || (c.engine === 'bareun' && (c.cat === 'TYPO' || c.cat === 'STANDARD')))
     );
     blocks.push({ origin, revised, kind: auto ? 'auto' : 'hint', engines, help: (who.find(c => c.help) || {}).help || '' });
   }
@@ -161,7 +218,7 @@ export default async function handler(req, res) {
   if (!text.trim()) { res.status(200).json({ blocks: [], engines: {} }); return; }
   if (text.length > 5000) { res.status(400).json({ error: '글이 너무 길어요.' }); return; }
   const apiKey = process.env.BAREUN_API_KEY;
-  const jobs = { nara: spTimeout(spNara(text), 12000), dict: spTimeout(spDict(text), 8000) };
+  const jobs = { nara: spTimeout(spNara(text), 12000), dict: spTimeout(spDict(text), 8000), geullint: spTimeout(spGeullint(text), 9000), hanlint: spTimeout(spHanlint(text), 6000) };
   if (apiKey) jobs.bareun = spTimeout(spBareun(text, apiKey), 10000);
   const names = Object.keys(jobs);
   const settled = await Promise.allSettled(names.map(n => jobs[n]));

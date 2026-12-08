@@ -10,7 +10,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden}
 .stage{position:fixed;inset:0}
-video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mir video,.mir canvas{transform:scaleX(-1)}
 video{opacity:.85}
 .hud{position:absolute;left:0;right:0;top:0;padding:max(14px,env(safe-area-inset-top)) 16px 0;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
 .count{font-family:"Black Han Sans",sans-serif;font-size:clamp(84px,24vw,160px);line-height:.9;text-shadow:0 4px 20px rgba(0,0,0,.6)}
@@ -32,16 +33,18 @@ button.main{background:var(--red)}
 </style>
 </head>
 <body>
-<div class="stage">
+<div class="stage mir" id="stage">
  <video id="v" playsinline muted autoplay></video>
  <canvas id="c"></canvas>
  <div class="hud">
   <div class="count"><span id="n">0</span><small id="tg"> / 30</small></div>
-  <div style="display:grid;gap:6px;justify-items:end"><span class="pill" id="side">자세 찾는 중</span><span class="pill" id="line">몸통 —</span></div>
+  <div style="display:grid;gap:6px;justify-items:end"><span class="pill" id="side">자세 찾는 중</span><span class="pill" id="line">몸통 —</span><span class="pill" id="ori" hidden>가로로 두기</span></div>
  </div>
  <div class="cue" id="cue"></div>
  <div class="bar">
   <button id="knee">무릎 푸쉬업: 끔</button>
+  <button id="sens">판정: 보통</button>
+  <button id="flip">카메라 전환</button>
   <button id="mute">소리: 켬</button>
   <button id="reset">0으로</button>
   <button class="main" id="end">끝내기</button>
@@ -65,34 +68,47 @@ button.main{background:var(--red)}
 </div>
 
 <script type="module">
-const V='0.10.14';
 const $=id=>document.getElementById(id);
 const v=$('v'),c=$('c'),x=c.getContext('2d');
-let pose=null,knee=false,muted=false,count=0,target=30;
-let state='up',minAng=180,downAt=0,lastSay=0,lastCue='',goodReps=0;
-const faults={sag:0,pike:0,shallow:0,fast:0};
+const BASE=new URL('./vendor/',location.href).href;
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const pad=n=>String(n).padStart(2,'0');
+const d0=new Date(),DAY=d0.getFullYear()+'-'+pad(d0.getMonth()+1)+'-'+pad(d0.getDate());
+let pose=null,stream=null,facing='user',knee=false,loose=false,muted=false,running=false,wake=null;
+let count=0,goodReps=0,target=30,state='up',minAng=180,downAt=0,lastTs=0,lastFrame=-1;
+let faults={sag:0,pike:0,shallow:0,fast:0};
+let lastSay=0,lastCue='',koVoice=null;
 
-// ---- voice
+// ---- 새로고침해도 오늘 개수 유지 (이 휴대폰에만)
+function saveDay(){try{localStorage.setItem('pushupLive',JSON.stringify({day:DAY,count,goodReps,faults}))}catch(e){}}
+try{const o=JSON.parse(localStorage.getItem('pushupLive')||'{}');if(o.day===DAY){count=o.count|0;goodReps=o.goodReps|0;faults={...faults,...(o.faults||{})}}}catch(e){}
+$('n').textContent=count;$('tg').textContent=' / '+target;
+
+// ---- 음성
+function pickVoice(){try{const vs=speechSynthesis.getVoices();koVoice=vs.find(v=>/^ko/i.test(v.lang))||null}catch(e){}}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 function say(t,force){
  $('cue').textContent=t;
  if(muted||!('speechSynthesis' in window))return;
  const now=performance.now();
  if(!force&&(now-lastSay<3000||t===lastCue))return;
- lastSay=now;lastCue=t;speechSynthesis.cancel();
- const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=0.9;speechSynthesis.speak(u);
+ lastSay=now;lastCue=t;
+ try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=.9;speechSynthesis.speak(u)}catch(e){}
 }
 function cue(t,kind){$('cue').className='cue '+(kind||'');say(t,kind==='count')}
 
-// ---- geometry
-const ang=(a,b,c2)=>{const ab=Math.atan2(a.y-b.y,a.x-b.x),cb=Math.atan2(c2.y-b.y,c2.x-b.x);let d=Math.abs((ab-cb)*180/Math.PI);return d>180?360-d:d};
-// 엉덩이가 어깨-발 선보다 아래(+)인지 위(-)인지: 화면 y는 아래로 증가
-function hipOffset(s,h,f){const t=(h.x-s.x)/((f.x-s.x)||1e-6);const ly=s.y+(f.y-s.y)*Math.max(0,Math.min(1,t));const len=Math.hypot(f.x-s.x,f.y-s.y)||1;return (h.y-ly)/len}
+// ---- 화면 꺼짐 방지
+async function lockScreen(){try{if('wakeLock' in navigator&&document.visibilityState==='visible')wake=await navigator.wakeLock.request('screen')}catch(e){wake=null}}
+function unlockScreen(){try{wake&&wake.release()}catch(e){}wake=null}
 
+// ---- 기하
+const ang=(a,b,c2)=>{const ab=Math.atan2(a.y-b.y,a.x-b.x),cb=Math.atan2(c2.y-b.y,c2.x-b.x);let d=Math.abs((ab-cb)*180/Math.PI);return d>180?360-d:d};
+function hipOffset(s,h,f){const t=(h.x-s.x)/((f.x-s.x)||1e-6);const ly=s.y+(f.y-s.y)*Math.max(0,Math.min(1,t));const len=Math.hypot(f.x-s.x,f.y-s.y)||1;return (h.y-ly)/len}
 const L={s:11,e:13,w:15,h:23,k:25,a:27},R={s:12,e:14,w:16,h:24,k:26,a:28};
 function pick(lm){const vis=o=>['s','e','w','h','a'].reduce((t,k)=>t+(lm[o[k]].visibility||0),0);return vis(L)>=vis(R)?L:R}
 
 let sm=null,hold={k:'',n:0},topY=0,botY=0,repFlags={};
-const H=3; // 같은 판정이 3프레임 연속일 때만 인정 (흔들림 무시)
+const H=3;
 function steady(k){if(hold.k===k)hold.n++;else hold={k,n:1};return hold.n>=H}
 
 function analyze(lm){
@@ -100,98 +116,130 @@ function analyze(lm){
  const vis=['s','e','w','h',fk].every(k=>(P(k).visibility||0)>.6);
  if(!vis){$('side').textContent='몸이 다 안 보여요';sm=null;return null}
  const foot=P(fk),sh=P('s');
- // 엎드린 자세인지: 어깨-발 선이 수평에 가깝고 손목이 어깨보다 아래
- const tilt=Math.abs(Math.atan2(foot.y-sh.y,Math.abs(foot.x-sh.x))*180/Math.PI);
+ const vw=v.videoWidth||1,vh=v.videoHeight||1; // 화면 비율 보정
+ const tilt=Math.abs(Math.atan2((foot.y-sh.y)*vh,Math.abs(foot.x-sh.x)*vw)*180/Math.PI);
  const plank=tilt<35&&P('w').y>sh.y;
  $('side').textContent=plank?(S===L?'왼쪽':'오른쪽')+' 옆모습':'엎드려 주세요';
- const raw={elbow:ang(sh,P('e'),P('w')),body:ang(sh,P('h'),foot),off:hipOffset(sh,P('h'),foot),y:sh.y,torso:Math.hypot(P('h').x-sh.x,P('h').y-sh.y)};
- if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4; // 부드럽게
+ const sc=p=>({x:p.x*vw,y:p.y*vh});
+ const s2=sc(sh),e2=sc(P('e')),w2=sc(P('w')),h2=sc(P('h')),f2=sc(foot);
+ const raw={elbow:ang(s2,e2,w2),body:ang(s2,h2,f2),off:hipOffset(s2,h2,f2),y:s2.y,torso:Math.hypot(h2.x-s2.x,h2.y-s2.y)};
+ if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4;
  return {S,plank,...sm};
 }
 
 function step(r){
- const t=performance.now();
+ const t=performance.now(),DOWN=loose?115:100,UP=loose?150:155,LINE=loose?150:160;
  $('line').textContent='몸통 '+Math.round(r.body)+'°';
  if(!r.plank){state='up';hold={k:'',n:0};return null}
- const lineBad=r.body<160?(r.off>0?'sag':'pike'):null;
+ const lineBad=r.body<LINE?(r.off>0?'sag':'pike'):null;
  if(state==='up'){
   topY=r.y;
   if(r.elbow<140&&steady('go')){state='going';minAng=r.elbow;downAt=t;botY=r.y;repFlags={}}
   return lineBad;
  }
+ if(t-downAt>8000){state='up';hold={k:'',n:0};return lineBad} // 너무 오래 멈춰 있으면 초기화
  minAng=Math.min(minAng,r.elbow);botY=Math.max(botY,r.y);
  if(lineBad&&steady(lineBad)&&!repFlags[lineBad]){repFlags[lineBad]=1;cue(lineBad==='sag'?'배에 힘, 엉덩이 올려요':'엉덩이 내려요','bad')}
- if(state==='going'&&r.elbow<100&&steady('down')){state='down';
+ if(state==='going'&&r.elbow<DOWN&&steady('down')){state='down';
   if(t-downAt<600){repFlags.fast=1;cue('천천히 내려가요','bad')}}
- if(r.elbow>155&&steady('top')){
-  const moved=(botY-topY)>r.torso*.15, long=t-downAt>800;
+ if(r.elbow>UP&&steady('top')){
+  const moved=(botY-topY)>r.torso*.15,long=t-downAt>800;
   if(state==='down'&&moved&&long){count++;$('n').textContent=count;
    for(const k of ['sag','pike','fast'])if(repFlags[k])faults[k]++;
    if(!repFlags.sag&&!repFlags.pike&&!repFlags.fast)goodReps++;
+   saveDay();
    cue(count===target?target+'개 달성! 최고예요':String(count),'count');
-  }else if(state==='going'&&moved){faults.shallow++;cue('더 깊이 내려가요','bad')}
+  }else if(state==='going'&&moved){faults.shallow++;saveDay();cue('더 깊이 내려가요','bad')}
   state='up';minAng=180;
  }
  return lineBad;
 }
 
 function draw(lm,r,bad){
- c.width=v.videoWidth;c.height=v.videoHeight;x.clearRect(0,0,c.width,c.height);
+ if(c.width!==v.videoWidth||c.height!==v.videoHeight){c.width=v.videoWidth;c.height=v.videoHeight}
+ x.clearRect(0,0,c.width,c.height);
  if(!r)return;const P=i=>({x:lm[i].x*c.width,y:lm[i].y*c.height});
  const S=r.S,chain=[S.w,S.e,S.s,S.h,knee?S.k:S.a];
- x.lineWidth=Math.max(6,c.width/90);x.lineCap='round';
- x.strokeStyle=bad?'#ffd23f':'#2bd17e';
+ x.lineWidth=Math.max(6,c.width/90);x.lineCap='round';x.strokeStyle=bad?'#ffd23f':'#2bd17e';
  x.beginPath();chain.forEach((i,j)=>{const p=P(i);j?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y)});x.stroke();
- // 기준선 어깨-발
  const a=P(S.s),b=P(knee?S.k:S.a);x.setLineDash([12,10]);x.lineWidth=3;x.strokeStyle='rgba(255,255,255,.7)';
  x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();x.setLineDash([]);
- chain.forEach(i=>{const p=P(i);x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,x.lineWidth*3,0,7);x.fill()});
+ chain.forEach(i=>{const p=P(i);x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,Math.max(6,c.width/90)*1.5,0,7);x.fill()});
 }
 
-let lastT=-1;
 function loop(){
- if(pose&&v.readyState>=2&&v.currentTime!==lastT){
-  lastT=v.currentTime;
-  const res=pose.detectForVideo(v,performance.now());
-  const lm=res.landmarks&&res.landmarks[0];
-  if(lm){const r=analyze(lm);const bad=r?step(r):null;draw(lm,r,bad)}
-  else{x.clearRect(0,0,c.width,c.height);$('side').textContent='사람을 찾는 중'}
+ if(!running)return;
+ if(pose&&v.readyState>=2&&v.currentTime!==lastFrame&&document.visibilityState==='visible'){
+  lastFrame=v.currentTime;
+  try{
+   lastTs=Math.max(lastTs+1,performance.now());
+   const res=pose.detectForVideo(v,lastTs);
+   const lm=res.landmarks&&res.landmarks[0];
+   if(lm){const r=analyze(lm);const bad=r?step(r):null;draw(lm,r,bad)}
+   else{x.clearRect(0,0,c.width,c.height);$('side').textContent='사람을 찾는 중';sm=null}
+  }catch(e){}
  }
+ $('ori').hidden=innerWidth>=innerHeight;
  requestAnimationFrame(loop);
 }
 
-$('go').onclick=async()=>{
- const err=$('err');err.hidden=true;$('go').textContent='준비 중…';
- say('준비 완료',true);
+async function openCam(){
+ stopCam();
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:false});
+ v.srcObject=stream;await v.play();
+ $('stage').classList.toggle('mir',facing==='user');
+ sm=null;state='up';
+}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}v.srcObject=null}
+
+async function loadModel(){
+ if(pose)return;
+ $('go').textContent='프로그램 받는 중…';
+ const {FilesetResolver,PoseLandmarker}=await import(BASE+'vision_bundle.mjs');
+ const fs=await FilesetResolver.forVisionTasks(BASE+'wasm');
+ const opt=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.6,minTrackingConfidence:.6});
+ try{pose=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){pose=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
+}
+
+async function start(){
+ const err=$('err');err.hidden=true;$('go').disabled=true;
+ say('준비',true);
  try{
-  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
-  v.srcObject=st;await v.play();
-  const {FilesetResolver,PoseLandmarker}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/vision_bundle.mjs`);
-  const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/wasm`);
-  const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:1});
-  try{pose=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){pose=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
-  $('start').style.display='none';cue('엎드려서 시작하세요');loop();
+  if(!window.isSecureContext||!navigator.mediaDevices)throw {name:'Insecure'};
+  $('go').textContent='카메라 켜는 중…';await openCam();
+  await loadModel();
+  $('start').style.display='none';$('sum').style.display='none';
+  running=true;lockScreen();cue('엎드려서 시작하세요');requestAnimationFrame(loop);
  }catch(e){
-  $('go').textContent='다시 시도';err.hidden=false;
-  err.textContent=e&&e.name==='NotAllowedError'?'카메라 권한을 허용해 주세요.':'시작하지 못했어요: '+(e&&e.message||e);
+  stopCam();$('go').textContent='다시 시도';$('go').disabled=false;err.hidden=false;
+  const m={NotAllowedError:'카메라 권한이 막혀 있어요. 브라우저 설정에서 이 사이트의 카메라를 허용해 주세요.',NotFoundError:'카메라를 찾지 못했어요.',NotReadableError:'다른 앱이 카메라를 쓰고 있어요. 그 앱을 닫고 다시 시도해 주세요.',OverconstrainedError:'이 카메라를 열 수 없어요. 카메라 전환 후 다시 시도해 주세요.',Insecure:'https 주소에서만 카메라를 쓸 수 있어요.'};
+  err.textContent=m[e&&e.name]||('시작하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요. ('+((e&&e.message)||e)+')');
  }
-};
-$('knee').onclick=()=>{knee=!knee;$('knee').textContent='무릎 푸쉬업: '+(knee?'켬':'끔')};
-$('mute').onclick=()=>{muted=!muted;$('mute').textContent='소리: '+(muted?'끔':'켬');if(muted)speechSynthesis.cancel()};
-$('reset').onclick=()=>{count=0;goodReps=0;for(const k in faults)faults[k]=0;$('n').textContent=0};
-$('end').onclick=()=>{
+}
+function finish(){
+ running=false;stopCam();unlockScreen();x.clearRect(0,0,c.width,c.height);
  $('sn').textContent=count;
  const tips=[];
  if(count)tips.push('깔끔한 자세: '+goodReps+' / '+count+'개');
- if(faults.sag)tips.push('허리 처짐이 자주 나왔어요 → 배·엉덩이에 힘');
- if(faults.pike)tips.push('엉덩이가 들렸어요 → 어깨부터 발까지 일자로');
+ if(faults.sag)tips.push('허리 처짐 '+faults.sag+'번 → 배·엉덩이에 힘');
+ if(faults.pike)tips.push('엉덩이 들림 '+faults.pike+'번 → 어깨부터 발까지 일자로');
  if(faults.shallow)tips.push('덜 내려간 동작 '+faults.shallow+'번 → 가슴을 손잡이 높이까지');
- if(faults.fast)tips.push('너무 빨리 내려간 동작 '+faults.fast+'번 → 2초 동안 내려가기');
+ if(faults.fast)tips.push('빨리 내려간 동작 '+faults.fast+'번 → 2초 동안 내려가기');
  if(!tips.length)tips.push('자세가 안정적이었어요!');
  $('sl').innerHTML='';tips.forEach(t=>{const li=document.createElement('li');li.textContent=t;$('sl').appendChild(li)});
  $('sum').style.display='grid';say('수고했어요. '+count+'개',true);
-};
-$('again').onclick=()=>$('sum').style.display='none';
+}
+
+$('go').onclick=start;
+$('again').onclick=start;
+$('end').onclick=finish;
+$('knee').onclick=()=>{knee=!knee;sm=null;state='up';$('knee').textContent='무릎 푸쉬업: '+(knee?'켬':'끔')};
+$('sens').onclick=()=>{loose=!loose;$('sens').textContent='판정: '+(loose?'느슨':'보통')};
+$('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(running){try{await openCam()}catch(e){facing=facing==='user'?'environment':'user';try{await openCam()}catch(e2){}}}};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent='소리: '+(muted?'끔':'켬');if(muted)try{speechSynthesis.cancel()}catch(e){}};
+$('reset').onclick=()=>{count=0;goodReps=0;faults={sag:0,pike:0,shallow:0,fast:0};$('n').textContent=0;saveDay()};
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){if(running){try{await openCam()}catch(e){}lockScreen()}}else{stopCam();try{speechSynthesis.cancel()}catch(e){}}});
+addEventListener('pagehide',()=>{stopCam();unlockScreen()});
 </script>
 </body>
 </html>

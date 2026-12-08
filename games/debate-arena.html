@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<script src="/neis/neis-perf-export.js"></script>
 <style>
 /* 수행평가용 윤리 토론장 — 학생: 주제 선택 → 준비지 → 1라운드 → 역할 교체 재토론 → 조정 메모 → 성찰 → 제출
    선생님('선생님으로 들어가기'): 토론 열기/닫기, 학생 기록 보기, 평가요소별 AI 채점 보조, 점수 확정, CSV */
@@ -1800,7 +1801,7 @@ function drawStaff(){setTimeout(sgResume,0);
       <button class="btn ghost sm" onclick="arSetOpen()" title="환경설정" aria-label="환경설정" style="padding:0 9px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button><button class="btn ghost sm" onclick="startDemo()">학생 화면 체험</button></div>
     <div class="tabs ctabs">${classes.map(c=>`<button class="tab ${c===T.cls?'on':''}" title="${openFor(c)?'토론 열림':'토론 닫힘'}" onclick="T.cls='${esc(c)}';drawStaff()"><i class="dot ${openFor(c)?'open':''}"></i>${esc(c)}</button>`).join('')}<span class="hint" style="align-self:center;margin-left:4px"><i class="dot open"></i>토론 열림</span></div>
     <div class="tbar"><button class="btn sm" ${!T.bulk&&sgPool(T.cls,true).length?'':'disabled'} onclick="sgPick(T.cls)">${T.bulk?'AI 채점 중…':`${esc(T.cls)} AI 채점`}</button>
-      <button class="btn ghost sm" onclick="exportCsv()">점수 CSV 내려받기</button>
+      <button class="btn ghost sm" onclick="exportCsv()">나이스 파일 받기</button>
       <button class="btn ${T.view==='att'?'':'ghost'} sm" onclick="T.view=T.view==='att'?'list':'att';drawStaff();if(T.view==='att')arAttRec()">${T.view==='att'?'반별 명단으로':'차시별 출석'}</button><span class="hint" id="bulkMsg"></span></div>
     <div style="height:12px"></div>
     ${T.view==='att'?attHtml():T.view==='mon'?monHtml(list):sgTable(list)}`;
@@ -2316,14 +2317,7 @@ async function bulkGrade(cls,all,job){
   clearInterval(tick);sgHoloOff();T.gl.fin=true;sgLiveDraw();sgJob(null);
   T.bulk=false;drawStaff();const m=$('bulkMsg');if(m)m.textContent=`${ok}명 제안 완료. 학생을 눌러 확인하고 점수를 확정해 주세요.`;
 }
-function exportCsv(){
-  const rows=[['반','번호','이름','주제','처음 입장','상태','입장·근거·반론(9)','재토론 반영(8)','성찰(3)','특수 처리','합계','확정 여부','코멘트①','코멘트②','코멘트③','붙여넣기·의심 입력','화면 이탈']];
-  T.roster.forEach(r=>{const sub=subOf(r.id),st=stOf(sub),t=st&&topicOf(st),g=gradeOf(r.id)||{};
-    const sp=SPECIAL.find(x=>x[0]===g.special);
-    rows.push([r.class_name,r.number,r.name,t?t.title:'',t?sideLabel(t,st.side):'',stageLabel(st,sub)[0],g.e1??'',g.e2??'',g.e3??'',sp&&sp[0]!=='none'?sp[1]:'',totalOf(g)??'',g.final?'확정':g.ai?'AI 제안만':'',...['e1','e2','e3'].map(k=>(g.comments&&g.comments[k])||(g.ai&&g.ai[k]&&g.ai[k].comment)||''),st?(st.flags||[]).length:'',st?(st.leaves||[]).length:'']);});
-  const csv='﻿'+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='윤리토론_수행평가_점수.csv';document.body.appendChild(a);a.click();a.remove();
-}
+function exportCsv(){const m=$('bulkMsg');npxOpen(sbClient(),ID.teacherId,T.cls).catch(e=>{if(m)m.textContent='불러오지 못했어요: '+(e.message||e);});}
 </script>
 </body>
 </html>

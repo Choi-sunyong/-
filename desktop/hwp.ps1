@@ -743,7 +743,25 @@ public static class SdtIco{
     'snap' {
       # 지금 한글 문서를 hwpx로 저장하고 그 내용을 돌려줌 (한글 파일이면 같은 이름의 hwpx로 바꿔 저장)
       $f = "$($h.Path)"
-      if (-not $f) { Reply $m.id $false $null '저장된 문서가 아니에요.'; return }
+      # 지금 문서에 경로가 없으면: 1) 열려 있는 다른 문서 중 경로 있는 것으로 바꿈 2) 한글 창 제목의 파일 경로로 엶 3) 임시 파일로 저장
+      if (-not $f) {
+        $n = 1; try { $n = [int]$h.XHwpDocuments.Count } catch {}
+        for ($i = $n - 1; $i -ge 0 -and -not $f; $i--) {
+          try { $d = $h.XHwpDocuments.Item($i); $dp = "$($d.Path)"; if ($dp) { try { $d.SetActive_XHwpDocument() } catch {}; $f = "$($h.Path)"; if (-not $f) { $f = $dp } } } catch {}
+        }
+      }
+      if (-not $f) {
+        foreach ($p in @(Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })) {
+          if ("$($p.MainWindowTitle)" -match '^(.+?) \[(.+?)\] - ') { $cand = Join-Path $Matches[2] $Matches[1]
+            if (Test-Path -LiteralPath $cand) { try { [void]$h.Open($cand, '', 'forceopen:true;lock:false'); $f = "$($h.Path)" } catch {}; if ($f) { break } } }
+        }
+      }
+      if (-not $f) {
+        $dir = Join-Path $env:TEMP 'siddhartha'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $f = Join-Path $dir ('문서~' + [DateTime]::Now.Ticks + '.hwpx')
+        try { [void]$h.SaveAs($f, 'HWPX', '') } catch {}
+        if (-not (Test-Path -LiteralPath $f)) { Reply $m.id $false $null '한글 문서를 읽지 못했어요.'; return }
+      }
       if ($f -notmatch '\.hwpx$') { $f = [IO.Path]::ChangeExtension($f, '.hwpx'); [void]$h.SaveAs($f, 'HWPX', '') }
       else { $mod = $true; try { $mod = [bool]$h.IsModified } catch {}; if ($mod) { [void]$h.Save($true) } }
       # 한글이 파일을 잠가 두면 그대로 읽을 수 없음 → 같이 읽기로 열고, 그래도 안 되면 임시 파일로 저장해 읽은 뒤 원래 이름으로 되돌려 저장

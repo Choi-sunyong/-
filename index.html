@@ -6674,19 +6674,27 @@ async function kdTrimB64(b64){try{const im=await new Promise((res,rej)=>{const x
 async function kdSealAnim(st){
   st.img=await kdTrimB64(st.img);
   const occ=[...st.pick].sort((a,b)=>a-b),wait=ms=>new Promise(r=>setTimeout(r,ms));
-  // 한 곳씩 더 찍힌 문서들을 미리 받아 둠 (1곳, 1~2곳, …)
-  const outs=await Promise.all(occ.map((_,k)=>kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ.slice(0,k+1)})));
-  const glide=(n,jump)=>window.sdt.hwp('glideTo',{n,text:st.anchor,jump:jump?1:0,timeout:60000}).catch(()=>null);
-  const toBlob=b=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
+  const r=await kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ});
+  // kordoc이 계산한 도장 자리·크기를 읽어 두고, 한글에 바로 그림을 넣음 (문서를 다시 열지 않아 깜빡임 없음)
+  let pos=[];
+  try{const zip=await JSZip.loadAsync(r.b64,{base64:true});let xml='';for(const nm of Object.keys(zip.files).filter(n=>/^Contents\/section\d+\.xml$/.test(n)))xml+=await zip.file(nm).async('string');
+    pos=(r.entries||[]).map(e=>{const id=String(e).split('/').pop().replace(/\.\w+$/,''),i=xml.indexOf(`binaryItemIDRef="${id}"`);if(i<0)return null;
+      const j=xml.lastIndexOf(':pic ',i),e2=xml.indexOf(':pic>',i),seg=xml.slice(j,e2>0?e2:i+4000),at=(tag,k)=>(seg.match(new RegExp(`<[A-Za-z0-9]+:${tag}\\b[^>]*\\b${k}="([^"]*)"`))||[])[1];
+      const w=+at('sz','width'),h=+at('sz','height'),vo=+at('pos','vertOffset'),ho=+at('pos','horzOffset');
+      return w>0&&h>0&&Number.isFinite(vo)&&Number.isFinite(ho)?{w,h,vo,ho,vr:at('pos','vertRelTo'),hr:at('pos','horzRelTo')}:null;});}catch(e){pos=[];}
+  let direct=pos.length===occ.length&&pos.every(Boolean);
+  const glide=n=>window.sdt.hwp('glideTo',{n,text:st.anchor,center:10,timeout:60000}).catch(()=>null);
   const hadSave=!!heSaveT,keepDoc=heDoc?{...heDoc}:null;heAutoSave(false);kdSealBusy=true;
   try{
-    for(let k=0;k<occ.length;k++){
+    for(let k=0;k<occ.length&&direct;k++){
       st.anim=`${k+1}/${occ.length}`;kdSealModal();
-      await glide(occ[k],false);await wait(300);
-      if(k<occ.length-1){const bytes=new Uint8Array(await toBlob(outs[k].b64).arrayBuffer());await window.sdt.hwp('reload',{name:String(st.doc.name).replace(/\.hwpx?$/i,'')+'~'+Date.now().toString(36)+'.hwpx',bytes});}
-      else{if(keepDoc&&(!heDoc||heDoc.key!==plHanKey()))heDoc={...keepDoc,key:plHanKey()};await plDeliver(toBlob(outs[k].b64),st.doc.name,true);}
-      await glide(occ[k],true);await wait(700);
+      await glide(occ[k]);await wait(1000);
+      const ok=await window.sdt.hwp('stampAt',{n:occ[k],text:st.anchor,b64:st.img,...pos[k],timeout:20000}).then(x=>!!x?.ok).catch(()=>false);
+      if(!ok){direct=false;break;}
+      await wait(700);
     }
+    // 바로 넣기가 안 되면: 도장 찍힌 문서로 한 번에 바꿔 끼움
+    if(!direct){if(keepDoc&&(!heDoc||heDoc.key!==plHanKey()))heDoc={...keepDoc,key:plHanKey()};await plDeliver(new Blob([Uint8Array.from(atob(r.b64),c=>c.charCodeAt(0))],{type:'application/hwp+zip'}),st.doc.name,true);}
   }finally{kdSealBusy=false;if(hadSave)heAutoSave(true);}
   kdSealClose();try{await heSave();}catch(e){}ttpToast('날인했어요',true);
 }

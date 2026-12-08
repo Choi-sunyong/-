@@ -122,7 +122,7 @@ export default async function handler(req, res) {
       const occ = (Array.isArray(body.occurrences) && body.occurrences.length ? body.occurrences : [0]).map(n => Math.max(0, n | 0));
       const ops = occ.map(o => ({ anchor, occurrence: o, image: img, ext, mode: 'overlap', ...(body.sizeMm ? { sizeMm: +body.sizeMm } : {}) }));
       const r = await k.placeSealHwpx(kdAb(file), ops);
-      res.status(200).json({ b64: Buffer.from(r.buffer).toString('base64'), placed: r.placed.length });
+      res.status(200).json({ b64: Buffer.from(r.buffer).toString('base64'), placed: r.placed.length, entries: r.placed.map(x => x.entry) });
       return;
     }
     res.status(400).json({ error: '알 수 없는 요청이에요.' });

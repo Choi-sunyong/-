@@ -1087,7 +1087,42 @@ public static class SdtIco{
           Start-Sleep -Milliseconds $ms
         }
       }
+      if ($m.center) {
+        # 목표에 닿은 뒤 몇 줄 더 내려가면, 목표로 커서를 되돌려도 화면은 그대로라 목표가 화면 가운데쯤에 옴
+        $ms2 = if ($m.ms) { [int]$m.ms } else { 18 }
+        for ($i = 0; $i -lt [int]$m.center; $i++) {
+          $l1 = 0; $p1 = 0; $o1 = 0; $h.GetPos([ref]$l1, [ref]$p1, [ref]$o1)
+          try { [void]$h.Run('MoveLineDown') } catch { break }
+          $l2 = 0; $p2 = 0; $o2 = 0; $h.GetPos([ref]$l2, [ref]$p2, [ref]$o2)
+          if ($l2 -eq $l1 -and $p2 -eq $p1 -and $o2 -eq $o1) { break }
+          Start-Sleep -Milliseconds $ms2
+        }
+      }
       [void]$h.SetPos($lt, $pt, $ot)
+      Reply $m.id $true @{ ok = $true } $null
+    }
+    'stampAt' {
+      # n번째 글(예: (인)) 자리에 도장 그림을 바로 넣음 (문서를 다시 열지 않아 화면이 깜빡이지 않음). 위치·크기는 kordoc이 계산한 값
+      $found = $false
+      try { [void]$h.MovePos(2, 0, 0); $act = $h.HAction; $p = $h.HParameterSet.HFindReplace
+        for ($k = 0; $k -le [int]$m.n; $k++) {
+          [void]$act.GetDefault('ForwardFind', $p.HSet); $p.FindString = [string]$m.text; $p.IgnoreMessage = 1; $p.Direction = 0; $p.MatchCase = 1; $p.FindRegExp = 0
+          $found = [bool]$act.Execute('ForwardFind', $p.HSet); if (-not $found) { break }
+        } } catch { $found = $false }
+      if (-not $found) { Reply $m.id $false $null '날인 자리를 찾지 못했어요.'; return }
+      try { [void]$h.Run('Cancel') } catch {}
+      $dir = Join-Path $env:TEMP 'siddhartha'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      $img = Join-Path $dir ('seal~' + [DateTime]::Now.Ticks + '.png'); [IO.File]::WriteAllBytes($img, [Convert]::FromBase64String([string]$m.b64))
+      $mm = 25.4 / 7200
+      $ctrl = $h.InsertPicture($img, $true, 1, $false, $false, 0, [double]$m.w * $mm, [double]$m.h * $mm)
+      if (-not $ctrl) { Reply $m.id $false $null '그림을 넣지 못했어요.'; return }
+      $vr = @{ PAPER = 0; PAGE = 1; PARA = 2 }[[string]$m.vr]; if ($null -eq $vr) { $vr = 2 }
+      $hr = @{ PAPER = 0; PAGE = 1; COLUMN = 2; PARA = 3 }[[string]$m.hr]; if ($null -eq $hr) { $hr = 2 }
+      $ps = $ctrl.Properties
+      foreach ($kv in @(@('TreatAsChar', 0), @('TextWrap', 2), @('AllowOverlap', 1), @('VertRelTo', $vr), @('VertAlign', 0), @('VertOffset', [int]$m.vo), @('HorzRelTo', $hr), @('HorzAlign', 0), @('HorzOffset', [int]$m.ho))) { try { $ps.SetItem($kv[0], $kv[1]) } catch {} }
+      $ctrl.Properties = $ps
+      try { [void]$h.Run('Cancel') } catch {}
+      try { Remove-Item $img -Force } catch {}
       Reply $m.id $true @{ ok = $true } $null
     }
     'findNth' {

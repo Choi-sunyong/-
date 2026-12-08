@@ -77,9 +77,9 @@ function say(t,force){
  $('cue').textContent=t;
  if(muted||!('speechSynthesis' in window))return;
  const now=performance.now();
- if(!force&&(now-lastSay<2200||t===lastCue))return;
+ if(!force&&(now-lastSay<3000||t===lastCue))return;
  lastSay=now;lastCue=t;speechSynthesis.cancel();
- const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=1.15;speechSynthesis.speak(u);
+ const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=0.9;speechSynthesis.speak(u);
 }
 function cue(t,kind){$('cue').className='cue '+(kind||'');say(t,kind==='count')}
 
@@ -91,38 +91,46 @@ function hipOffset(s,h,f){const t=(h.x-s.x)/((f.x-s.x)||1e-6);const ly=s.y+(f.y-
 const L={s:11,e:13,w:15,h:23,k:25,a:27},R={s:12,e:14,w:16,h:24,k:26,a:28};
 function pick(lm){const vis=o=>['s','e','w','h','a'].reduce((t,k)=>t+(lm[o[k]].visibility||0),0);return vis(L)>=vis(R)?L:R}
 
+let sm=null,hold={k:'',n:0},topY=0,botY=0,repFlags={};
+const H=3; // 같은 판정이 3프레임 연속일 때만 인정 (흔들림 무시)
+function steady(k){if(hold.k===k)hold.n++;else hold={k,n:1};return hold.n>=H}
+
 function analyze(lm){
- const S=pick(lm),P=k=>lm[S[k]];
- const vis=['s','e','w','h'].every(k=>(P(k).visibility||0)>.5);
- if(!vis){$('side').textContent='몸이 다 안 보여요';return null}
- $('side').textContent=(S===L?'왼쪽':'오른쪽')+' 옆모습';
- const foot=knee?P('k'):P('a');
- const elbow=ang(P('s'),P('e'),P('w'));
- const body=ang(P('s'),P('h'),foot);
- const off=hipOffset(P('s'),P('h'),foot);
- return {S,elbow,body,off,foot};
+ const S=pick(lm),P=k=>lm[S[k]],fk=knee?'k':'a';
+ const vis=['s','e','w','h',fk].every(k=>(P(k).visibility||0)>.6);
+ if(!vis){$('side').textContent='몸이 다 안 보여요';sm=null;return null}
+ const foot=P(fk),sh=P('s');
+ // 엎드린 자세인지: 어깨-발 선이 수평에 가깝고 손목이 어깨보다 아래
+ const tilt=Math.abs(Math.atan2(foot.y-sh.y,Math.abs(foot.x-sh.x))*180/Math.PI);
+ const plank=tilt<35&&P('w').y>sh.y;
+ $('side').textContent=plank?(S===L?'왼쪽':'오른쪽')+' 옆모습':'엎드려 주세요';
+ const raw={elbow:ang(sh,P('e'),P('w')),body:ang(sh,P('h'),foot),off:hipOffset(sh,P('h'),foot),y:sh.y,torso:Math.hypot(P('h').x-sh.x,P('h').y-sh.y)};
+ if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4; // 부드럽게
+ return {S,plank,...sm};
 }
 
 function step(r){
  const t=performance.now();
- // 몸통 판정 (내려갔다 올라오는 중에만)
- let lineBad=null;
- if(r.body<160){lineBad=r.off>0?'sag':'pike'}
  $('line').textContent='몸통 '+Math.round(r.body)+'°';
- if(state==='up'&&r.elbow<140){state='going';minAng=r.elbow;downAt=t}
- if(state!=='up'){
-  minAng=Math.min(minAng,r.elbow);
-  if(lineBad){faults[lineBad]++;cue(lineBad==='sag'?'배에 힘! 엉덩이 올려요':'엉덩이 내려요, 일자로','bad')}
-  if(state==='going'&&r.elbow<100){state='down';
-   if(t-downAt<700){faults.fast++;cue('천천히 내려가요','bad')}}
-  if(r.elbow>155){
-   if(state==='down'){count++;$('n').textContent=count;
-    const clean=minAng<100;if(clean&&!lineBad)goodReps++;
-    if(count===target)cue(target+'개 달성! 최고예요','count');
-    else cue(String(count),'count');
-   }else{faults.shallow++;cue('더 깊이 내려가요','bad')}
-   state='up';minAng=180;
-  }
+ if(!r.plank){state='up';hold={k:'',n:0};return null}
+ const lineBad=r.body<160?(r.off>0?'sag':'pike'):null;
+ if(state==='up'){
+  topY=r.y;
+  if(r.elbow<140&&steady('go')){state='going';minAng=r.elbow;downAt=t;botY=r.y;repFlags={}}
+  return lineBad;
+ }
+ minAng=Math.min(minAng,r.elbow);botY=Math.max(botY,r.y);
+ if(lineBad&&steady(lineBad)&&!repFlags[lineBad]){repFlags[lineBad]=1;cue(lineBad==='sag'?'배에 힘, 엉덩이 올려요':'엉덩이 내려요','bad')}
+ if(state==='going'&&r.elbow<100&&steady('down')){state='down';
+  if(t-downAt<600){repFlags.fast=1;cue('천천히 내려가요','bad')}}
+ if(r.elbow>155&&steady('top')){
+  const moved=(botY-topY)>r.torso*.15, long=t-downAt>800;
+  if(state==='down'&&moved&&long){count++;$('n').textContent=count;
+   for(const k of ['sag','pike','fast'])if(repFlags[k])faults[k]++;
+   if(!repFlags.sag&&!repFlags.pike&&!repFlags.fast)goodReps++;
+   cue(count===target?target+'개 달성! 최고예요':String(count),'count');
+  }else if(state==='going'&&moved){faults.shallow++;cue('더 깊이 내려가요','bad')}
+  state='up';minAng=180;
  }
  return lineBad;
 }

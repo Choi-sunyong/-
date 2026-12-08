@@ -1063,6 +1063,33 @@ public static class SdtIco{
       if ($mod) { [void]$h.Save($true) }
       Reply $m.id $true @{ saved = $mod } $null
     }
+    'glideTo' {
+      # 지금 자리에서 n번째 글(예: (인))까지 한 줄씩 천천히 내려가며 화면을 옮김 (순간이동 대신). 못 가면 바로 그 자리로
+      $l0 = 0; $p0 = 0; $o0 = 0; $h.GetPos([ref]$l0, [ref]$p0, [ref]$o0)
+      $found = $false
+      try { [void]$h.MovePos(2, 0, 0); $act = $h.HAction; $p = $h.HParameterSet.HFindReplace
+        for ($k = 0; $k -le [int]$m.n; $k++) {
+          [void]$act.GetDefault('ForwardFind', $p.HSet); $p.FindString = [string]$m.text; $p.IgnoreMessage = 1; $p.Direction = 0; $p.MatchCase = 1; $p.FindRegExp = 0
+          $found = [bool]$act.Execute('ForwardFind', $p.HSet); if (-not $found) { break }
+        } } catch { $found = $false }
+      if (-not $found) { [void]$h.SetPos($l0, $p0, $o0); Reply $m.id $true @{ ok = $false } $null; return }
+      try { [void]$h.Run('Cancel') } catch {}
+      $lt = 0; $pt = 0; $ot = 0; $h.GetPos([ref]$lt, [ref]$pt, [ref]$ot)
+      if (-not $m.jump) {
+        [void]$h.SetPos($l0, $p0, $o0)
+        $ms = if ($m.ms) { [int]$m.ms } else { 18 }
+        for ($i = 0; $i -lt 1500; $i++) {
+          $l1 = 0; $p1 = 0; $o1 = 0; $h.GetPos([ref]$l1, [ref]$p1, [ref]$o1)
+          if ($l1 -eq $lt -and $p1 -eq $pt) { break }
+          try { [void]$h.Run('MoveLineDown') } catch { break }
+          $l2 = 0; $p2 = 0; $o2 = 0; $h.GetPos([ref]$l2, [ref]$p2, [ref]$o2)
+          if ($l2 -eq $l1 -and $p2 -eq $p1 -and $o2 -eq $o1) { break }  # 문서 끝
+          Start-Sleep -Milliseconds $ms
+        }
+      }
+      [void]$h.SetPos($lt, $pt, $ot)
+      Reply $m.id $true @{ ok = $true } $null
+    }
     'findNth' {
       # n번째 글(예: (인))을 찾아 한글 화면을 그 자리로 옮김 (고른 표시는 풂)
       $found = $false

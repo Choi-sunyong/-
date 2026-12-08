@@ -6665,20 +6665,27 @@ async function kdSealGo(){
 }
 
 // 한글에 바로: (인) 자리마다 화면을 옮겨 한 곳씩 찍힌 문서로 바꿔 끼움
+// 도장 그림 둘레의 빈(투명·흰) 여백을 잘라 냄 → 정해진 크기 안에 도장이 꽉 차게
+async function kdTrimB64(b64){try{const im=await new Promise((res,rej)=>{const x=new Image();x.onload=()=>res(x);x.onerror=rej;x.src='data:image/png;base64,'+b64;});
+  const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);const a=g.getImageData(0,0,c.width,c.height).data;
+  let l=c.width,t=c.height,r=-1,b=-1;for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;if(a[i+3]>24&&!(a[i]>235&&a[i+1]>235&&a[i+2]>235)){if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>b)b=y;}}
+  if(r<0)return b64;const w=r-l+1,h=b-t+1,sz=Math.max(w,h),o=document.createElement('canvas');o.width=sz;o.height=sz;o.getContext('2d').drawImage(c,l,t,w,h,(sz-w)/2,(sz-h)/2,w,h);
+  return o.toDataURL('image/png').split(',')[1];}catch(e){return b64;}}
 async function kdSealAnim(st){
+  st.img=await kdTrimB64(st.img);
   const occ=[...st.pick].sort((a,b)=>a-b),wait=ms=>new Promise(r=>setTimeout(r,ms));
   // 한 곳씩 더 찍힌 문서들을 미리 받아 둠 (1곳, 1~2곳, …)
   const outs=await Promise.all(occ.map((_,k)=>kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ.slice(0,k+1)})));
-  const spot=n=>window.sdt.hwp('findNth',{n,text:st.anchor,timeout:20000}).catch(()=>null);
+  const glide=(n,jump)=>window.sdt.hwp('glideTo',{n,text:st.anchor,jump:jump?1:0,timeout:60000}).catch(()=>null);
   const toBlob=b=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
   const hadSave=!!heSaveT,keepDoc=heDoc?{...heDoc}:null;heAutoSave(false);kdSealBusy=true;
   try{
     for(let k=0;k<occ.length;k++){
       st.anim=`${k+1}/${occ.length}`;kdSealModal();
-      await spot(occ[k]);await wait(650);
+      await glide(occ[k],false);await wait(300);
       if(k<occ.length-1){const bytes=new Uint8Array(await toBlob(outs[k].b64).arrayBuffer());await window.sdt.hwp('reload',{name:String(st.doc.name).replace(/\.hwpx?$/i,'')+'~'+Date.now().toString(36)+'.hwpx',bytes});}
       else{if(keepDoc&&(!heDoc||heDoc.key!==plHanKey()))heDoc={...keepDoc,key:plHanKey()};await plDeliver(toBlob(outs[k].b64),st.doc.name,true);}
-      await spot(occ[k]);await wait(900);
+      await glide(occ[k],true);await wait(700);
     }
   }finally{kdSealBusy=false;if(hadSave)heAutoSave(true);}
   kdSealClose();try{await heSave();}catch(e){}ttpToast('날인했어요',true);

@@ -87,6 +87,7 @@ export default async function handler(req, res) {
     clearTimeout(to);
     const h = await r.text();
     let name = dec((h.match(/"itemName"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || '') || dec((h.match(/<title>([^<]*)<\/title>/i) || [])[1]) || meta(h, 'og:title');
+    if (/쇼핑을 바꾸는 쇼핑|잠시만 기다리|^\s*(G마켓|지마켓|Gmarket|11번가)\s*$/i.test(name)) name = ''; // 쇼핑몰 첫 화면·접속 확인 화면 제목은 상품명이 아님
     name = name.replace(/^\[?11번가\]?\s*[-:]?\s*/, '').replace(/\s*[-|:]\s*(11번가|G마켓|지마켓|Gmarket).*$/i, '').replace(/^G마켓\s*[-:]\s*/i, '').trim();
     // 할인 전 판매가 우선 (품의는 할인 전 금액)
     const price = shop === 'st'

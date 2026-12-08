@@ -183,7 +183,8 @@ function speak(t,kind){
  $('cue').textContent=t;$('cueBox').className='cue '+(kind||'');
  lastSpeak=performance.now();
  if(muted||!('speechSynthesis' in window))return;
- try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=.9;speechSynthesis.speak(u)}catch(e){}
+ try{const go=()=>{const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=.9;speechSynthesis.speak(u)};
+  if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(go,80)}else go()}catch(e){}
 }
 
 // ---------- 화면 꺼짐 방지
@@ -234,10 +235,16 @@ function coach(issues){
 let leaveTop=0,sm=null,hold={k:'',n:0},topY=Infinity,botY=0,repFlags={},prevEl=null,prevT=0,fastN=0,topHold=0;
 function steady(k){if(hold.k===k)hold.n++;else hold={k,n:1};return hold.n>=3}
 
+const PART={s:'어깨',e:'팔꿈치',w:'손목',h:'엉덩이',k:'무릎',a:'발'};
+let why='';
 function analyze(lm){
- const S=pick(lm),P=k=>lm[S[k]],fk=knee?'k':'a';
- const vis=['s','e','w','h',fk].every(k=>(P(k).visibility||0)>.6);
- if(!vis){sm=null;return null}
+ const S=pick(lm),V=k=>lm[S[k]].visibility||0;
+ // 발이 화면 밖이면 무릎까지로 판정
+ let fk=knee?'k':'a';if(fk==='a'&&V('a')<.4&&V('k')>=.4)fk='k';
+ const need={s:.5,h:.5,e:.35,w:.3,[fk]:.4};
+ const miss=Object.keys(need).filter(k=>V(k)<need[k]);
+ if(miss.length){sm=null;why=miss.map(k=>PART[k]).join('·')+'이(가) 안 보여요';return null}
+ const P=k=>lm[S[k]];
  const vw=v.videoWidth||1,vh=v.videoHeight||1,sc=p=>({x:p.x*vw,y:p.y*vh});
  const s2=sc(P('s')),e2=sc(P('e')),w2=sc(P('w')),h2=sc(P('h')),f2=sc(P(fk)),k2=sc(P('k')),a2=sc(P('a')),ear=sc(P('ear'));
  const tilt=Math.abs(Math.atan2(f2.y-s2.y,Math.abs(f2.x-s2.x))*180/Math.PI);
@@ -249,17 +256,17 @@ function analyze(lm){
  // 손: 몸 방향(발→어깨)으로 손목이 어깨보다 얼마나 앞(+)/뒤(-)인지
  const ux=(s2.x-f2.x)/bodyLen,uy=(s2.y-f2.y)/bodyLen;
  const hand=((w2.x-s2.x)*ux+(w2.y-s2.y)*uy)/torso;
- const legOk=!knee&&(P('k').visibility||0)>.6&&(P('a').visibility||0)>.6;
+ const legOk=!knee&&fk==='a'&&(P('k').visibility||0)>.5&&(P('a').visibility||0)>.5;
  const raw={elbow:ang(s2,e2,w2),body:ang(s2,h2,f2),off:lineOff(s2,h2,f2),y:s2.y,torso,hand,
   head:head==null?0:head,leg:legOk?ang(h2,k2,a2):180};
  if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4;
- return {S,plank,hasHead:head!=null,legOk,...sm};
+ return {S,fk,plank,hasHead:head!=null,legOk,...sm};
 }
 
 function step(r){
  const t=performance.now(),DOWN=loose?115:100,UP=loose?150:155,LINE=loose?155:165,DEEP=loose?105:90;
- const BODYCM=knee?95:140,TORSOCM=50,issues=[];
- if(!r.plank){state='up';hold={k:'',n:0};$('side').textContent='엎드려 주세요';clearChk();return {bad:false,issues:[]}}
+ const BODYCM=(knee||r.fk==='k')?95:140,TORSOCM=50,issues=[];
+ if(!r.plank){state='up';hold={k:'',n:0};$('side').textContent='엎드린 자세를 기다리는 중';clearChk();return {bad:false,issues:[],notPlank:true}}
  $('side').textContent=(r.S===L?'왼쪽':'오른쪽')+' 옆모습';
  const phase=state==='up'?'top':state==='going'?'down':'bottom';
 
@@ -358,25 +365,49 @@ function draw(lm,r,bad){
  [...chain,S.e,S.w].forEach(i=>{const p=P(i);x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,lw*.9,0,7);x.fill()});
 }
 
+let errN=0,lastErr='',noBody=0,notPlankN=0,gotAny=false,startedAt=0,usingGPU=true,fsRef=null,PLref=null;
+function warn(t){if(performance.now()-lastSpeak>6000)speak(t,'bad');else{$('cue').textContent=t;$('cueBox').className='cue bad'}}
 function loop(){
  if(!running)return;
  if(pose&&v.readyState>=2&&v.currentTime!==lastFrame&&document.visibilityState==='visible'){
   lastFrame=v.currentTime;
+  let lm=null;
   try{
    lastTs=Math.max(lastTs+1,performance.now());
    const res=pose.detectForVideo(v,lastTs);
-   const lm=res.landmarks&&res.landmarks[0];
-   const r=lm?analyze(lm):null;
-   if(r){lostFrames=0;const o=step(r);coach(o.issues);draw(lm,r,o.bad)}
-   else{
-    x.clearRect(0,0,c.width,c.height);lostFrames++;
-    $('side').textContent=lm?'몸이 다 안 보여요':'사람을 찾는 중';
-    if(lostFrames===90&&performance.now()-lastSpeak>8000)speak('몸이 화면에 다 안 나와요. 휴대폰을 조금 더 멀리, 옆쪽에 두세요','bad');
+   lm=res.landmarks&&res.landmarks[0];errN=0;
+  }catch(e){errN++;lastErr=(e&&e.message)||String(e)}
+  if(errN===15){
+   if(usingGPU){usingGPU=false;$('side').textContent='분석 방식 바꾸는 중';switchCPU()}
+   else{$('side').textContent='분석 오류';speak('자세 분석이 안 되고 있어요. 페이지를 새로고침해 주세요','bad')}
+  }
+  if(lm){
+   gotAny=true;
+   const r=analyze(lm);
+   if(r){
+    noBody=0;const o=step(r);
+    if(o.notPlank){notPlankN++;if(notPlankN>60)warn('엎드린 자세가 안 보여요. 휴대폰이 몸 옆에서 보고 있는지 확인해 주세요')}
+    else{notPlankN=0;coach(o.issues)}
+    draw(lm,r,o.bad);
+   }else{
+    x.clearRect(0,0,c.width,c.height);noBody++;
+    $('side').textContent=why;
+    if(noBody>45)warn(why+'. 휴대폰을 조금 더 멀리 두세요');
    }
-  }catch(e){}
+  }else if(!errN){
+   x.clearRect(0,0,c.width,c.height);noBody++;
+   $('side').textContent='사람이 안 보여요';
+   if(noBody>60)warn(gotAny?'사람이 안 보여요. 화면 안으로 들어와 주세요':'사람을 못 찾고 있어요. 밝은 곳에서, 몸 전체가 나오게 해 주세요');
+  }
  }
+ // 카메라가 멈춰 있으면 알려 주기
+ if(running&&performance.now()-startedAt>4000&&v.readyState<2)warn('카메라 영상이 안 들어와요. 끝내기를 누르고 다시 시작해 주세요');
  $('ori').hidden=innerWidth>=innerHeight;
  requestAnimationFrame(loop);
+}
+async function switchCPU(){
+ try{const p2=await PLref.createFromOptions(fsRef,{baseOptions:{modelAssetPath:MODEL,delegate:'CPU'},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minTrackingConfidence:.5});pose=p2;errN=0;lastTs=0}
+ catch(e){speak('자세 분석을 시작하지 못했어요. 페이지를 새로고침해 주세요','bad')}
 }
 
 async function openCam(){
@@ -393,8 +424,9 @@ async function loadModel(){
  $('go').textContent='프로그램 받는 중…';
  const {FilesetResolver,PoseLandmarker}=await import(BASE+'vision_bundle.mjs');
  const fs=await FilesetResolver.forVisionTasks(BASE+'wasm');
- const opt=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.6,minTrackingConfidence:.6});
- try{pose=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){pose=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
+ fsRef=fs;PLref=PoseLandmarker;
+ const opt=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minTrackingConfidence:.5});
+ try{pose=await PoseLandmarker.createFromOptions(fs,opt('GPU'));usingGPU=true}catch(e){pose=await PoseLandmarker.createFromOptions(fs,opt('CPU'));usingGPU=false}
 }
 
 async function start(){
@@ -405,7 +437,7 @@ async function start(){
   $('go').textContent='카메라 켜는 중…';await openCam();
   await loadModel();
   $('start').style.display='none';$('sum').style.display='none';
-  clearChk();running=true;lockScreen();speak('엎드려서 시작하세요');requestAnimationFrame(loop);
+  clearChk();running=true;startedAt=performance.now();noBody=0;notPlankN=0;errN=0;lockScreen();speak('준비됐어요. 엎드려서 시작하세요');requestAnimationFrame(loop);
  }catch(e){
   stopCam();$('go').textContent='다시 시도';$('go').disabled=false;err.hidden=false;
   const m={NotAllowedError:'카메라 권한이 막혀 있어요. 브라우저 설정에서 이 사이트의 카메라를 허용해 주세요.',NotFoundError:'카메라를 찾지 못했어요.',NotReadableError:'다른 앱이 카메라를 쓰고 있어요. 그 앱을 닫고 다시 시도해 주세요.',OverconstrainedError:'이 카메라를 열 수 없어요. 카메라 전환 후 다시 시도해 주세요.',Insecure:'https 주소에서만 카메라를 쓸 수 있어요.'};

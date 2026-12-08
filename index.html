@@ -6600,17 +6600,26 @@ async function kdCurDoc(){
   return{b64,name:got.name,live:false};
 }
 function kdSealModal(){
-  const st=kdSealSt;let m=document.getElementById('svModal');if(!m){m=document.createElement('div');m.id='svModal';document.body.appendChild(m);}
+  const st=kdSealSt,m=kdSealHost();
   const spots=st.spots||[];
-  m.innerHTML=`<div class="sv-mbox kd-seal" onclick="event.stopPropagation()" style="width:min(420px,92vw)">
+  m.innerHTML=`<div class="sv-mbox kd-seal" onclick="event.stopPropagation()" style="width:min(420px,92%)">
     <div class="pl-lib-hd"><b>날인</b></div>
     <div style="display:flex;gap:10px">${[[1,'도장'],[2,'글씨']].map(([n,l])=>{const im=st.imgs[n],on=st.sel===n;return`<div onclick="kdSealSel(${n})" style="flex:1;display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;cursor:pointer;border:${on?'2px solid #2F6FC4':'1px solid #e0e0ee'};background:${on?'#F5F9FF':'#fff'};margin:${on?'0':'1px'}">${im?`<img src="data:image/png;base64,${im}" style="width:56px;height:56px;object-fit:contain;border:1px solid #e0e0ee;border-radius:8px;background:#fff">`:'<div style="width:56px;height:56px;border:1px dashed #c8cfdc;border-radius:8px"></div>'}<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><b style="font-size:13px;color:${on?'#2F6FC4':'#1a1a2e'}">${l}</b><button class="ttp-btn" onclick="event.stopPropagation();kdSealStamp(${n})">${im?'바꾸기':'올리기'}</button></div></div>`;}).join('')}</div>
     <div style="display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto">${st.busy&&!spots.length?'<span class="ttp-muted">불러오는 중...</span>':spots.length?spots.map((t,i)=>`<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" ${st.pick.has(i)?'checked':''} onchange="kdSealSt.pick[this.checked?'add':'delete'](${i})">${ctEsc(t)} <b>${ctEsc(st.anchor)}</b></label>`).join(''):`<span class="ttp-muted">${ctEsc(st.err||'(인) 없음')}</span>`}</div>
-    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="ttp-btn" onclick="kdSealClose()">닫기</button><button class="ttp-btn" style="background:#1a1a2e;color:#fff;border-color:#1a1a2e" ${!st.img||!st.pick.size||st.busy?'disabled':''} onclick="kdSealGo()">${st.busy&&spots.length?'찍는 중...':'날인'}</button></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="ttp-btn" onclick="kdSealClose()" ${st.anim?'disabled':''}>닫기</button><button class="ttp-btn" style="background:#1a1a2e;color:#fff;border-color:#1a1a2e" ${!st.img||!st.pick.size||st.busy?'disabled':''} onclick="kdSealGo()">${st.anim?`찍는 중 ${st.anim}`:st.busy&&spots.length?'찍는 중...':'날인'}</button></div>
   </div>`;
-  m.onclick=()=>kdSealClose();m.classList.add('on');
+  m.onclick=()=>{if(!kdSealSt?.anim)kdSealClose();};m.classList.add('on');
 }
-function kdSealClose(){const m=document.getElementById('svModal');if(m)m.classList.remove('on');kdSealSt=null;}
+// PC 프로그램: 날인 창을 왼쪽 칸 위에만 띄워 오른쪽 한글이 가려지지 않게 (#svModal이면 한글을 숨김)
+function kdSealHost(){
+  const card=SDT&&document.getElementById('plHeCard');
+  if(!card){let m=document.getElementById('svModal');if(!m){m=document.createElement('div');m.id='svModal';document.body.appendChild(m);}return m;}
+  let m=document.getElementById('kdSealPane');if(!m){m=document.createElement('div');m.id='kdSealPane';document.body.appendChild(m);}
+  const r=card.getBoundingClientRect();
+  Object.assign(m.style,{position:'fixed',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',zIndex:9000,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(20,30,50,.45)',borderRadius:getComputedStyle(card).borderRadius});
+  return m;
+}
+function kdSealClose(){const m=document.getElementById('svModal');if(m)m.classList.remove('on');document.getElementById('kdSealPane')?.remove();kdSealSt=null;}
 // 날인 그림 두 가지(1 도장 · 2 글씨). 고른 것은 'seal_pick'에 기억해 다음에도 그대로 씀
 async function kdSealStamp(n=1){try{const b=await kdStampPick(n===2?'seal_img2':'seal_img');if(b&&kdSealSt){kdSealSt.imgs[n]=b;kdSealSel(n);}}catch(e){ttpToast('그림을 읽지 못했어요',true);}}
 function kdSealSel(n){const st=kdSealSt;if(!st)return;st.sel=n;st.img=st.imgs[n]||'';kvSet('seal_pick',{n}).catch(()=>{});kdSealModal();}
@@ -6629,6 +6638,7 @@ async function kdSealOpen(){
 async function kdSealGo(){
   const st=kdSealSt;if(!st?.doc||!st.img||!st.pick.size)return;
   st.busy=true;kdSealModal();
+  if(st.doc.live&&SDT){try{await kdSealAnim(st);}catch(e){if(kdSealSt){kdSealSt.busy=false;kdSealSt.anim='';kdSealSt.err=e.message||String(e);kdSealSt.spots=[];kdSealModal();}}return;}
   try{
     const r=await kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:[...st.pick].sort((a,b)=>a-b)});
     const blob=new Blob([Uint8Array.from(atob(r.b64),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
@@ -6636,6 +6646,26 @@ async function kdSealGo(){
     if(st.doc.live){await plDeliver(blob,st.doc.name,true);try{await heSave();}catch(e){}ttpToast('날인했어요',true);}
     else{await plDeliver(blob,st.doc.name,false);}
   }catch(e){if(kdSealSt){kdSealSt.busy=false;kdSealSt.err=e.message||String(e);kdSealSt.spots=[];kdSealModal();}else alert(e.message||e);}
+}
+
+// 한글에 바로: (인) 자리마다 화면을 옮겨 그 자리만 밝게 비추고, 한 곳씩 찍힌 문서로 바꿔 끼움
+async function kdSealAnim(st){
+  const occ=[...st.pick].sort((a,b)=>a-b),title=String(heDoc?.name||'').replace(/\.hwpx?$/i,''),wait=ms=>new Promise(r=>setTimeout(r,ms));
+  // 한 곳씩 더 찍힌 문서들을 미리 받아 둠 (1곳, 1~2곳, …)
+  const outs=await Promise.all(occ.map((_,k)=>kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ.slice(0,k+1)})));
+  const spot=n=>window.sdt.hwp('spotOn',{n,anchor:st.anchor,title,timeout:20000}).catch(()=>null);
+  const toBlob=b=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
+  const hadSave=!!heSaveT;heAutoSave(false);
+  try{
+    for(let k=0;k<occ.length;k++){
+      st.anim=`${k+1}/${occ.length}`;kdSealModal();
+      await spot(occ[k]);await wait(650);
+      if(k<occ.length-1){const bytes=new Uint8Array(await toBlob(outs[k].b64).arrayBuffer());await window.sdt.hwp('reload',{name:String(st.doc.name).replace(/\.hwpx?$/i,'')+'~'+Date.now().toString(36)+'.hwpx',bytes});}
+      else await plDeliver(toBlob(outs[k].b64),st.doc.name,true);
+      await spot(occ[k]);await wait(900);
+    }
+  }finally{try{await window.sdt.hwp('spotOff',{timeout:8000});}catch(e){}if(hadSave)heAutoSave(true);}
+  kdSealClose();try{await heSave();}catch(e){}ttpToast('날인했어요',true);
 }
 
 // ===== 결과보고서 (계획안 → 결과보고서 한 세트) =====

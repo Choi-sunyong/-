@@ -6775,7 +6775,7 @@ async function hanGosu(q,cur){
   const src=plFormSource(plStage),refs=plRefsText();
   const sys=`한국 학교·공공기관의 한글 문서를 디자인해서 만드는 설계자입니다. 아래 "설계서 꼴"과 "부품 목록"으로 JSON 설계서 하나만 답합니다(설명·마크다운 없이).
 - 요청한 문서 종류에 맞게 preset을 고름: 계획서·공문·기관 보고서는 formal, 결과 보고서는 refined, 가정통신문·행사 안내·소식지는 casual. theme은 이름 하나
-- 보고서·계획서는 아래 [견본](기관 보고서, 격식형 2쪽)의 짜임과 모양을 따름: 결재란 → 제목(hero) → 개요(keyvalue) → 보고 요지(summary) → 번호 절(section)마다 숫자 타일(tiles)·막대(bars)·과제 기둥(pillars)·월별 일정(gantt)·예산 표(table, 합계 줄)·문제와 대책 표 등. 견본의 내용은 쓰지 않고 이번 요청 내용으로 채움. 쪽은 2쪽 기준(내용이 많으면 더)
+- 아래 [견본]의 짜임과 모양을 따름. 기관 보고서 견본이면: 결재란 → 제목(hero) → 개요(keyvalue) → 보고 요지(summary) → 번호 절(section)마다 숫자 타일(tiles)·막대(bars)·과제 기둥(pillars)·월별 일정(gantt)·예산 표(table, 합계 줄)·문제와 대책 표 등. 견본의 내용은 쓰지 않고 이번 요청 내용으로 채움. 쪽은 2쪽 기준(내용이 많으면 더)
 - 가정통신문은 반드시 A4 한 장
 - 메모·참고 파일·대화·지금 문서에 없는 숫자·날짜·이름·금액은 지어내지 않고 "[[○○]]"로 둠
 - 부품 인자 꼴(목록 안 칸 수, 튜플 순서)을 부품 목록 그대로 지킴. 없는 부품을 쓰지 않음. images 열쇠는 쓰지 않음
@@ -6787,13 +6787,14 @@ ${gosuParts.spec}
 [부품 목록]
 ${gosuParts.parts}
 
-[견본: 기관 보고서(격식형 2쪽) 설계서]
-${gosuParts.example||''}`;
+${(()=>{const S=gosuParts.samples||{},k=/결과\s*보고/.test(q)?'report':/계획서|계획안|운영\s*계획/.test(q)?'plan':/통신문|안내문|안내장/.test(q)?'letter':/소식지|뉴스레터/.test(q)?'news':'';
+    return k&&S[k]?`[견본: ${{report:'운영 결과 보고서(정제형, 표지·차례 + 본문)',plan:'운영 계획서(격식형, 표지·차례 + 본문)',letter:'가정통신문(캐주얼형 1쪽)',news:'학교 소식지(캐주얼형 2쪽)'}[k]} — 파이썬 견본. b.부품(인자, 이름=값)은 설계서의 ["부품", 인자…, {"이름": 값}]과 같음. 튜플은 목록으로, f-문자열의 {P0} 같은 색 변수는 빼고 **굵게**로. fit_state·tight_state·toc_state·images·unsure는 쓰지 않음. 장 구성·부품 고르는 법·분량을 따르고 내용은 이번 요청으로]\n${S[k]}`
+      :`[견본: 기관 보고서(격식형 2쪽) 설계서]\n${gosuParts.example||''}`;})()}`;
   const prompt=`${cur?`지금 문서 내용(참고):\n${cur.slice(0,30000)}\n\n`:''}메모·작성 내용:\n${String(src||'').slice(0,12000)}${refs?`\n\n${refs.slice(0,20000)}`:''}\n\n이전 대화:\n${heLog.slice(-10,-1).filter(m=>!m.prog).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}\n\n지금 요청: ${q}`;
   let spec=null,err='',b64='';
   for(let t=0;t<3&&!b64;t++){
     heProg(t?'설계서 고치는 중...':'AI가 설계하는 중...');
-    const raw=await attClaude(sys,t?`${prompt}\n\n앞 설계서:\n${JSON.stringify(spec).slice(0,40000)}\n\n만들다 난 오류(이 부분을 고친 설계서 전체를 다시 답함): ${err}`:prompt,16000);
+    const raw=await attClaude(sys,t?`${prompt}\n\n앞 설계서:\n${JSON.stringify(spec).slice(0,40000)}\n\n만들다 난 오류(이 부분을 고친 설계서 전체를 다시 답함): ${err}`:prompt,32000);
     try{spec=attParseJSON(String(raw));}catch(e){err='JSON을 읽지 못함: '+(e.message||e);continue;}
     heProg('한글 문서 만드는 중...');
     try{b64=(await gosuCall('build',{spec}))?.b64||'';}catch(e){err=String(e.message||e);}

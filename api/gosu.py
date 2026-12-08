@@ -55,7 +55,11 @@ class handler(BaseHTTPRequestHandler):
                     spec = f.read()
                 with open(os.path.join(ROOT, 'report-example.json'), encoding='utf8') as f:
                     example = f.read()
-                return self._send(200, {'parts': parts, 'spec': spec, 'example': example})
+                samples = {}
+                for k in ('plan', 'report', 'letter', 'news', 'memo'):
+                    with open(os.path.join(ROOT, 'samples', 'make_%s.py' % k), encoding='utf8') as f:
+                        samples[k] = f.read()
+                return self._send(200, {'parts': parts, 'spec': spec, 'example': example, 'samples': samples})
             if op == 'build':
                 spec = body.get('spec')
                 if isinstance(spec, str):

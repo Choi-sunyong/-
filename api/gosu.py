@@ -53,7 +53,9 @@ class handler(BaseHTTPRequestHandler):
                     parts = f.read()
                 with open(os.path.join(ROOT, 'spec.md'), encoding='utf8') as f:
                     spec = f.read()
-                return self._send(200, {'parts': parts, 'spec': spec})
+                with open(os.path.join(ROOT, 'report-example.json'), encoding='utf8') as f:
+                    example = f.read()
+                return self._send(200, {'parts': parts, 'spec': spec, 'example': example})
             if op == 'build':
                 spec = body.get('spec')
                 if isinstance(spec, str):

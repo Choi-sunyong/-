@@ -974,9 +974,19 @@ body.sdt-pane .nav-rail,body.sdt-pane #tfBtn,body.sdt-pane #agBtn,body.sdt-pane 
 .ttp-btn:hover{background:#f5f7fa;border-color:#cfd6e4;}
 .ttp-btn.on{background:#378ADD;border-color:#378ADD;color:#fff;}
 .ttp-btn.on svg{color:#fff;}
-.ex-row{display:flex;align-items:center;gap:14px;}
-.ex-lb{flex:0 0 36px;font-size:13px;font-weight:600;color:#5B6578;}
-.ex-chips{display:flex;flex-wrap:wrap;gap:6px;flex:1;}
+.ex-modal{width:auto!important;max-width:94vw;display:flex;flex-direction:column;gap:14px;animation:uiPrIn .28s cubic-bezier(.2,.9,.3,1.2);}
+.ex-row{display:flex;align-items:center;gap:14px;animation:exRowIn .32s ease-out both;}
+.ex-row:nth-of-type(2){animation-delay:.05s}.ex-row:nth-of-type(3){animation-delay:.1s}
+@keyframes exRowIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+.ex-lb{flex:0 0 34px;font-size:13.5px;font-weight:700;color:#6b7a90;}
+.ex-seg{position:relative;display:flex;gap:4px;background:#F1F4F8;border-radius:12px;padding:4px;}
+.ex-seg button{position:relative;z-index:1;border:none;background:transparent;border-radius:9px;padding:8px 16px;font-size:14px;font-weight:700;color:#6b7a90;cursor:pointer;font-family:inherit;white-space:nowrap;transition:color .2s;}
+.ex-seg button:hover{color:#1a1a2e;}
+.ex-seg button.on{color:#2F6FC4;}
+.ex-seg .ex-thumb{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;background:#fff;border-radius:9px;box-shadow:0 1px 4px rgba(31,95,158,.12);transition:transform .28s cubic-bezier(.3,.8,.3,1),width .28s cubic-bezier(.3,.8,.3,1);}
+.ex-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:6px;animation:exRowIn .32s ease-out .15s both;}
+.ex-foot .ct2-btn.primary{height:40px;}
+.ex-foot .ct2-btn.primary .rec-ic{color:#fff;margin-right:0;}
 .ttp-tabs{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff;border-radius:12px;padding:6px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
 .ttp-tab-group{display:flex;gap:6px;}
 .ttp-tab-group .ttp-tab{min-height:0;padding:9px 22px;}
@@ -20810,29 +20820,39 @@ function openExportModal(){
   exportNeisClass=selCls||(classes[0]?classes[0].name:null);
   exportTab=getAllowedTabIds(exCat())[0]||'setech';
   const d=document.createElement('div');d.className='modal-bg';d.id='mc';d.onclick=e=>{if(e.target===d)closeModal();};
-  d.innerHTML=`<div class="modal" style="width:max-content;min-width:420px;max-width:92vw;display:flex;flex-direction:column;gap:16px;">
-    <h3 style="margin:0;">내보내기</h3>
-    <div class="ex-row"><span class="ex-lb">반</span><div id="exClsBtns" class="ex-chips"></div></div>
-    <div class="ex-row"><span class="ex-lb">항목</span><div id="exportTabBtns" class="ex-chips"></div></div>
-    <div class="ex-row" id="exportSubjectWrap" style="display:none;"><span class="ex-lb">과목</span><div id="exportSubjectBtns" class="ex-chips"></div></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+  d.innerHTML=`<div class="modal ex-modal">
+    <h3 style="margin:0 0 4px;">내보내기</h3>
+    <div class="ex-row"><span class="ex-lb">반</span><div id="exClsBtns" class="ex-seg"></div></div>
+    <div class="ex-row"><span class="ex-lb">항목</span><div id="exportTabBtns" class="ex-seg"></div></div>
+    <div class="ex-row" id="exportSubjectWrap" style="display:none;"><span class="ex-lb">과목</span><div id="exportSubjectBtns" class="ex-seg"></div></div>
+    <div class="ex-foot">
       <button class="ct2-btn" onclick="closeModal()">닫기</button>
-      <button class="ct2-btn primary" style="height:40px;" onclick="runExport()">${recIc('down',15)}텍스트 받기</button>
+      <button class="ct2-btn primary" onclick="runExport()">${recIc('down',15)}텍스트 받기</button>
     </div>
   </div>`;
   (document.getElementById('app')||document.body).appendChild(d);
   renderExClsBtns();renderExportTabBtns();
+  const exM=d.querySelector('.ex-modal');if(exM)exM.style.minWidth=exM.offsetWidth+'px';
+}
+// 선택된 칸 뒤 흰 바탕이 미끄러지듯 따라감
+function exSeg(el,html){
+  const th=el.querySelector('.ex-thumb');const prev=th?{x:th.style.transform,w:th.style.width}:null;
+  el.innerHTML='<i class="ex-thumb"></i>'+html;
+  const t=el.querySelector('.ex-thumb'),on=el.querySelector('button.on');
+  const place=()=>{if(!on){t.style.width='0';return;}t.style.width=on.offsetWidth+'px';t.style.transform=`translateX(${on.offsetLeft}px)`;};
+  if(prev&&prev.w){t.style.transition='none';t.style.width=prev.w;t.style.transform=prev.x;void t.offsetWidth;t.style.transition='';requestAnimationFrame(place);}
+  else{t.style.transition='none';place();void t.offsetWidth;t.style.transition='';}
 }
 function exCat(){const c=classes.find(x=>x.name===exportNeisClass);return c?(c.category||'교과'):'교과';}
 function renderExClsBtns(){
   const el=document.getElementById('exClsBtns');if(!el)return;
-  el.innerHTML=classes.map(c=>`<button class="ttp-btn${exportNeisClass===c.name?' on':''}" onclick="exPickCls(this.dataset.n)" data-n="${escHtml(c.name)}">${escHtml(c.name)}</button>`).join('');
+  exSeg(el,classes.map(c=>`<button class="${exportNeisClass===c.name?'on':''}" onclick="exPickCls(this.dataset.n)" data-n="${escHtml(c.name)}">${escHtml(c.name)}</button>`).join(''));
 }
 function exPickCls(n){exportNeisClass=n;const al=getAllowedTabIds(exCat());if(!al.includes(exportTab))exportTab=al[0];renderExClsBtns();renderExportTabBtns();}
 function renderExportTabBtns(){
   const el=document.getElementById('exportTabBtns');if(!el)return;
   const labels={setech:'교과 세특',jayul:'자율 및 자치 활동',dongari:'동아리 활동',jinro:'진로 활동',dokseo:'독서활동상황',haengdong:'행동특성 및 종합의견'};
-  el.innerHTML=getAllowedTabIds(exCat()).map(t=>`<button class="ttp-btn${exportTab===t?' on':''}" onclick="exportTab='${t}';renderExportTabBtns();">${labels[t]}</button>`).join('');
+  exSeg(el,getAllowedTabIds(exCat()).map(t=>`<button class="${exportTab===t?'on':''}" onclick="exportTab='${t}';renderExportTabBtns();">${labels[t]}</button>`).join(''));
   const subWrap=document.getElementById('exportSubjectWrap');
   const subs=getEffectiveSetechSubjects();
   if(exportTab==='setech'&&!subs.includes(exportSubject))exportSubject=subs[0];
@@ -20841,7 +20861,7 @@ function renderExportTabBtns(){
 }
 function renderExportSubjectBtns(){
   const el=document.getElementById('exportSubjectBtns');if(!el)return;
-  el.innerHTML=getEffectiveSetechSubjects().map(sub=>`<button class="ttp-btn${exportSubject===sub?' on':''}" onclick="exportSubject=this.dataset.s;renderExportSubjectBtns();" data-s="${escHtml(sub)}">${escHtml(sub)}</button>`).join('');
+  exSeg(el,getEffectiveSetechSubjects().map(sub=>`<button class="${exportSubject===sub?'on':''}" onclick="exportSubject=this.dataset.s;renderExportSubjectBtns();" data-s="${escHtml(sub)}">${escHtml(sub)}</button>`).join(''));
 }
 function getExportText(s,tabType){
   if(tabType==='haengdong')return s.result||'';

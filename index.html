@@ -6664,14 +6664,14 @@ async function kdSealGo(){
   }catch(e){if(kdSealSt?.quick){kdSealClose();ttpToast(e.message||String(e),true);}else if(kdSealSt){kdSealSt.busy=false;kdSealSt.err=e.message||String(e);kdSealSt.spots=[];kdSealModal();}else ttpToast(e.message||String(e),true);}
 }
 
-// 한글에 바로: (인) 자리마다 화면을 옮겨 그 자리만 밝게 비추고, 한 곳씩 찍힌 문서로 바꿔 끼움
+// 한글에 바로: (인) 자리마다 화면을 옮겨 한 곳씩 찍힌 문서로 바꿔 끼움
 async function kdSealAnim(st){
-  const occ=[...st.pick].sort((a,b)=>a-b),title=String(heDoc?.name||'').replace(/\.hwpx?$/i,''),wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const occ=[...st.pick].sort((a,b)=>a-b),wait=ms=>new Promise(r=>setTimeout(r,ms));
   // 한 곳씩 더 찍힌 문서들을 미리 받아 둠 (1곳, 1~2곳, …)
   const outs=await Promise.all(occ.map((_,k)=>kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ.slice(0,k+1)})));
-  const spot=n=>window.sdt.hwp('spotOn',{n,anchor:st.anchor,title,timeout:20000}).catch(e=>{spotErr=String(e.message||e).replace(/^Error invoking remote method 'hwp': (Error: )?/,'');return null;});
+  const spot=n=>window.sdt.hwp('findNth',{n,text:st.anchor,timeout:20000}).catch(()=>null);
   const toBlob=b=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
-  const hadSave=!!heSaveT,keepDoc=heDoc?{...heDoc}:null;heAutoSave(false);kdSealBusy=true;let spotErr='';
+  const hadSave=!!heSaveT,keepDoc=heDoc?{...heDoc}:null;heAutoSave(false);kdSealBusy=true;
   try{
     for(let k=0;k<occ.length;k++){
       st.anim=`${k+1}/${occ.length}`;kdSealModal();
@@ -6680,8 +6680,8 @@ async function kdSealAnim(st){
       else{if(keepDoc&&(!heDoc||heDoc.key!==plHanKey()))heDoc={...keepDoc,key:plHanKey()};await plDeliver(toBlob(outs[k].b64),st.doc.name,true);}
       await spot(occ[k]);await wait(900);
     }
-  }finally{try{await window.sdt.hwp('spotOff',{timeout:8000});}catch(e){}kdSealBusy=false;if(hadSave)heAutoSave(true);}
-  kdSealClose();try{await heSave();}catch(e){}ttpToast(spotErr?'날인했어요 (조명: '+spotErr+')':'날인했어요',true);
+  }finally{kdSealBusy=false;if(hadSave)heAutoSave(true);}
+  kdSealClose();try{await heSave();}catch(e){}ttpToast('날인했어요',true);
 }
 
 // ===== 결과보고서 (계획안 → 결과보고서 한 세트) =====

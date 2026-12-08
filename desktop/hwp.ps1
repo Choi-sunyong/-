@@ -208,41 +208,6 @@ function Get-Hwp {
   $script:hwp = $h
   return $h
 }
-# 날인 조명: 한글 화면을 어둡게 덮고 (인) 자리만 밝게 뚫어 둠. 클릭은 아래로 통과, 화면 캡처에는 안 잡힘
-function Ensure-SpotType {
-  if ('SdtSpot' -as [type]) { return }
-  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
-using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-using System.Windows.Forms;
-public class SdtSpot : Form {
-  [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
-  public SdtSpot() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Color.Black; TopMost = true; Opacity = 0; }
-  protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x00000080 | 0x00000020 | 0x00000008; return c; } }
-  protected override bool ShowWithoutActivation { get { return true; } }
-  public static Bitmap Grab(int x, int y, int w, int h) { Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppArgb); using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); } return b; }
-  // 두 화면의 다른 곳(고른 글 표시)을 감싸는 네모: [왼, 위, 오른, 아래] 또는 null
-  public static int[] Diff(Bitmap a, Bitmap b) {
-    int w = Math.Min(a.Width, b.Width), h = Math.Min(a.Height, b.Height);
-    BitmapData da = a.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-    BitmapData db = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-    int l = w, t = h, r = -1, bt = -1;
-    try {
-      int[] ra = new int[w], rb = new int[w];
-      for (int y = 0; y < h; y++) {
-        Marshal.Copy(da.Scan0 + y * da.Stride, ra, 0, w); Marshal.Copy(db.Scan0 + y * db.Stride, rb, 0, w);
-        for (int x = 0; x < w; x++) if (ra[x] != rb[x]) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > bt) bt = y; }
-      }
-    } finally { a.UnlockBits(da); b.UnlockBits(db); }
-    if (r < 0) return null;
-    return new int[] { l, t, r, bt };
-  }
-}
-"@
-}
 function Reply($id, $ok, $result, $err) {
   $o = [ordered]@{ id = $id; ok = $ok }
   if ($ok) { $o.result = $result } else { $o.error = "$err" }
@@ -1098,51 +1063,16 @@ public static class SdtIco{
       if ($mod) { [void]$h.Save($true) }
       Reply $m.id $true @{ saved = $mod } $null
     }
-    'spotOn' {
-      # n번째 (인)을 찾아 화면을 그 자리로 옮기고, 그 자리만 밝게 남기고 한글 화면을 어둡게
-      Ensure-SpotType
-      $w = $script:embedded; if ($w -eq [IntPtr]::Zero -or -not [SdtWin]::IsWindow($w)) { $w = Get-HwpWindow $m.title }
-      if ($w -eq [IntPtr]::Zero) { Reply $m.id $false $null '한글 창을 찾지 못했어요.'; return }
+    'findNth' {
+      # n번째 글(예: (인))을 찾아 한글 화면을 그 자리로 옮김 (고른 표시는 풂)
       $found = $false
       try { [void]$h.MovePos(2, 0, 0); $act = $h.HAction; $p = $h.HParameterSet.HFindReplace
         for ($k = 0; $k -le [int]$m.n; $k++) {
-          [void]$act.GetDefault('ForwardFind', $p.HSet); $p.FindString = [string]$m.anchor; $p.IgnoreMessage = 1; $p.Direction = 0; $p.MatchCase = 1; $p.FindRegExp = 0
+          [void]$act.GetDefault('ForwardFind', $p.HSet); $p.FindString = [string]$m.text; $p.IgnoreMessage = 1; $p.Direction = 0; $p.MatchCase = 1; $p.FindRegExp = 0
           $found = [bool]$act.Execute('ForwardFind', $p.HSet); if (-not $found) { break }
         } } catch { $found = $false }
-      if (-not $found) { Reply $m.id $false $null '날인 자리를 찾지 못했어요.'; return }
-      $rc = New-Object SdtWin+RC; [void][SdtWin]::GetWindowRect($w, [ref]$rc)
-      $sw = $rc.R - $rc.L; $sh = $rc.B - $rc.T
-      $sp = $script:spot
-      if (-not $sp -or $sp.IsDisposed) {
-        $sp = New-Object SdtSpot; $sp.Bounds = New-Object System.Drawing.Rectangle($rc.L, $rc.T, $sw, $sh); $sp.Show()
-        [void][SdtSpot]::SetWindowDisplayAffinity($sp.Handle, 0x11); $script:spot = $sp
-      } else { $sp.Bounds = New-Object System.Drawing.Rectangle($rc.L, $rc.T, $sw, $sh) }
-      [System.Windows.Forms.Application]::DoEvents()
-      # 골라 둔 화면과 고르기를 푼 화면을 비교해 (인) 자리를 알아냄
-      Start-Sleep -Milliseconds 180
-      $b1 = [SdtSpot]::Grab($rc.L, $rc.T, $sw, $sh)
-      try { [void]$h.Run('Cancel') } catch {}
-      Start-Sleep -Milliseconds 180
-      $b2 = [SdtSpot]::Grab($rc.L, $rc.T, $sw, $sh)
-      $d = [SdtSpot]::Diff($b1, $b2); $b1.Dispose(); $b2.Dispose()
-      $full = New-Object System.Drawing.Region (New-Object System.Drawing.Rectangle(0, 0, $sw, $sh))
-      if ($d) {
-        $cx = ($d[0] + $d[2]) / 2; $cy = ($d[1] + $d[3]) / 2; $s = [Math]::Max(90, [Math]::Max($d[2] - $d[0], $d[3] - $d[1]) + 60)
-        $full.Exclude((New-Object System.Drawing.Rectangle([int]($cx - $s / 2), [int]($cy - $s / 2), [int]$s, [int]$s)))
-      }
-      $sp.Region = $full
-      for ($o = [double]$sp.Opacity; $o -lt 0.62; $o += 0.08) { $sp.Opacity = [Math]::Min(0.62, $o + 0.08); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 16 }
-      [System.Windows.Forms.Application]::DoEvents()
-      Reply $m.id $true @{ hole = ($null -ne $d) } $null
-    }
-    'spotOff' {
-      $sp = $script:spot
-      if ($sp -and -not $sp.IsDisposed) {
-        for ($o = [double]$sp.Opacity; $o -gt 0; $o -= 0.08) { $sp.Opacity = [Math]::Max(0, $o - 0.08); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 16 }
-        $sp.Close(); $sp.Dispose()
-      }
-      $script:spot = $null
-      Reply $m.id $true @{} $null
+      if ($found) { try { [void]$h.Run('Cancel') } catch {} }
+      Reply $m.id $true @{ ok = $found } $null
     }
     default  { Reply $m.id $false $null "모르는 명령: $($m.cmd)" }
   }

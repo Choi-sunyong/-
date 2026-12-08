@@ -1101,6 +1101,29 @@ public static class SdtIco{
       [void]$h.SetPos($lt, $pt, $ot)
       Reply $m.id $true @{ ok = $true } $null
     }
+    'pageFit' {
+      # 쪽 수와 마지막 쪽 줄 수. fix면 마지막 쪽이 몇 줄뿐일 때 줄 간격을 조금씩(최대 3번) 줄여 앞 쪽으로 당김. 쪽이 안 줄면 되돌림
+      function Last-Lines($h) {
+        [void]$h.MovePos(3, 0, 0)
+        $sc = 0; $sn = 0; $pg = 0; $col = 0; $ln = 0; $ps2 = 0; $ov = 0; $cn = ''
+        try { [void]$h.KeyIndicator([ref]$sc, [ref]$sn, [ref]$pg, [ref]$col, [ref]$ln, [ref]$ps2, [ref]$ov, [ref]$cn) } catch { $ln = -1 }
+        return [int]$ln
+      }
+      $l0 = 0; $p0 = 0; $o0 = 0; $h.GetPos([ref]$l0, [ref]$p0, [ref]$o0)
+      $pages = [int]$h.PageCount; $lines = Last-Lines $h; $fixed = $false; $steps = 0
+      if ($m.fix -and $pages -gt 1 -and $lines -ge 0 -and $lines -le [int]("0$($m.max)" -replace '^0$', '4')) {
+        for ($i = 0; $i -lt 3; $i++) {
+          [void]$h.Run('SelectAll'); $ok = $false; try { $ok = [bool]$h.Run('ParagraphShapeDecreaseLineSpacing') } catch {}; [void]$h.Run('Cancel')
+          if (-not $ok) { break }
+          $steps++
+          if ([int]$h.PageCount -lt $pages) { $fixed = $true; break }
+        }
+        if (-not $fixed) { for ($i = 0; $i -lt $steps; $i++) { try { [void]$h.Run('Undo') } catch {} } }
+        $pages2 = [int]$h.PageCount; $lines = Last-Lines $h; $pages = $pages2
+      }
+      try { [void]$h.SetPos($l0, $p0, $o0) } catch {}
+      Reply $m.id $true @{ pages = $pages; lastLines = $lines; fixed = $fixed; steps = $steps } $null
+    }
     'stampAt' {
       # n번째 글(예: (인)) 자리에 도장 그림을 바로 넣음 (문서를 다시 열지 않아 화면이 깜빡이지 않음). 위치·크기는 kordoc이 계산한 값
       $found = $false

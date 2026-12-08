@@ -232,7 +232,7 @@ function coach(issues){
  }
 }
 
-let leaveTop=0,sm=null,hold={k:'',n:0},topY=Infinity,botY=0,repFlags={},prevEl=null,prevT=0,fastN=0,topHold=0;
+let toldPartial=false,leaveTop=0,sm=null,hold={k:'',n:0},topY=Infinity,botY=0,repFlags={},prevEl=null,prevT=0,fastN=0,topHold=0;
 function steady(k){if(hold.k===k)hold.n++;else hold={k,n:1};return hold.n>=3}
 
 const PART={s:'어깨',e:'팔꿈치',w:'손목',h:'엉덩이',k:'무릎',a:'발'};
@@ -241,36 +241,37 @@ function analyze(lm){
  const S=pick(lm),V=k=>lm[S[k]].visibility||0;
  // 발이 화면 밖이면 무릎까지로 판정
  let fk=knee?'k':'a';if(fk==='a'&&V('a')<.4&&V('k')>=.4)fk='k';
- const need={s:.5,h:.5,e:.35,w:.3,[fk]:.4};
+ const partial=V(fk)<.4; // 다리가 화면 밖: 상체만으로 개수·깊이·속도 판정
+ const need=partial?{s:.45,h:.45,e:.3,w:.25}:{s:.5,h:.5,e:.35,w:.3,[fk]:.4};
  const miss=Object.keys(need).filter(k=>V(k)<need[k]);
  if(miss.length){sm=null;why=miss.map(k=>PART[k]).join('·')+'이(가) 안 보여요';return null}
  const P=k=>lm[S[k]];
  const vw=v.videoWidth||1,vh=v.videoHeight||1,sc=p=>({x:p.x*vw,y:p.y*vh});
- const s2=sc(P('s')),e2=sc(P('e')),w2=sc(P('w')),h2=sc(P('h')),f2=sc(P(fk)),k2=sc(P('k')),a2=sc(P('a')),ear=sc(P('ear'));
+ const s2=sc(P('s')),e2=sc(P('e')),w2=sc(P('w')),h2=sc(P('h')),f2=partial?(()=>{const a=sc(P('s')),b=sc(P('h'));return {x:b.x+(b.x-a.x)*1.6,y:b.y+(b.y-a.y)*1.6}})():sc(P(fk)),k2=sc(P('k')),a2=sc(P('a')),ear=sc(P('ear'));
  // 화면 방향과 상관없이 판정: 휴대폰을 눕혀 세우면 영상이 90도 돌아가 들어오기 때문
  // 바닥 방향 d = 어깨→손목, 몸 방향 u = 발→어깨
  const bodyLen=Math.hypot(s2.x-f2.x,s2.y-f2.y)||1,torso=Math.hypot(h2.x-s2.x,h2.y-s2.y)||1;
  const ux=(s2.x-f2.x)/bodyLen,uy=(s2.y-f2.y)/bodyLen;
  const sw=Math.hypot(w2.x-s2.x,w2.y-s2.y)||1,dx=(w2.x-s2.x)/sw,dy=(w2.y-s2.y)/sw;
  const armToBody=Math.acos(Math.max(-1,Math.min(1,dx*ux+dy*uy)))*180/Math.PI; // 엎드리면 약 90°, 서 있으면 약 180°
- const body=ang(s2,h2,f2);
- const plank=body>125&&armToBody>45&&armToBody<135;
+ const body=partial?180:ang(s2,h2,f2);
+ const plank=body>125&&armToBody>40&&armToBody<140;
  // 엉덩이가 어깨-발 선에서 바닥 쪽(+)/천장 쪽(-)으로 얼마나 벗어났는지 (몸 길이 대비)
  const t=Math.max(0,Math.min(1,((h2.x-f2.x)*ux+(h2.y-f2.y)*uy)/bodyLen));
  const lx=f2.x+ux*bodyLen*t,ly=f2.y+uy*bodyLen*t;
- const off=((h2.x-lx)*dx+(h2.y-ly)*dy)/bodyLen;
+ const off=partial?0:((h2.x-lx)*dx+(h2.y-ly)*dy)/bodyLen;
  // 머리: 엉덩이→어깨 선을 연장한 곳에서 귀가 바닥 쪽(+)/천장 쪽(-)
  let head=null;
  if((P('ear').visibility||0)>.5){const tx=(s2.x-h2.x)/torso,ty=(s2.y-h2.y)/torso;const along=(ear.x-s2.x)*tx+(ear.y-s2.y)*ty;
   head=((ear.x-(s2.x+tx*along))*dx+(ear.y-(s2.y+ty*along))*dy)/torso}
  const hand=((w2.x-s2.x)*ux+(w2.y-s2.y)*uy)/torso;
- const legOk=!knee&&fk==='a'&&(P('k').visibility||0)>.5&&(P('a').visibility||0)>.5;
+ const legOk=!partial&&!knee&&fk==='a'&&(P('k').visibility||0)>.5&&(P('a').visibility||0)>.5;
  // y: 어깨가 바닥(손) 쪽으로 내려갈수록 커지는 값
  const raw={elbow:ang(s2,e2,w2),body,off,y:-sw,torso,hand,
   head:head==null?0:head,leg:legOk?ang(h2,k2,a2):180};
  if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4;
  if(!plank)why=body<=125?'몸이 일자로 안 보여요':'팔이 바닥을 짚은 모습이 안 보여요';
- return {S,fk,plank,hasHead:head!=null,legOk,...sm};
+ return {S,fk,partial,plank,hasHead:head!=null,legOk,...sm};
 }
 
 function step(r){
@@ -281,8 +282,10 @@ function step(r){
  const phase=state==='up'?'top':state==='going'?'down':'bottom';
 
  // 1) 몸통 일직선
+ if(r.partial&&!toldPartial&&performance.now()-lastSpeak>3000){toldPartial=true;speak('다리가 화면에 안 나와서 허리는 못 봐요. 개수와 깊이만 볼게요. 휴대폰을 2미터쯤 떨어뜨리면 다 봐 드려요','bad')}
  const offCm=Math.abs(r.off)*BODYCM;
- if(r.body<LINE&&offCm>=4){
+ if(r.partial)setChk('cBody','몸통','다리 안 보임',null);
+ else if(r.body<LINE&&offCm>=4){
   if(r.off>0){setChk('cBody','몸통','허리 처짐 '+cm(offCm)+'cm',false,(r.body-130)/50,[(LINE-130)/50,1]);
    issues.push({id:'sag',pri:1,say:'허리가 약 '+cm(offCm)+'센티 처졌어요. 배꼽을 등 쪽으로 당기고 엉덩이에 힘 주세요'})}
   else{setChk('cBody','몸통','엉덩이 들림 '+cm(offCm)+'cm',false,(r.body-130)/50,[(LINE-130)/50,1]);
@@ -447,7 +450,7 @@ async function start(){
   $('go').textContent='카메라 켜는 중…';await openCam();
   await loadModel();
   $('start').style.display='none';$('sum').style.display='none';
-  clearChk();running=true;startedAt=performance.now();noBody=0;notPlankN=0;errN=0;lockScreen();speak('준비됐어요. 엎드려서 시작하세요');requestAnimationFrame(loop);
+  clearChk();running=true;toldPartial=false;startedAt=performance.now();noBody=0;notPlankN=0;errN=0;lockScreen();speak('준비됐어요. 엎드려서 시작하세요');requestAnimationFrame(loop);
  }catch(e){
   stopCam();$('go').textContent='다시 시도';$('go').disabled=false;err.hidden=false;
   const m={NotAllowedError:'카메라 권한이 막혀 있어요. 브라우저 설정에서 이 사이트의 카메라를 허용해 주세요.',NotFoundError:'카메라를 찾지 못했어요.',NotReadableError:'다른 앱이 카메라를 쓰고 있어요. 그 앱을 닫고 다시 시도해 주세요.',OverconstrainedError:'이 카메라를 열 수 없어요. 카메라 전환 후 다시 시도해 주세요.',Insecure:'https 주소에서만 카메라를 쓸 수 있어요.'};

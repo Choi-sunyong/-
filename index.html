@@ -4998,8 +4998,8 @@ async function pfPolishBlob(blob){
     const res=await out.generateAsync({type:'blob',mimeType:'application/hwp+zip',compression:'DEFLATE'});res._changed=true;return res;
   }catch(e){console.warn('다듬기 실패',e);return blob;}
 }
-async function plDeliver(blob,name,live){
-  if(/\.hwpx$/i.test(String(name||'')))blob=await pfPolishBlob(blob);
+async function plDeliver(blob,name,live,raw){
+  if(!raw&&/\.hwpx$/i.test(String(name||'')))blob=await pfPolishBlob(blob);
   if(kdCapture&&!live){const c=kdCapture;kdCapture=null;c({blob,name});return;} // 날인: 내려받지 않고 받아 감
   if(SDT){
     // 다른 문서로 넘어간 뒤 늦게 끝난 고침이 새 문서 자리에 엉뚱한 문서를 저장하지 않게
@@ -5473,6 +5473,9 @@ async function hanChat(q,pics=[]){
   try{
     if(!pics.length&&/사진/.test(q)&&/(크게|키워|키우|확대)/.test(q)){heProg('사진 키우는 중...');const sn=await window.sdt.hwp('snap',{timeout:60000});const r0=await pfPicsBig(sn.b64);
       if(r0.n){await plDeliver(r0.blob,`${plFormTitle(plStage)}.hwpx`,true);await heSave();}clear();heBusy=false;heSay('ai',r0.n?`사진 ${r0.n}장을 칸에 맞게 키웠어요.`:'키울 사진을 찾지 못했어요.');return;}
+    // 빈 문서에 새로 쓰거나 '디자인'해서 만들어 달라면: 한글 고수 엔진으로 디자인된 문서를 새로 만듦
+    {let cur='';try{cur=String((await window.sdt.hwp('text',{timeout:30000}))?.text||'').trim();}catch(e){}
+      if(!pics.length&&(!cur||(/디자인|한글\s*고수/.test(q)&&/(만들|짜|바꿔|다시)/.test(q)))){const rep=await hanGosu(q,cur);clear();heBusy=false;heSay('ai',rep);return;}}
     hanActsQ=[];const r=await hanRound(q,undefined,pics);const ra=await hanRunActs();r.n=(r.n||0)+ra.ok;
     let rep=r.rep||(r.n?'썼어요.':(r.ask?.length?'':'바꿀 곳을 찾지 못했어요.'));if(ra.bad)rep+=` (표·서식 ${ra.bad}건 실패)`;
     // 가정통신문은 한 장: 넘치면 덧붙인 글을 줄여서 다시 (최대 3번)
@@ -6758,6 +6761,46 @@ async function hckRun(fix){
     clear();heBusy=false;heSay('ai',L.join('\n'));
   }catch(e){clear();heBusy=false;heSay('ai','오류: '+(e.message||e));}
   finally{hckBusy=false;heBusy=false;heRender();}
+}
+
+// ===== 한글 고수(hangeul-gosu, MIT) 엔진으로 디자인된 문서 만들기: AI가 JSON 설계서를 쓰고 서버(api/gosu.py)가 hwpx로 만듦 =====
+let gosuParts=null;
+async function gosuCall(op,payload={}){
+  const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)throw new Error('로그인이 필요해요.');
+  const r=await fetch('/api/gosu',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({op,...payload})});
+  let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j?.error||('문서 엔진 오류 '+r.status));return j;}
+async function hanGosu(q,cur){
+  heProg('문서 설계 중...');
+  if(!gosuParts)gosuParts=await gosuCall('parts');
+  const src=plFormSource(plStage),refs=plRefsText();
+  const sys=`한국 학교·공공기관의 한글 문서를 디자인해서 만드는 설계자입니다. 아래 "설계서 꼴"과 "부품 목록"으로 JSON 설계서 하나만 답합니다(설명·마크다운 없이).
+- 요청한 문서 종류에 맞게 preset을 고름: 계획서·공문·기관 보고서는 formal, 결과 보고서는 refined, 가정통신문·행사 안내·소식지는 casual. theme은 이름 하나
+- 보고서·계획서는 결재란(approval), 제목(heading), 개요(keyvalue), 요지(summary), 번호 절(section)과 숫자 타일(tiles)·막대(bars)·일정(gantt)·카드(cards)·표(table) 등 부품을 내용에 맞게 골라 씀. 같은 부품만 되풀이하지 않음
+- 가정통신문은 반드시 A4 한 장
+- 메모·참고 파일·대화·지금 문서에 없는 숫자·날짜·이름·금액은 지어내지 않고 "[[○○]]"로 둠
+- 부품 인자 꼴(목록 안 칸 수, 튜플 순서)을 부품 목록 그대로 지킴. 없는 부품을 쓰지 않음. images 열쇠는 쓰지 않음
+- 맨 위에 "title"(파일 이름으로 쓸 문서 제목)과 "reply"(무엇을 만들었는지 한두 문장, 존댓말)를 함께 넣음
+
+[설계서 꼴]
+${gosuParts.spec}
+
+[부품 목록]
+${gosuParts.parts}`;
+  const prompt=`${cur?`지금 문서 내용(참고):\n${cur.slice(0,30000)}\n\n`:''}메모·작성 내용:\n${String(src||'').slice(0,12000)}${refs?`\n\n${refs.slice(0,20000)}`:''}\n\n이전 대화:\n${heLog.slice(-10,-1).filter(m=>!m.prog).map(m=>(m.who==='me'?'교사: ':'AI: ')+m.text).join('\n')}\n\n지금 요청: ${q}`;
+  let spec=null,err='',b64='';
+  for(let t=0;t<3&&!b64;t++){
+    heProg(t?'설계서 고치는 중...':'AI가 설계하는 중...');
+    const raw=await attClaude(sys,t?`${prompt}\n\n앞 설계서:\n${JSON.stringify(spec).slice(0,40000)}\n\n만들다 난 오류(이 부분을 고친 설계서 전체를 다시 답함): ${err}`:prompt,16000);
+    try{spec=attParseJSON(String(raw));}catch(e){err='JSON을 읽지 못함: '+(e.message||e);continue;}
+    heProg('한글 문서 만드는 중...');
+    try{b64=(await gosuCall('build',{spec}))?.b64||'';}catch(e){err=String(e.message||e);}
+  }
+  if(!b64)throw new Error('문서를 만들지 못했어요. ('+err.slice(0,200)+')');
+  const title=String(spec?.title||plFormTitle(plStage)||'문서').replace(/[\\/:*?"<>|]/g,' ').trim()||'문서';
+  heProg('한글에서 여는 중...');
+  await plDeliver(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'application/hwp+zip'}),title+'.hwpx',false,true);
+  if(plCur&&!plCur.name){plCur.name=title;plSaveSoon();}
+  return String(spec?.reply||'').trim()||'만들었어요.';
 }
 
 // ===== 결과보고서 (계획안 → 결과보고서 한 세트) =====

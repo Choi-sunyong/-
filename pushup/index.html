@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>푸쉬업 실시간 코치</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--red:#ff4a2b;--ink:#1d120c;--ok:#2bd17e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+.stage{position:fixed;inset:0}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+video{opacity:.85}
+.hud{position:absolute;left:0;right:0;top:0;padding:max(14px,env(safe-area-inset-top)) 16px 0;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.count{font-family:"Black Han Sans",sans-serif;font-size:clamp(84px,24vw,160px);line-height:.9;text-shadow:0 4px 20px rgba(0,0,0,.6)}
+.count small{font-size:.3em;opacity:.8}
+.pill{background:rgba(0,0,0,.55);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700}
+.cue{position:absolute;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));text-align:center;font-family:"Black Han Sans",sans-serif;font-size:clamp(28px,8vw,48px);line-height:1.15;text-shadow:0 3px 14px rgba(0,0,0,.8);transition:color .2s}
+.cue.bad{color:#ffd23f}.cue.good{color:var(--ok)}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:12px 16px max(12px,env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;flex-wrap:wrap;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;min-height:48px;padding:0 18px;cursor:pointer;background:rgba(255,255,255,.18);color:#fff}
+button.main{background:var(--red)}
+.start{position:absolute;inset:0;display:grid;place-content:center;gap:16px;padding:24px;text-align:center;background:var(--red)}
+.start h1{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:clamp(36px,10vw,56px);margin:0;line-height:1.05}
+.start ol{text-align:left;max-width:420px;margin:0 auto;padding-left:1.2em}
+.start button{background:#fff;color:var(--red);font-size:22px;min-height:64px}
+.start .err{color:#fff;background:rgba(0,0,0,.3);border-radius:12px;padding:10px}
+.sum{position:absolute;inset:0;display:none;place-content:center;gap:12px;text-align:center;padding:24px;background:rgba(0,0,0,.85)}
+.sum b{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:72px;color:var(--red);line-height:1}
+.sum ul{text-align:left;max-width:380px;margin:0 auto}
+</style>
+</head>
+<body>
+<div class="stage">
+ <video id="v" playsinline muted autoplay></video>
+ <canvas id="c"></canvas>
+ <div class="hud">
+  <div class="count"><span id="n">0</span><small id="tg"> / 30</small></div>
+  <div style="display:grid;gap:6px;justify-items:end"><span class="pill" id="side">자세 찾는 중</span><span class="pill" id="line">몸통 —</span></div>
+ </div>
+ <div class="cue" id="cue"></div>
+ <div class="bar">
+  <button id="knee">무릎 푸쉬업: 끔</button>
+  <button id="mute">소리: 켬</button>
+  <button id="reset">0으로</button>
+  <button class="main" id="end">끝내기</button>
+ </div>
+ <div class="sum" id="sum">
+  <div>오늘 한 개수</div><b id="sn">0</b>
+  <ul id="sl"></ul>
+  <p>트래커 앱에 이 개수를 더해 주세요.</p>
+  <button class="main" id="again">이어서 하기</button>
+ </div>
+ <div class="start" id="start">
+  <h1>푸쉬업<br>실시간 코치</h1>
+  <ol>
+   <li>휴대폰을 몸 <b>옆쪽</b> 1.5~2m 바닥에 세워요 (화면이 나를 보게).</li>
+   <li>머리부터 발끝까지 화면에 다 들어오게 해요.</li>
+   <li>시작을 누르고 엎드리면 개수를 세고 자세를 말로 알려줘요.</li>
+  </ol>
+  <button id="go">시작</button>
+  <div class="err" id="err" hidden></div>
+ </div>
+</div>
+
+<script type="module">
+const V='0.10.14';
+const $=id=>document.getElementById(id);
+const v=$('v'),c=$('c'),x=c.getContext('2d');
+let pose=null,knee=false,muted=false,count=0,target=30;
+let state='up',minAng=180,downAt=0,lastSay=0,lastCue='',goodReps=0;
+const faults={sag:0,pike:0,shallow:0,fast:0};
+
+// ---- voice
+function say(t,force){
+ $('cue').textContent=t;
+ if(muted||!('speechSynthesis' in window))return;
+ const now=performance.now();
+ if(!force&&(now-lastSay<2200||t===lastCue))return;
+ lastSay=now;lastCue=t;speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=1.15;speechSynthesis.speak(u);
+}
+function cue(t,kind){$('cue').className='cue '+(kind||'');say(t,kind==='count')}
+
+// ---- geometry
+const ang=(a,b,c2)=>{const ab=Math.atan2(a.y-b.y,a.x-b.x),cb=Math.atan2(c2.y-b.y,c2.x-b.x);let d=Math.abs((ab-cb)*180/Math.PI);return d>180?360-d:d};
+// 엉덩이가 어깨-발 선보다 아래(+)인지 위(-)인지: 화면 y는 아래로 증가
+function hipOffset(s,h,f){const t=(h.x-s.x)/((f.x-s.x)||1e-6);const ly=s.y+(f.y-s.y)*Math.max(0,Math.min(1,t));const len=Math.hypot(f.x-s.x,f.y-s.y)||1;return (h.y-ly)/len}
+
+const L={s:11,e:13,w:15,h:23,k:25,a:27},R={s:12,e:14,w:16,h:24,k:26,a:28};
+function pick(lm){const vis=o=>['s','e','w','h','a'].reduce((t,k)=>t+(lm[o[k]].visibility||0),0);return vis(L)>=vis(R)?L:R}
+
+function analyze(lm){
+ const S=pick(lm),P=k=>lm[S[k]];
+ const vis=['s','e','w','h'].every(k=>(P(k).visibility||0)>.5);
+ if(!vis){$('side').textContent='몸이 다 안 보여요';return null}
+ $('side').textContent=(S===L?'왼쪽':'오른쪽')+' 옆모습';
+ const foot=knee?P('k'):P('a');
+ const elbow=ang(P('s'),P('e'),P('w'));
+ const body=ang(P('s'),P('h'),foot);
+ const off=hipOffset(P('s'),P('h'),foot);
+ return {S,elbow,body,off,foot};
+}
+
+function step(r){
+ const t=performance.now();
+ // 몸통 판정 (내려갔다 올라오는 중에만)
+ let lineBad=null;
+ if(r.body<160){lineBad=r.off>0?'sag':'pike'}
+ $('line').textContent='몸통 '+Math.round(r.body)+'°';
+ if(state==='up'&&r.elbow<140){state='going';minAng=r.elbow;downAt=t}
+ if(state!=='up'){
+  minAng=Math.min(minAng,r.elbow);
+  if(lineBad){faults[lineBad]++;cue(lineBad==='sag'?'배에 힘! 엉덩이 올려요':'엉덩이 내려요, 일자로','bad')}
+  if(state==='going'&&r.elbow<100){state='down';
+   if(t-downAt<700){faults.fast++;cue('천천히 내려가요','bad')}}
+  if(r.elbow>155){
+   if(state==='down'){count++;$('n').textContent=count;
+    const clean=minAng<100;if(clean&&!lineBad)goodReps++;
+    if(count===target)cue(target+'개 달성! 최고예요','count');
+    else cue(String(count),'count');
+   }else{faults.shallow++;cue('더 깊이 내려가요','bad')}
+   state='up';minAng=180;
+  }
+ }
+ return lineBad;
+}
+
+function draw(lm,r,bad){
+ c.width=v.videoWidth;c.height=v.videoHeight;x.clearRect(0,0,c.width,c.height);
+ if(!r)return;const P=i=>({x:lm[i].x*c.width,y:lm[i].y*c.height});
+ const S=r.S,chain=[S.w,S.e,S.s,S.h,knee?S.k:S.a];
+ x.lineWidth=Math.max(6,c.width/90);x.lineCap='round';
+ x.strokeStyle=bad?'#ffd23f':'#2bd17e';
+ x.beginPath();chain.forEach((i,j)=>{const p=P(i);j?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y)});x.stroke();
+ // 기준선 어깨-발
+ const a=P(S.s),b=P(knee?S.k:S.a);x.setLineDash([12,10]);x.lineWidth=3;x.strokeStyle='rgba(255,255,255,.7)';
+ x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();x.setLineDash([]);
+ chain.forEach(i=>{const p=P(i);x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,x.lineWidth*3,0,7);x.fill()});
+}
+
+let lastT=-1;
+function loop(){
+ if(pose&&v.readyState>=2&&v.currentTime!==lastT){
+  lastT=v.currentTime;
+  const res=pose.detectForVideo(v,performance.now());
+  const lm=res.landmarks&&res.landmarks[0];
+  if(lm){const r=analyze(lm);const bad=r?step(r):null;draw(lm,r,bad)}
+  else{x.clearRect(0,0,c.width,c.height);$('side').textContent='사람을 찾는 중'}
+ }
+ requestAnimationFrame(loop);
+}
+
+$('go').onclick=async()=>{
+ const err=$('err');err.hidden=true;$('go').textContent='준비 중…';
+ say('준비 완료',true);
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+  v.srcObject=st;await v.play();
+  const {FilesetResolver,PoseLandmarker}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/vision_bundle.mjs`);
+  const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/wasm`);
+  const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:1});
+  try{pose=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){pose=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
+  $('start').style.display='none';cue('엎드려서 시작하세요');loop();
+ }catch(e){
+  $('go').textContent='다시 시도';err.hidden=false;
+  err.textContent=e&&e.name==='NotAllowedError'?'카메라 권한을 허용해 주세요.':'시작하지 못했어요: '+(e&&e.message||e);
+ }
+};
+$('knee').onclick=()=>{knee=!knee;$('knee').textContent='무릎 푸쉬업: '+(knee?'켬':'끔')};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent='소리: '+(muted?'끔':'켬');if(muted)speechSynthesis.cancel()};
+$('reset').onclick=()=>{count=0;goodReps=0;for(const k in faults)faults[k]=0;$('n').textContent=0};
+$('end').onclick=()=>{
+ $('sn').textContent=count;
+ const tips=[];
+ if(count)tips.push('깔끔한 자세: '+goodReps+' / '+count+'개');
+ if(faults.sag)tips.push('허리 처짐이 자주 나왔어요 → 배·엉덩이에 힘');
+ if(faults.pike)tips.push('엉덩이가 들렸어요 → 어깨부터 발까지 일자로');
+ if(faults.shallow)tips.push('덜 내려간 동작 '+faults.shallow+'번 → 가슴을 손잡이 높이까지');
+ if(faults.fast)tips.push('너무 빨리 내려간 동작 '+faults.fast+'번 → 2초 동안 내려가기');
+ if(!tips.length)tips.push('자세가 안정적이었어요!');
+ $('sl').innerHTML='';tips.forEach(t=>{const li=document.createElement('li');li.textContent=t;$('sl').appendChild(li)});
+ $('sum').style.display='grid';say('수고했어요. '+count+'개',true);
+};
+$('again').onclick=()=>$('sum').style.display='none';
+</script>
+</body>
+</html>

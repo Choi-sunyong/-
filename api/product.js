@@ -64,7 +64,18 @@ export default async function handler(req, res) {
   const serviceKey = process.env.SUPABASE_SERVICE_KEY;
   if (!serviceKey) { res.status(500).json({ error: 'server' }); return; }
   if (!(await allowed(req, serviceKey))) { res.status(401).json({ error: 'auth' }); return; }
-  const raw = String(req.query.url || '');
+  let raw = String(req.query.url || '');
+  // G마켓 앱 공유 짧은 링크(link.gmarket.co.kr/AbCd)는 상품 번호가 없어서 실제 주소로 풀어 봄
+  if (/^https?:\/\/link\.gmarket\.co\.kr\/\w+/i.test(raw) && !/goods[cC]ode=\d/.test(raw)) {
+    try {
+      const ac0 = new AbortController(); const t0 = setTimeout(() => ac0.abort(), 6000);
+      const r0 = await fetch(raw, { signal: ac0.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' } });
+      clearTimeout(t0);
+      let fin = String(r0.url || '');
+      if (!/goods[cC]ode=\d|\/vi\/\d|\/product\/\d/.test(fin)) { const b = await r0.text(); const m0 = b.match(/goods[cC]ode=(\d{5,})/) || b.match(/item\.gmarket\.co\.kr\/(?:vi\/)?(?:Item\?goodscode=)?(\d{5,})/i); if (m0) fin = 'https://item.gmarket.co.kr/Item?goodscode=' + m0[1]; }
+      if (fin) raw = fin;
+    } catch (e) {}
+  }
   let id = '', shop = '', url = '';
   let m;
   if (/11st\.co\.kr/i.test(raw) && (m = raw.match(/products\/(?:ma\/|pa\/)?(\d{5,})/))) { shop = 'st'; id = m[1]; url = 'https://www.11st.co.kr/products/' + id; }

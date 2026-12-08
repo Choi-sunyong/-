@@ -326,11 +326,17 @@ async function paOpen(id,quiet){
 function paStuOf(id){return paStu.find(s=>s.id===id)||paAllStu.find(s=>s.id===id)||{id,name:'(명단 없음)',class_name:'',number:''};}
 function paStuLabel(s){const k=paKey(s);return (/^\d{5}$/.test(k)?k+' ':'')+s.name;}
 // 학생 한 명의 신청 → 품목 줄(옵션은 한 줄로 합침, 추가금이 다르면 값마다 따로)
+let paRealNm=(()=>{try{return JSON.parse(localStorage.getItem('pa_realnm')||'{}')||{};}catch(e){return {};}})(),paRealQ=new Set(),paRealT=null;
+// 학생이 직접 적은 품명(간식 1 등) 대신 쇼핑몰 상품명 — 모르는 링크는 받아 와서 다시 그림
+function paRealName(link,nm){if(!link||!/11st|gmarket|gmkt/i.test(link))return nm;if(paRealNm[link])return paRealNm[link];
+  if(!paRealQ.has(link)){paRealQ.add(link);(async()=>{try{const t=(await paSb.auth.getSession()).data.session?.access_token;const r=await fetch('/api/product?url='+encodeURIComponent(link),{headers:t?{Authorization:'Bearer '+t}:{}});const d=await r.json();
+    if(d&&d.ok&&d.name){paRealNm[link]=d.name;try{localStorage.setItem('pa_realnm',JSON.stringify(paRealNm));}catch(e){}clearTimeout(paRealT);paRealT=setTimeout(()=>{if(paCur)paRenderMain();},400);}}catch(e){}})();}
+  return nm;}
 function paLinesOf(sub){
   const a=sub.answers||{},items=a.fields&&Array.isArray(a.fields.items)?a.fields.items:null,out=[];
   const shopOf=u=>/11st/i.test(u)?'11번가':/gmarket|gmkt/i.test(u)?'G마켓':'기타';
   if(!items){(a.rows||[]).forEach(r=>out.push({name:r.name,link:r.link,shop:r.shop||shopOf(r.link||''),unit:r.unit,price:+r.price,qty:+r.qty,opts:{},ship:!!r.ship}));return out;}
-  items.forEach(it=>{const link=it.l||'',shop=shopOf(link),unit=it.u||'개';
+  items.forEach(it0=>{const link=it0.l||'',shop=shopOf(link),unit=it0.u||'개',it=Object.assign({},it0,{nm:paRealName(link,it0.nm)});
     if(it.opts&&it.opts.length){const g={};it.opts.forEach(o=>{const x=+o.x||0;(g[x]=g[x]||{}),g[x][o.n]=(g[x][o.n]||0)+(+o.q||0);});
       Object.keys(g).forEach(x=>{const op=g[x];out.push({name:it.nm,link,shop,unit,price:(+it.p||0)+(+x),qty:Object.values(op).reduce((s,v)=>s+v,0),opts:op});});}
     else out.push({name:it.nm,link,shop,unit,price:+it.p||0,qty:+it.q||0,opts:{}});

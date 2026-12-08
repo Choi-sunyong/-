@@ -14180,7 +14180,7 @@ function renderStudentViewBody(s){
           </div>
           <table style="width:100%;border-collapse:collapse;border-top:2px solid #222;border-bottom:2px solid #222;">
             <tr>
-              <td style="text-align:center;font-weight:700;font-size:13px;padding:8px 6px;border-bottom:1px solid #222;background:#f7f7f5;font-family:inherit;">세부능력 및 특기사항</td>
+              <td style="text-align:center;font-weight:700;font-size:13px;padding:8px 6px;border-bottom:1px solid #222;background:#f7f7f5;font-family:inherit;">${({haengdong:'행동특성 및 종합의견',jayul:'특기사항',dongari:'특기사항',jinro:'특기사항',dokseo:'독서활동상황'})[sec.key]||'세부능력 및 특기사항'}</td>
             </tr>
             <tr>
               <td style="padding:16px 14px;font-size:14px;line-height:1.95;color:#1a1a1a;white-space:pre-wrap;text-align:justify;font-family:inherit;">${escHtml(sec.text)}</td>
@@ -20790,26 +20790,35 @@ function openNeisExcelUpload(){
         const sheetName=wb.SheetNames[0];
         const ws=wb.Sheets[sheetName];
         const range=XLSX.utils.decode_range(ws['!ref']);
-        let colName=-1,colContent=-1;
+        let colName=-1,colContent=-1,neisColArea=-1,neisColClub=-1,neisColGr=-1,neisColBan=-1,neisColNo=-1;
         for(let c=range.s.c;c<=range.e.c;c++){
           const cell=ws[XLSX.utils.encode_cell({r:range.s.r,c})];
-          const v=cell?String(cell.v||''):'';
+          const v=cell?String(cell.v||''):'';const vn=v.replace(/\s/g,'');
           if(v.includes('성명'))colName=c;
-          if(v.includes('세부능력')||v.includes('세부능력및특기사항')||v.replace(/\s/g,'').includes('세부능력및특기사항'))colContent=c;
+          if(v.includes('세부능력')||vn.includes('세부능력및특기사항')||vn==='특기사항')colContent=c;
+          if(vn==='영역구분')neisColArea=c;
+          if(vn.includes('부서명'))neisColClub=c;
+          if(vn==='학년')neisColGr=c;if(vn==='반')neisColBan=c;if(vn==='번호')neisColNo=c;
         }
+        // 창체 특기사항 파일(영역 구분 = 동아리활동_특기사항 등)이면 그 탭·그 동아리 반으로 맞춤 (2026-12-08)
+        const neisCv=(r,c)=>{if(c<0)return '';const x=ws[XLSX.utils.encode_cell({r,c})];return x?String(x.v||'').trim():'';};
+        const neisArea=neisCv(range.s.r+1,neisColArea);
+        if(neisArea){const t=neisArea.includes('동아리')?'dongari':neisArea.includes('자율')?'jayul':neisArea.includes('진로')?'jinro':null;if(t)exportTab=t;}
+        const neisClub=neisCv(range.s.r+1,neisColClub);
+        if(neisClub&&classes.some(c=>c.name===neisClub))exportNeisClass=neisClub;
         if(colName<0||colContent<0){
-          alert('엑셀에서 "성명" 또는 "세부능력 및 특기사항" 열을 찾지 못했어요. 나이스에서 받은 원본 엑셀 파일 그대로 올려주세요.');
+          alert('엑셀에서 "성명" 또는 "특기사항" 열을 찾지 못했어요. 나이스에서 받은 원본 엑셀 파일 그대로 올려주세요.');
           return;
         }
         if(!exportNeisClass){alert('업로드할 파일이 어느 반인지 선택해주세요.');return;}
         const targetClass=classes.find(c=>c.name===exportNeisClass);
         if(!targetClass){alert('선택한 반을 찾을 수 없어요.');return;}
         const nameMap={};
-        const altMap={};
+        const altMap={};const neisNoMap={};
         targetClass.students.forEach(s=>{
           const txt=getExportText(s,exportTab);
           if(!txt)return;
-          nameMap[s.name]=txt;
+          nameMap[s.name]=txt;if(s.number)neisNoMap[String(s.number)]=txt;
           const alt=buildAltRomanName(s.name);
           if(alt)altMap[alt]=txt;
         });
@@ -20818,7 +20827,8 @@ function openNeisExcelUpload(){
           const nameCell=ws[XLSX.utils.encode_cell({r,c:colName})];
           const name=nameCell?String(nameCell.v||'').trim():'';
           if(!name)continue;
-          let txt=nameMap[name];
+          const neisNo=neisColGr>=0&&neisColBan>=0&&neisColNo>=0?String(+neisCv(r,neisColGr)*10000+(+neisCv(r,neisColBan))*100+(+neisCv(r,neisColNo))):'';
+          let txt=(neisNo&&neisNoMap[neisNo])||nameMap[name];
           if(!txt){
             const norm=name.replace(/\s+/g,'').toLowerCase();
             txt=altMap[norm];

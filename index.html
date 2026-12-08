@@ -5582,7 +5582,7 @@ function heEmbedSync(force){
   const cutP=0,hole={};
   if(heQuitting)return;
   // 한글 화면: 한글 창을 싯다르타 창의 자식 창으로 넣음 → 창을 옮겨도 같이 움직임(지연 없음)
-  if(HE_CHILD&&taskView==='plan'){heEmbedOn=true;heChildOn=true;window.sdt.hwp('embedChild',{rx:q.rx,ry:q.ry,w:q.w,h:q.h,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).catch(e=>{heEmbedKey='';heEmbedWait=Date.now()+3000;if(/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heChildOn=false;heDoc=null;heKeep();heRender();}});return;}
+  if(HE_CHILD&&taskView==='plan'){heEmbedOn=true;heChildOn=true;window.sdt.hwp('embedChild',{rx:q.rx,ry:q.ry,w:q.w,h:q.h,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).catch(e=>{heEmbedKey='';heEmbedWait=Date.now()+3000;if(!kdSealBusy&&/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heChildOn=false;heDoc=null;heKeep();heRender();}});return;}
   // 앞 명령이 아직 처리 중이면 쌓지 않고 끝난 뒤 마지막 위치로 한 번만
   if(heEmbedBusy){heEmbedKey='';return;}heEmbedBusy=true;
   heEmbedOn=true;window.sdt.hwp('embed',{...q,...hole,full:taskView==='plan'?1:0,cut:cutP,force:!!force,title:String(heDoc?.name||'').replace(/\.hwpx?$/i,''),timeout:15000}).finally(()=>{heEmbedBusy=false;}).then(res=>{
@@ -5593,7 +5593,7 @@ function heEmbedSync(force){
     box.style.setProperty('--plw',w+'px');try{localStorage.setItem('plSplitL',w);}catch(x){}heEmbedKey='';
   }).catch(e=>{heEmbedKey='';heEmbedWait=Date.now()+3000;
     // 한글이 꺼져 있으면 문서 선택을 풀어 둠 → '파일 열기'로 다시
-    if(/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heDoc=null;heKeep();heRender();}});
+    if(!kdSealBusy&&/찾지 못/.test(String(e.message||e))){heEmbedOn=false;heDoc=null;heKeep();heRender();}});
 }
 async function hePick(){try{const r=await window.sdt.hwp('pick');if(r){if(heEmbedOn){heEmbedOn=false;try{await window.sdt.hwp('unembed',{});}catch(e){}}heDoc=r;heKeep();heLog=[];heUndo=[];heEmbedKey='';heRender();}}catch(e){alert('한글을 열지 못했어요. 한글을 모두 닫고 다시 시도해 주세요.\n('+String(e.message||e).replace(/^Error invoking remote method 'hwp': (Error: )?/,'')+')');}}
 async function heAddRefs(files){for(const f of [...(files||[])]){try{heRefs.push({name:f.name,gem:await attFileBlockGemini(f),cla:await attFileBlock(f)});}catch(e){}}heRender();}
@@ -6580,7 +6580,7 @@ function plExport(){const k=plStage;if(plCur?.forms?.[k])return plFormExport(k);
 
 // ===== 날인: 도장 그림을 한 번 올려 두고, 지금 문서의 (인) 자리에 찍음 (kordoc, api/kordoc.js) =====
 // 도장은 app_kv 'seal_img' = {b64(png)}. PC 프로그램은 한글에 열린 문서에, 웹은 내려받을 한글 파일에 찍음
-let kdCapture=null,kdSealSt=null;
+let kdCapture=null,kdSealSt=null,kdSealBusy=false;
 async function kdStampPick(key='seal_img'){
   const file=await new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/png,image/jpeg';i.onchange=()=>res(i.files?.[0]||null);i.click();});
   if(!file)return null;
@@ -6594,7 +6594,7 @@ async function kdStampPick(key='seal_img'){
 }
 // 지금 문서(한글 파일) 가져오기
 async function kdCurDoc(){
-  if(SDT&&heDoc&&heDoc.key===plHanKey()){const sn=await window.sdt.hwp('snap',{timeout:60000});if(!sn?.b64)throw new Error('한글 문서를 읽지 못했어요.');return{b64:sn.b64,name:String(heDoc.name||'문서.hwpx').replace(/ \([0-9a-z]{4}\)(?=\.hwpx?$)/i,''),live:true};}
+  if(SDT&&heDoc&&heDoc.key===plHanKey()){const nm=heDoc.name;const sn=await window.sdt.hwp('snap',{timeout:60000});if(!sn?.b64)throw new Error('한글 문서를 읽지 못했어요.');return{b64:sn.b64,name:String(nm||'문서.hwpx').replace(/ \([0-9a-z]{4}\)(?=\.hwpx?$)/i,''),live:true};}
   const got=await new Promise((res,rej)=>{kdCapture=res;const t=setTimeout(()=>{if(kdCapture===res){kdCapture=null;rej(new Error('이 문서는 한글 파일로 만들 수 없어요.'));}},90000);Promise.resolve(plExport()).then(()=>setTimeout(()=>{if(kdCapture===res){clearTimeout(t);kdCapture=null;rej(new Error('이 문서는 한글 파일로 만들 수 없어요.'));}},300)).catch(e=>{clearTimeout(t);kdCapture=null;rej(e);});});
   const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(got.blob);});
   return{b64,name:got.name,live:false};
@@ -6669,19 +6669,19 @@ async function kdSealAnim(st){
   const occ=[...st.pick].sort((a,b)=>a-b),title=String(heDoc?.name||'').replace(/\.hwpx?$/i,''),wait=ms=>new Promise(r=>setTimeout(r,ms));
   // 한 곳씩 더 찍힌 문서들을 미리 받아 둠 (1곳, 1~2곳, …)
   const outs=await Promise.all(occ.map((_,k)=>kdCall('seal',{b64:st.doc.b64,image:st.img,ext:'png',anchor:st.anchor,occurrences:occ.slice(0,k+1)})));
-  const spot=n=>window.sdt.hwp('spotOn',{n,anchor:st.anchor,title,timeout:20000}).catch(()=>null);
+  const spot=n=>window.sdt.hwp('spotOn',{n,anchor:st.anchor,title,timeout:20000}).catch(e=>{spotErr=String(e.message||e).replace(/^Error invoking remote method 'hwp': (Error: )?/,'');return null;});
   const toBlob=b=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'application/hwp+zip'});
-  const hadSave=!!heSaveT;heAutoSave(false);
+  const hadSave=!!heSaveT,keepDoc=heDoc?{...heDoc}:null;heAutoSave(false);kdSealBusy=true;let spotErr='';
   try{
     for(let k=0;k<occ.length;k++){
       st.anim=`${k+1}/${occ.length}`;kdSealModal();
       await spot(occ[k]);await wait(650);
       if(k<occ.length-1){const bytes=new Uint8Array(await toBlob(outs[k].b64).arrayBuffer());await window.sdt.hwp('reload',{name:String(st.doc.name).replace(/\.hwpx?$/i,'')+'~'+Date.now().toString(36)+'.hwpx',bytes});}
-      else await plDeliver(toBlob(outs[k].b64),st.doc.name,true);
+      else{if(keepDoc&&(!heDoc||heDoc.key!==plHanKey()))heDoc={...keepDoc,key:plHanKey()};await plDeliver(toBlob(outs[k].b64),st.doc.name,true);}
       await spot(occ[k]);await wait(900);
     }
-  }finally{try{await window.sdt.hwp('spotOff',{timeout:8000});}catch(e){}if(hadSave)heAutoSave(true);}
-  kdSealClose();try{await heSave();}catch(e){}ttpToast('날인했어요',true);
+  }finally{try{await window.sdt.hwp('spotOff',{timeout:8000});}catch(e){}kdSealBusy=false;if(hadSave)heAutoSave(true);}
+  kdSealClose();try{await heSave();}catch(e){}ttpToast(spotErr?'날인했어요 (조명: '+spotErr+')':'날인했어요',true);
 }
 
 // ===== 결과보고서 (계획안 → 결과보고서 한 세트) =====

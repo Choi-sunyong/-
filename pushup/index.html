@@ -247,19 +247,29 @@ function analyze(lm){
  const P=k=>lm[S[k]];
  const vw=v.videoWidth||1,vh=v.videoHeight||1,sc=p=>({x:p.x*vw,y:p.y*vh});
  const s2=sc(P('s')),e2=sc(P('e')),w2=sc(P('w')),h2=sc(P('h')),f2=sc(P(fk)),k2=sc(P('k')),a2=sc(P('a')),ear=sc(P('ear'));
- const tilt=Math.abs(Math.atan2(f2.y-s2.y,Math.abs(f2.x-s2.x))*180/Math.PI);
- const plank=tilt<35&&w2.y>s2.y;
- const bodyLen=Math.hypot(f2.x-s2.x,f2.y-s2.y)||1,torso=Math.hypot(h2.x-s2.x,h2.y-s2.y)||1;
- // 머리: 엉덩이→어깨 선을 연장했을 때 귀가 얼마나 아래(+)/위(-)인지
- let head=null;
- if((P('ear').visibility||0)>.5){const sl=(s2.y-h2.y)/((s2.x-h2.x)||1e-6);head=(ear.y-(s2.y+sl*(ear.x-s2.x)))/torso}
- // 손: 몸 방향(발→어깨)으로 손목이 어깨보다 얼마나 앞(+)/뒤(-)인지
+ // 화면 방향과 상관없이 판정: 휴대폰을 눕혀 세우면 영상이 90도 돌아가 들어오기 때문
+ // 바닥 방향 d = 어깨→손목, 몸 방향 u = 발→어깨
+ const bodyLen=Math.hypot(s2.x-f2.x,s2.y-f2.y)||1,torso=Math.hypot(h2.x-s2.x,h2.y-s2.y)||1;
  const ux=(s2.x-f2.x)/bodyLen,uy=(s2.y-f2.y)/bodyLen;
+ const sw=Math.hypot(w2.x-s2.x,w2.y-s2.y)||1,dx=(w2.x-s2.x)/sw,dy=(w2.y-s2.y)/sw;
+ const armToBody=Math.acos(Math.max(-1,Math.min(1,dx*ux+dy*uy)))*180/Math.PI; // 엎드리면 약 90°, 서 있으면 약 180°
+ const body=ang(s2,h2,f2);
+ const plank=body>125&&armToBody>45&&armToBody<135;
+ // 엉덩이가 어깨-발 선에서 바닥 쪽(+)/천장 쪽(-)으로 얼마나 벗어났는지 (몸 길이 대비)
+ const t=Math.max(0,Math.min(1,((h2.x-f2.x)*ux+(h2.y-f2.y)*uy)/bodyLen));
+ const lx=f2.x+ux*bodyLen*t,ly=f2.y+uy*bodyLen*t;
+ const off=((h2.x-lx)*dx+(h2.y-ly)*dy)/bodyLen;
+ // 머리: 엉덩이→어깨 선을 연장한 곳에서 귀가 바닥 쪽(+)/천장 쪽(-)
+ let head=null;
+ if((P('ear').visibility||0)>.5){const tx=(s2.x-h2.x)/torso,ty=(s2.y-h2.y)/torso;const along=(ear.x-s2.x)*tx+(ear.y-s2.y)*ty;
+  head=((ear.x-(s2.x+tx*along))*dx+(ear.y-(s2.y+ty*along))*dy)/torso}
  const hand=((w2.x-s2.x)*ux+(w2.y-s2.y)*uy)/torso;
  const legOk=!knee&&fk==='a'&&(P('k').visibility||0)>.5&&(P('a').visibility||0)>.5;
- const raw={elbow:ang(s2,e2,w2),body:ang(s2,h2,f2),off:lineOff(s2,h2,f2),y:s2.y,torso,hand,
+ // y: 어깨가 바닥(손) 쪽으로 내려갈수록 커지는 값
+ const raw={elbow:ang(s2,e2,w2),body,off,y:-sw,torso,hand,
   head:head==null?0:head,leg:legOk?ang(h2,k2,a2):180};
  if(!sm)sm={...raw};else for(const k in raw)sm[k]+=(raw[k]-sm[k])*.4;
+ if(!plank)why=body<=125?'몸이 일자로 안 보여요':'팔이 바닥을 짚은 모습이 안 보여요';
  return {S,fk,plank,hasHead:head!=null,legOk,...sm};
 }
 
@@ -386,7 +396,7 @@ function loop(){
    const r=analyze(lm);
    if(r){
     noBody=0;const o=step(r);
-    if(o.notPlank){notPlankN++;if(notPlankN>60)warn('엎드린 자세가 안 보여요. 휴대폰이 몸 옆에서 보고 있는지 확인해 주세요')}
+    if(o.notPlank){notPlankN++;if(notPlankN>60)warn(why+'. 휴대폰이 몸 옆에서 보고 있는지 확인해 주세요')}
     else{notPlankN=0;coach(o.issues)}
     draw(lm,r,o.bad);
    }else{

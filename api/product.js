@@ -85,9 +85,16 @@ export default async function handler(req, res) {
     const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 8000);
     const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'text/html,application/xhtml+xml' } });
     clearTimeout(to);
-    const h = await r.text();
-    let name = dec((h.match(/"itemName"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || '') || dec((h.match(/<title>([^<]*)<\/title>/i) || [])[1]) || meta(h, 'og:title');
-    if (/쇼핑을 바꾸는 쇼핑|잠시만 기다리|^\s*(G마켓|지마켓|Gmarket|11번가)\s*$/i.test(name)) name = ''; // 쇼핑몰 첫 화면·접속 확인 화면 제목은 상품명이 아님
+    let h = await r.text();
+    // 상품명 후보: 상품 정보 → og:title → <title> 순. 쇼핑몰 첫 화면·접속 확인 화면 제목(쇼핑을 바꾸는 쇼핑 등)은 건너뜀
+    const generic = t => !t || /쇼핑을 바꾸는 쇼핑|잠시만 기다리|^\s*(G마켓|지마켓|Gmarket|11번가)\s*$/i.test(t);
+    const pickName = hh => [dec((hh.match(/"itemName"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || ''), meta(hh, 'og:title'), dec((hh.match(/<title>([^<]*)<\/title>/i) || [])[1] || '')].map(t => String(t || '').trim()).find(t => !generic(t)) || '';
+    let name = pickName(h);
+    if (!name && shop === 'gm') { // G마켓이 막으면, 카톡 미리보기처럼 링크 미리보기 봇으로 한 번 더 (상품명만)
+      try { const ac2 = new AbortController(); const t2 = setTimeout(() => ac2.abort(), 6000);
+        const r2 = await fetch(url, { signal: ac2.signal, redirect: 'follow', headers: { 'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'Accept-Language': 'ko-KR,ko;q=0.9' } });
+        clearTimeout(t2); const h2 = await r2.text(); name = pickName(h2); if (name && h2.length > h.length) h = h2; } catch (e) {}
+    }
     name = name.replace(/^\[?11번가\]?\s*[-:]?\s*/, '').replace(/\s*[-|:]\s*(11번가|G마켓|지마켓|Gmarket).*$/i, '').replace(/^G마켓\s*[-:]\s*/i, '').trim();
     // 할인 전 판매가 우선 (품의는 할인 전 금액)
     const price = shop === 'st'

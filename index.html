@@ -5822,8 +5822,11 @@ async function pfParseHwpx(b64){
 // PDF는 AI가 보고 같은 모양으로 옮김
 async function pfParsePdf(b64){
   // 글자가 있는 PDF는 kordoc으로 (AI 비용 없음, 표 합침 그대로). 스캔 PDF·실패하면 AI가 보고 옮김
-  try{const r=await kdCall('parse',{b64,blocks:1});if(r?.blocks?.length&&!r.imageBased){const blocks=pfNormBlocks(r.blocks);if(blocks.some(b=>b.t==='tbl'||String(b.text||'').trim()))return{blocks};}}catch(e){}
-  const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:apiKey))throw new Error('PDF 양식을 읽으려면 설정에서 AI 키를 먼저 넣어 주세요.');
+  let kdErr='';try{const r=await kdCall('parse',{b64,blocks:1});if(r?.blocks?.length&&!r.imageBased){const blocks=pfNormBlocks(r.blocks);if(blocks.some(b=>b.t==='tbl'||String(b.text||'').trim()))return{blocks};}}catch(e){kdErr=e.message||String(e);console.warn('[PDF 양식] kordoc',kdErr);}
+  const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:(apiKey||aiSub()))){ // AI 연결이 없으면 pdf.js로 글만이라도
+    let ls=[];try{ls=await plPdfLines(b64);}catch(e){}
+    if(ls.length)return{blocks:ls.map((t,i)=>({t:'p',id:'b'+i,text:t}))};
+    throw new Error(kdErr||'PDF 양식을 읽으려면 AI 연결이 필요해요.');}
   const sys=`PDF로 된 학교 문서 양식을 화면에 똑같이 다시 그리려고 합니다. 위에서 아래 순서대로 문단과 표를 JSON으로 옮깁니다.
 - 문단: {type:"p", text, align:"left|center|right", size: 글자 크기(pt), bold}
 - 표: {type:"table", widths:[열 너비 비율], rows:[[{text, cs:열 합침 수, rs:행 합침 수, head: 회색 바탕 이름 칸이면 true}]]} — 합쳐진 칸은 처음 한 번만 적음
@@ -5956,37 +5959,62 @@ const plRefsText=()=>(plCur?.refs||[]).map(r=>`[참고 파일: ${r.name}]\n${r.t
 async function plHwpxText(b64){const{zip,secs}=await pfZipSecs(b64);let out='';
   for(const n of secs){const x=await zip.file(n).async('string');out+=x.replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g,'').replace(/<\/hp:tc>/g,'\t').replace(/<\/hp:p>/g,'\n').replace(/<hp:tab[^>]*\/>/g,'\t').replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&')+'\n';}
   return out.replace(/\n{3,}/g,'\n\n').trim();}
+// PDF 글자 바로 읽기(pdf.js, AI 없음): 서버(kordoc)가 안 될 때 씀. 줄은 글자 높이로 나눔
+async function plPdfLines(b64){
+  if(typeof pdfjsLib==='undefined')throw new Error('PDF 도구를 불러오지 못했어요.');
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  const pdf=await pdfjsLib.getDocument({data:Uint8Array.from(atob(b64),c=>c.charCodeAt(0))}).promise;const out=[];
+  for(let pn=1;pn<=pdf.numPages;pn++){const pg=await pdf.getPage(pn);let line='',lastY=null;
+    for(const it of (await pg.getTextContent()).items){if(it.str==null)continue;const y=it.transform[5];
+      if(lastY!==null&&Math.abs(y-lastY)>2){if(line.trim())out.push(line.trim());line='';}
+      line+=it.str;if(it.hasEOL){if(line.trim())out.push(line.trim());line='';}lastY=y;}
+    if(line.trim())out.push(line.trim());}
+  return out;
+}
 async function plRefAdd(files){
   let list=[...(files||[])];if(!list.length)return;plEnsure();plCur.refs=plCur.refs||[];
-  const room=PL_REF_MAX-plCur.refs.length;if(room<=0){alert(`첨부 파일은 ${PL_REF_MAX}개까지 넣을 수 있어요.`);return;}
-  if(list.length>room){alert(`첨부 파일은 ${PL_REF_MAX}개까지라 앞의 ${room}개만 넣어요.`);list=list.slice(0,room);}
+  const room=PL_REF_MAX-plCur.refs.length;if(room<=0){ttpToast(`첨부 파일은 ${PL_REF_MAX}개까지예요`,true);return;}
+  if(list.length>room){ttpToast(`첨부 파일은 ${PL_REF_MAX}개까지라 ${room}개만 넣어요`,true);list=list.slice(0,room);}
+  const bad=[];
   for(const file of list){
     let ext=((file.name.match(/\.(hwpx|hwp|pdf|txt|docx|xlsx)$/i)||[])[1]||'').toLowerCase();
-    if(!ext){alert(`${file.name}: hwp, hwpx, pdf, docx, xlsx, txt 파일만 넣을 수 있어요.`);continue;}
-    pfStatus('첨부 파일 읽는 중...');
+    if(!ext){bad.push(`${file.name}: hwp, hwpx, pdf, docx, xlsx, txt만 돼요`);continue;}
+    pfStatus(list.length>1?`첨부 파일 읽는 중... (${list.indexOf(file)+1}/${list.length})`:'첨부 파일 읽는 중...');
     try{
-      let text='';
+      let text='',kdErr='';
       if(ext==='txt')text=await file.text();
       else{
         let b64=await kdFileB64(file);
         // 먼저 kordoc으로 (표 구조까지, AI 비용 없음). 스캔 PDF·실패하면 원래 방식으로
-        try{const r=await kdCall('parse',{b64});if(r&&!r.imageBased)text=String(r.markdown||'').trim();}catch(e){if(ext==='docx'||ext==='xlsx')throw e;}
+        try{const r=await kdCall('parse',{b64});if(r&&!r.imageBased)text=String(r.markdown||'').trim();}catch(e){kdErr=e.message||String(e);console.warn('[첨부] kordoc',file.name,kdErr);if(ext==='docx'||ext==='xlsx')throw e;}
         if(text){}
         else if(ext==='docx'||ext==='xlsx')throw new Error('글을 찾지 못했어요.');
         else{
         if(ext==='hwp'&&SDT){try{const r=await window.sdt.hwp('toHwpx',{name:file.name,b64,timeout:120000});if(r?.b64){b64=r.b64;ext='hwpx';}}catch(e){}}
         if(ext==='hwpx')text=await plHwpxText(b64);
-        else if(ext==='pdf'){const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:apiKey))throw new Error('PDF를 읽으려면 설정에서 AI 키를 먼저 넣어 주세요.');
-          const sys='PDF 문서의 글을 빠짐없이 그대로 옮깁니다. 표는 칸 사이를 " | "로, 행은 줄바꿈으로. 설명은 붙이지 않습니다.';
-          text=eng==='gemini'?await attGeminiText(sys,b64):String(await attClaude(sys,[{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}},{type:'text',text:'옮겨 주세요.'}],8000));}
+        else if(ext==='pdf'){
+          try{text=(await plPdfLines(b64)).join('\n');}catch(e){console.warn('[첨부] pdf.js',e);}
+          if(text.replace(/\s/g,'').length<40){ // 글자가 거의 없음 = 스캔 PDF → AI가 봄
+            const eng=plEngine();if(!(eng==='gemini'?geminiApiKey:(apiKey||aiSub())))throw new Error(kdErr||'스캔 PDF라 AI 연결이 필요해요.');
+            const sys='PDF 문서의 글을 빠짐없이 그대로 옮깁니다. 표는 칸 사이를 " | "로, 행은 줄바꿈으로. 설명은 붙이지 않습니다.';
+            text=eng==='gemini'?await attGeminiText(sys,b64):String(await attClaude(sys,[{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}},{type:'text',text:'옮겨 주세요.'}],8000));}}
         else throw new Error('hwp 파일을 읽지 못했어요. 한글에서 hwpx로 저장해서 넣어 주세요.');
         }
       }
       text=String(text||'').trim();if(!text)throw new Error('글을 찾지 못했어요.');
       plCur.refs.push({name:file.name,text:text.slice(0,40000)});
-    }catch(e){alert(`${file.name}: `+(e.message||e));}
+    }catch(e){bad.push(`${file.name}: `+(e.message||e));}
   }
   pfStatus('');plSaveSoon();plRender();
+  if(bad.length)ttpToast(bad.map(ctEsc).join('<br>'),true);
+}
+// 한글 화면 왼쪽(대화 칸)에 파일을 끌어다 놓으면 첨부 파일로 (여러 개 한 번에)
+if(!window._plRefDropBound){window._plRefDropBound=true;
+  const zone=t=>t?.closest?.('#plHeCard,.pl-src');
+  const hasF=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+  let tm=0;const mark=on=>{document.querySelectorAll('#plHeCard label.pl-btn2,.pl-src label.pl-btn2').forEach(l=>l.classList.toggle('drop',on));};
+  document.addEventListener('dragover',e=>{if(!hasF(e)||!zone(e.target))return;e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';mark(true);clearTimeout(tm);tm=setTimeout(()=>mark(false),150);});
+  document.addEventListener('drop',e=>{if(e.defaultPrevented||!hasF(e)||!zone(e.target))return;e.preventDefault();clearTimeout(tm);mark(false);plRefAdd(e.dataTransfer.files);});
 }
 async function attGeminiText(sys,b64){const out=attParseJSON(await attGemini(sys,[{inlineData:{mimeType:'application/pdf',data:b64}},{text:'옮겨 주세요.'}],{type:'OBJECT',properties:{text:{type:'STRING'}},required:['text']}));return out?.text||'';}
 const pfClean=t=>String(t).replace(/\(\s*빈\s*칸\s*\)/g,'').replace(/\(\s*원래 예시:[^)]*\)/g,'').replace(/[ \t]+$/gm,'');

@@ -201,6 +201,7 @@ tr.click{cursor:pointer} tr.click:hover td{background:#F6F8FA}
 .rjump{cursor:pointer;padding:0 2px;background:linear-gradient(transparent 58%,#FFE88A 58%);border-radius:2px}
 mark.hl-good,mark.hl-bad{background:none;padding:0;position:relative;font-weight:600}
 mark.hl-good{color:#15803D}mark.hl-bad{color:#C62828}
+::highlight(daCmt){background:#FFE88A}
 .q.qn{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
 .pen-row{display:flex;justify-content:flex-end;margin:8px 4px 0}
 .hl-c{font-weight:700;margin-right:10px}.hl-c.good{color:#15803D}.hl-c.bad{color:#C62828}
@@ -1298,6 +1299,41 @@ function recJump(k){
   sec.classList.add('hl');void sec.offsetWidth;sec.classList.add('pulse');
   sec.scrollIntoView({behavior:'smooth',block:'start'});
 }
+/* 코멘트를 누르면 그 코멘트가 가리키는 학생 답안 부분을 형광펜으로 칠하고 왼쪽을 그곳으로 옮김 (2026-12-09) */
+let DA_CMT_AI=null;
+function daCmtPhrases(k,txt){
+  const out=[],add=s=>{s=String(s||'').replace(/^[\s"'“”‘’「」]+|[\s"'“”‘’「」.]+$/g,'').trim();if(s.length>=4&&!out.includes(s))out.push(s);};
+  const a=DA_CMT_AI&&DA_CMT_AI[k];(a&&a.quotes||[]).forEach(q=>String(q).split(/\.\.\.|…/).forEach(add));
+  const re=/['‘“"「]([^'’”"」]{4,})['’”"」]/g;let m;while((m=re.exec(txt)))add(m[1]);
+  return out;
+}
+function daBigr(s){s=String(s).replace(/[\s.,·'"“”‘’!?()]/g,'');const b=new Set();for(let i=0;i<s.length-1;i++)b.add(s.slice(i,i+2));return b;}
+function daRange(el,s,e){
+  const d=el.ownerDocument,tw=d.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,p=0,r=d.createRange(),st=false;
+  while((n=tw.nextNode())){const L=n.nodeValue.length;
+    if(!st&&s<p+L){r.setStart(n,s-p);st=true;}
+    if(st&&e<=p+L){r.setEnd(n,e-p);return r;}
+    p+=L;}
+  return st?(r.setEndAfter(el.lastChild||el),r):null;
+}
+function daCmtShow(k,ta){
+  if(!window.CSS||!CSS.highlights)return;CSS.highlights.delete('daCmt');
+  const sec=$('rsec_'+k);if(!sec)return;
+  const blocks=[...sec.querySelectorAll('.a,.t')].filter(el=>!el.classList.contains('t')||/학생/.test((el.querySelector('b')||{}).textContent||''));
+  const ph=daCmtPhrases(k,ta?ta.value:'');if(!ph.length||!blocks.length)return;
+  const sents=[];blocks.forEach(el=>{const t=el.textContent;const re=/[^.!?。\n]+?(?:[.!?。]+|다(?=\s)|(?=\n)|$)/g;let m;while((m=re.exec(t))){const ld=m[0].length-m[0].trimStart().length;if(m[0].trim().length>=6)sents.push({el,s:m.index+ld,e:m.index+m[0].trimEnd().length,t:m[0]});}});
+  const rs=[],seen=new Set();
+  ph.forEach(q=>{
+    let hit=null;for(const el of blocks){const i=el.textContent.indexOf(q);if(i>=0){hit={el,s:i,e:i+q.length};break;}}
+    if(!hit){const qb=daBigr(q);if(qb.size<3)return;let best=null,bs=0;sents.forEach(x=>{const sb=daBigr(x.t);let c=0;qb.forEach(g=>{if(sb.has(g))c++;});const sc=c/qb.size;if(sc>bs){bs=sc;best=x;}});if(best&&bs>=0.4)hit=best;}
+    if(!hit)return;const key=blocks.indexOf(hit.el)+':'+hit.s;if(seen.has(key))return;seen.add(key);
+    const r=daRange(hit.el,hit.s,hit.e);if(r)rs.push(r);
+  });
+  if(!rs.length)return;CSS.highlights.set('daCmt',new Highlight(...rs));
+  rs.sort((a,b)=>a.compareBoundaryPoints(Range.START_TO_START,b));
+  const el=rs[0].startContainer.parentElement;if(el)el.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function daCmtHide(){try{CSS.highlights.delete('daCmt');}catch(e){}}
 
 function prepHtml(st,staff){
   const L=(a,b)=>staff?`${a} (${b})`:a;
@@ -1987,13 +2023,13 @@ function openStu(id){
   g.comments=Object.assign({},(g.ai?{e1:g.ai.e1&&g.ai.e1.comment,e2:g.ai.e2&&g.ai.e2.comment,e3:g.ai.e3&&g.ai.e3.comment}:{}),g.comments||{});
   sdAck(id);
   if(!st&&!gradeOf(id))g.special='nosubmit';
-  const ai=g.ai||null;CUR_MARKS=(ai&&ai.marks)||[];
+  const ai=g.ai||null;CUR_MARKS=(ai&&ai.marks)||[];DA_CMT_AI=ai;daCmtHide();
   setTimeout(hlCount,0);setTimeout(()=>document.querySelectorAll('#drawer textarea.sgauto').forEach(sgAutoH),0);   // 실제로 칠해진 것만 세어 표시
   const el=(k)=>{const R=RUBRIC[k],a=ai&&ai[k];return `<div class="el"><b class="rjump" data-k="${k}" onclick="recJump('${k}')">${R.name}</b> <span class="hint">(${R.max}점)</span>
     ${R.levels.map(([pt,d])=>`<label class="lv ${a&&+a.level===pt?'ai':''}"><input type="radio" name="g_${k}" value="${pt}" ${+g[k]===pt?'checked':''} onchange="setG('${k}',${pt})"><span class="pt">${pt}</span><span>${esc(d)}</span></label>`).join('')}
     ${a?`<div class="aibox"><b>AI 제안 ${esc(a.level)}점</b> · ${esc(a.reason||'')}${(a.quotes||[]).map(q=>`<q>${esc(q)}</q>`).join('')}</div>`:''}
     <label class="fl" style="font-size:13px">학생에게 보여 줄 코멘트</label>
-    <textarea class="sgauto" rows="2" style="font-size:13.5px;resize:none;overflow:hidden" oninput="T.draft.comments=T.draft.comments||{};T.draft.comments['${k}']=this.value;sgAutoH(this);sgAutoSave()">${esc((g.comments&&g.comments[k]!=null)?g.comments[k]:(a&&a.comment)||'')}</textarea>
+    <textarea class="sgauto" rows="2" style="font-size:13.5px;resize:none;overflow:hidden" onfocus="daCmtShow('${k}',this)" onclick="daCmtShow('${k}',this)" onblur="daCmtHide()" oninput="T.draft.comments=T.draft.comments||{};T.draft.comments['${k}']=this.value;sgAutoH(this);sgAutoSave()">${esc((g.comments&&g.comments[k]!=null)?g.comments[k]:(a&&a.comment)||'')}</textarea>
     <div class="sgwhy"><input id="sgWhy_${k}" placeholder="이유" onkeydown="if(event.key==='Enter'){event.preventDefault();sgRewrite('${esc(String(id))}','${k}')}"><button class="btn ghost sm" id="sgWhyB_${k}" onclick="sgRewrite('${esc(String(id))}','${k}')">코멘트 반영</button></div></div>`;};
   const d=document.createElement('div');d.className='drawer';d.id='drawer';d.onclick=e=>{if(e.target===d)closeStu();};
   d.innerHTML=`<div class="pane"><div class="top"><span class="brand">${esc(r.number)}번 ${esc(r.name)}</span><span class="who">${esc(r.class_name)}${sub&&sub.submitted_at?' · 제출 '+new Date(sub.submitted_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span><span class="sp"></span><button class="btn ghost sm" onclick="closeStu()">닫기</button></div>

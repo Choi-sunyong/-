@@ -220,6 +220,9 @@
   .acts button { height:40px; border:0; border-radius:12px; padding:0 18px; font-size:14px; font-weight:700; cursor:pointer; font-family:inherit; background:#0071e3 !important; color:#fff; }
   .acts button + button { background:#eef1f5 !important; color:#1d1d1f; }
   .warns:empty { display:none; }
+  .warns .result-note { font-size:13px; color:#1f7a3f; font-weight:600; margin:0 0 6px; }
+  body.csb-auto #fileList, body.csb-auto #rosterList { display:none; }
+  .stat-l span[title] { cursor:default; }
   .warns .error-box { margin:0 0 6px; font-size:13px; }
   .tbl { flex:1; min-height:0; overflow:auto; background:#fff; border:1px solid #E3E8EF; border-radius:14px; }
   .tbl table { width:100%; border-collapse:collapse; font-size:14px; }
@@ -272,8 +275,8 @@
     <div class="kind"><button type="button" class="kind-btn" data-kind="common">공통과목</button><button type="button" class="kind-btn" data-kind="elective">선택과목</button></div>
     <input type="text" id="csbTeacher" class="subj tname" placeholder="선생님 이름" autocomplete="off">
     <input type="hidden" id="subjectName">
-    <div class="sp"></div>
     <button class="go" id="computeBtn">계산하기</button>
+    <div class="sp"></div>
   </header>
 
   <div class="body">
@@ -1720,7 +1723,7 @@ function checkPreventionAttendance() {
     });
   });
   if (results.length === 0) {
-    area.innerHTML = '<div class="empty-note" style="margin-top:8px;">체크(결시 표시)가 있는 학생이 없습니다. 아직 빈 양식이거나, 체크된 칸이 없는 것 같습니다.</div>';
+    area.innerHTML = "";
     return;
   }
   const wrap = document.createElement("div");
@@ -2044,7 +2047,7 @@ document.getElementById("computeBtn").addEventListener("click", () => {
       for (const pf of preventionFiles) {
         if (pf.kind === "bc") {
           const res = await csbBcFill(pf, subjectName, rows);
-          summaries.push(res.ok ? `[보충지도] ${res.filled}명 채움` : `[${pf.fileName}] 실패: ${res.msg}`);
+          summaries.push(res.ok ? `보충지도 출석부 ${res.filled}명 채움` : `보충지도 출석부 실패 · ${res.msg}`);
           continue;
         }
         const detected = detectTemplateRosterFile(pf);
@@ -2064,8 +2067,8 @@ document.getElementById("computeBtn").addEventListener("click", () => {
         notice.className = "result-note";
         notice.style.color = "#1f7a3f";
         notice.style.fontWeight = "600";
-        notice.textContent = "예방지도 출석부 자동 채우기 완료: " + summaries.join(", ");
-        const area = document.getElementById("resultArea");
+        notice.textContent = summaries.join(" · ");
+        const area = document.getElementById("csbWarns") || document.getElementById("resultArea");
         if (area && area.firstChild) area.insertBefore(notice, area.firstChild);
         else if (area) area.appendChild(notice);
       }
@@ -2098,7 +2101,7 @@ function renderResult(subjectName, rows, notFound, skipped, unresolvedLabels, wi
   if (notFound && notFound.length > 0) {
     const warn = document.createElement("div");
     warn.className = "error-box";
-    warn.textContent = `명단에는 있으나 출결 시트에서 찾지 못한 이름 (오타 확인 필요): ${notFound.join(", ")}`;
+    warn.textContent = `출결 없음 ${notFound.length}명`; warn.title = notFound.join(", ");
     card.appendChild(warn);
   }
   if (skipped && skipped.length > 0) {
@@ -2794,8 +2797,8 @@ function csbRenderResult(rows) {
   const fail = rows.filter(r => r.status === "확정 미달"), warn = rows.filter(r => r.status === "위험");
   document.getElementById("stFail").textContent = fail.length + "명";
   document.getElementById("stWarn").textContent = warn.length + "명";
-  document.getElementById("stFailL").innerHTML = fail.map(r => `<span>${esc(id(r))}</span>`).join("");
-  document.getElementById("stWarnL").innerHTML = warn.map(r => `<span>${esc(id(r))}</span>`).join("");
+  document.getElementById("stFailL").innerHTML = "";
+  document.getElementById("stWarnL").innerHTML = "";
   // 전원 출석한 날
   let total = 0; const parts = [];
   csbLabels().forEach(l => {
@@ -2803,26 +2806,25 @@ function csbRenderResult(rows) {
     if (!r || !r.dayResults || !r.dayResults.length) return;
     const full = r.dayResults.filter(d => d.rate === 1);
     total += full.length;
-    if (full.length) parts.push(`<span><b>${esc(csbLabelName(l))}</b> ${full.map(d => esc(d.date)).join(" · ")}</span>`);
-    else { const best = [...r.dayResults].sort((a, b) => b.rate - a.rate)[0]; if (best) parts.push(`<span class="part"><b>${esc(csbLabelName(l))}</b> 없음 · ${esc(best.date)} 결석 ${best.absent.length}</span>`); }
+    parts.push(`<span class="${full.length ? "" : "part"}" title="${esc(full.map(d => d.date).join(", "))}">${esc(l)} ${full.length}</span>`);
   });
   document.getElementById("stDays").textContent = total + "일";
   document.getElementById("stDaysL").innerHTML = parts.join("");
   // 학생 표
-  const ord = { "확정 미달": 0, "위험": 1, "정상": 2 };
-  const sorted = [...rows].sort((a, b) => (ord[a.status] - ord[b.status]) || (a.status !== "정상" ? a.rate - b.rate : 0) || id(a).localeCompare(id(b), "ko", { numeric: true }));
+  const sorted = [...rows].sort((a, b) => ((a.rate || 0) - (b.rate || 0)) || id(a).localeCompare(id(b), "ko", { numeric: true }));
   const multi = new Set(rows.map(r => r.courseSection).filter(Boolean)).size > 1;
-  document.getElementById("csbTbl").innerHTML = rows.length ? `<table><thead><tr>${multi ? "<th>반</th>" : ""}<th>학번</th><th>이름</th><th>출석</th><th>출석률</th><th>상태</th><th>결시</th></tr></thead><tbody>${sorted.map(r => {
+  document.getElementById("csbTbl").innerHTML = rows.length ? `<table><thead><tr>${multi ? "<th>반</th>" : ""}<th>학번</th><th>이름</th><th>출석</th><th>출석률</th></tr></thead><tbody>${sorted.map(r => {
     const cls = r.status === "확정 미달" ? "fail" : r.status === "위험" ? "warn" : "";
     const pct = Math.round((r.rate || 0) * 1000) / 10;
     const sid = id(r).replace(/^.* · /, "").replace(new RegExp("\\s*" + r.name + "$"), "");
-    return `<tr class="${cls}">${multi ? `<td>${esc(csbLabelName(r.courseSection || ""))}</td>` : ""}<td>${esc(sid)}</td><td><b>${esc(r.name)}</b></td><td>${r.attended}/${r.totalSessions}</td><td><span class="bar"><i style="width:${Math.min(100, pct)}%"></i></span>${pct}%</td><td>${r.status === "확정 미달" ? "2/3 미만" : r.status}</td><td class="miss" title="${esc((r.missedDetail || []).join("\n"))}">${esc((r.missedDetail || []).slice(0, 4).join(", "))}${(r.missedDetail || []).length > 4 ? " …" : ""}</td></tr>`;
+    return `<tr class="${cls}" title="${esc((r.missedDetail || []).join("\n"))}">${multi ? `<td>${esc(r.courseSection || "")}</td>` : ""}<td>${esc(sid)}</td><td><b>${esc(r.name)}</b></td><td>${r.attended}/${r.totalSessions}</td><td><span class="bar"><i style="width:${Math.min(100, pct)}%"></i></span>${pct}%</td></tr>`;
   }).join("")}</tbody></table>` : `<div class="empty-big">학생 없음</div>`;
   // 원래 결과 화면의 경고·출석부 채우기 버튼을 오른쪽으로 옮김
   const src = document.getElementById("resultArea");
   const warns = document.getElementById("csbWarns"), acts = document.getElementById("csbActs");
   warns.innerHTML = ""; acts.innerHTML = "";
   src.querySelectorAll(".error-box").forEach(e => warns.appendChild(e));
+  src.querySelectorAll(".result-note").forEach(e => warns.appendChild(e));
   src.querySelectorAll("button").forEach(btn => { if (/채우기/.test(btn.textContent)) { btn.removeAttribute("style"); btn.className = ""; acts.appendChild(btn); } });
 }
 (function () {
@@ -2886,7 +2888,7 @@ function csbTtFill(base) {
   });
   if (typeof csbSetKind === "function") csbSetKind(g.elective ? "elective" : "common");
   const sn = document.getElementById("subjectName");
-  if (sn && (!sn.value.trim() || sn.dataset.auto === "1")) { sn.value = base; sn.dataset.auto = "1"; sn.dispatchEvent(new Event("input")); }
+  if (sn) { sn.value = base; sn.dataset.auto = "1"; sn.dispatchEvent(new Event("input")); }
   document.querySelectorAll("#csbSubjSel .kind-btn").forEach(b => b.classList.toggle("on", b.dataset.base === base));
   try { localStorage.setItem("csb_subj_v1", base); } catch (e) {}
   try { csbNeedsRender(); } catch (e) {}
@@ -2952,7 +2954,7 @@ async function csbBcFill(fileEntry, subjectName, rows) {
   if (!fileEntry.isXlsx) return { ok: false, msg: ".xls는 xlsx로 저장해서 올려 주세요" };
   const wb = fileEntry.workbook;
   const sheetName = findSubjectSheet(wb, subjectName);
-  if (!sheetName) return { ok: false, msg: `"${subjectName}" 탭을 못 찾음 (${wb.SheetNames.join(", ")})` };
+  if (!sheetName) return { ok: false, msg: `"${subjectName}" 탭 없음` };
   const parsed = csbBcParse(wb.Sheets[sheetName]);
   if (!parsed) return { ok: false, msg: `"${sheetName}" 탭 구조를 못 찾음` };
   const have = new Set(parsed.slots.filter(s => s.name).map(s => s.name));
@@ -3024,6 +3026,7 @@ async function csbAutoSheets() {
   need.forEach(gb => months.forEach(m => jobs.push({ gb, m })));
   const tabOf = gb => /\d\s*-\s*\d+/.test(cfg.tab || "") ? String(cfg.tab).replace(/\d\s*-\s*\d+/, gb) : gb;
   const got = [], fails = [];
+  document.querySelectorAll("#errorBox .error-box[title]").forEach(e => e.remove());
   let i = 0;
   const run = async () => {
     while (i < jobs.length) {
@@ -3034,7 +3037,7 @@ async function csbAutoSheets() {
         const top = rows.slice(0, 6).map(r => r.join(" ")).join(" "), tm = /\((\d{1,2})\s*월\)/.exec(top);
         if (tm && Number(tm[1]) !== j.m) throw new Error("월 다름");
         if (sh.students.length) got.push(sh);
-      } catch (e) { fails.push(`${j.gb} ${j.m}월`); }
+      } catch (e) { fails.push(`${j.gb} ${j.m}월 · ${e && e.message || e}`); }
     }
   };
   await Promise.all([run(), run(), run(), run()]);
@@ -3042,7 +3045,8 @@ async function csbAutoSheets() {
   const keys = new Set(got.map(s => s.classLabel + "|" + s.month));
   sheets = sheets.filter(s => !keys.has(s.classLabel + "|" + s.month)).concat(got);
   renderFileList();
-  if (fails.length) addError(document.getElementById("errorBox"), "못 불러옴: " + fails.join(", "));
+  document.body.classList.add("csb-auto");
+  if (fails.length) { const eb = document.createElement("div"); eb.className = "error-box"; eb.textContent = `못 불러옴 ${fails.length}`; eb.title = fails.join("\n"); document.getElementById("errorBox").appendChild(eb); }
 }
 function csbAutoLoad(force) {
   if (!csbIsMe()) return Promise.resolve();

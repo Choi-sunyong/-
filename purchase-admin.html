@@ -78,6 +78,7 @@ body.dragging,body.dragging *{user-select:none!important}
 .tb td.xn{position:relative}
 .tb .dx{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);visibility:hidden;white-space:nowrap;border:0;background:#F2F2F7;color:#6E6E73;border-radius:6px;font-size:11.5px;padding:2px 7px;cursor:pointer;font-family:inherit;text-decoration:none}
 .tb tr:hover .dx,.tb .dx.un{visibility:visible}.tb tr:hover td.xn .nn{visibility:hidden}.tb .dx:hover{background:#FDECEC;color:#D70015}
+.tb td.spn{position:relative;padding-right:64px}.tb .dx.sp2{left:auto;right:6px;transform:translateY(-50%)}
 .tb tr.dr td{color:#C7C7CC;text-decoration:line-through;background:#FAFAFC}.tb tr.dr .dx{text-decoration:none}
 .tb s.fo{display:block;color:#AEAEB2;font-size:12px}.tb .fx{display:inline-block;color:#D70015;font-weight:700;text-decoration:none}.tb .fxn{display:inline-block;font-size:12px;color:#D70015;font-weight:600;text-decoration:none}
 .sh{display:flex;justify-content:space-between;align-items:center;margin:24px 4px 8px;font-size:15px;font-weight:700}
@@ -356,21 +357,29 @@ function paFixGet(){return ((paCur&&paDocVals[paCur.id])||{}).fix||{};}
 function paFixSet(url,unit,from){if(!paCur)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{};v.fix=Object.assign({},v.fix||{},{[url]:{unit,from}});paDocSave();}
 function paDropKey(l){return [String(l.link||'').split('#')[0],l.name,l.ship?'ship:'+l.shop:'',JSON.stringify(l.opts||{})].join('|');}
 function paDropSet(sid,dk,on){if(!paCur||!dk)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},d=v.drop=Object.assign({},v.drop||{}),a=new Set(d[sid]||[]);on?a.add(dk):a.delete(dk);d[sid]=[...a];paDocSave();paRenderMain();}
+const paSplitKey=l=>String(l.link||'').split('#')[0]||('nm:'+l.name);
+function paSplitSet(sid,key,on){if(!paCur||!key)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},d=v.split=Object.assign({},v.split||{}),a=new Set(d[sid]||[]);on?a.add(key):a.delete(key);if(a.size)d[sid]=[...a];else delete d[sid];paDocSave();paRenderMain();}
 function paEntries(){
   const by={},FX=paFixGet();
   const NM=((paCur&&paDocVals[paCur.id])||{}).names||{};
   Object.values(paSubs).filter(s=>paOk(s)&&!paHidden(s)).forEach(s=>{let stu=paStuOf(s.student_id);if(NM[s.student_id])stu=Object.assign({},stu,{name:NM[s.student_id]});const k=/^\d{5}$/.test(paKey(stu))?paKey(stu):'id:'+s.student_id;
     if(!by[k]||String(s.updated_at||'')>String(by[k].sub.updated_at||''))by[k]={stu,sub:s};});
-  return Object.values(by).map(({stu,sub})=>{const lines=paLinesOf(sub).map(l=>{Object.assign(l,{who:stu.name});
+  const V0=(paCur&&paDocVals[paCur.id])||{};
+  return Object.values(by).flatMap(({stu,sub})=>{const lines=paLinesOf(sub).map(l=>{Object.assign(l,{who:stu.name});
         const ck=l.shop==='G마켓'?'gm':l.shop==='11번가'?'st':'',f=!l.ship&&ck&&FX[paGoodsUrl(ck,l.link)];
         if(f&&+l.price===+f.from&&+f.unit!==+l.price){l.price0=l.price;l.price=+f.unit;}return l;});
-      const ES=(((paCur&&paDocVals[paCur.id])||{}).ship||{})[String(sub.student_id)]||{}; // 견적서 배송비가 있으면 그 구입처 배송비는 견적서 값으로
-      Object.keys(ES).forEach(sh=>{if(!ES[sh]||!(ES[sh].ship||ES[sh].known))return;for(let i=lines.length-1;i>=0;i--)if(lines[i].ship&&lines[i].shop===sh)lines.splice(i,1);
-        if(+ES[sh].ship)lines.push({name:'배송비',link:'',shop:sh,unit:'식',price:+ES[sh].ship,qty:1,opts:{},ship:true,of:'',who:stu.name});});
-      const DR=new Set(((((paCur&&paDocVals[paCur.id])||{}).drop||{})[String(sub.student_id)])||[]),keep=[],dropped=[];
-      lines.forEach(l=>{l.dk=paDropKey(l);(DR.has(l.dk)?dropped:keep).push(l);});
-      return {stu,sid:String(sub.student_id),topic:String((sub.answers&&sub.answers.topic)||''),pend:sub.answers&&sub.answers.pending&&typeof sub.answers.pending==='object'?sub.answers.pending:null,rows:sub.answers.rows,lines:keep,dropped,total:keep.reduce((a,x)=>a+x.qty*x.price,0)};})
-    .sort((a,b)=>paKey(a.stu).localeCompare(paKey(b.stu),'ko',{numeric:true})||String(a.stu.name).localeCompare(String(b.stu.name),'ko'));
+      const sid0=String(sub.student_id),SP=new Set((V0.split||{})[sid0]||[]); // 품의 나누기: 옮긴 상품 링크(배송비 포함) → 같은 학생 둘째 품의(sid-2)
+      const parts=[{sid:sid0,lines:lines.filter(l=>!SP.has(paSplitKey(l)))}];
+      if(SP.size){const L2=lines.filter(l=>SP.has(paSplitKey(l)));if(L2.length)parts.push({sid:sid0+'-2',lines:L2});}
+      const DR=new Set(((V0.drop||{})[sid0])||[]);
+      return parts.map(pt=>{const ls=pt.lines;
+      const ES=(V0.ship||{})[pt.sid]||{}; // 견적서 배송비가 있으면 그 구입처 배송비는 견적서 값으로
+      Object.keys(ES).forEach(sh=>{if(!ES[sh]||!(ES[sh].ship||ES[sh].known))return;for(let i=ls.length-1;i>=0;i--)if(ls[i].ship&&ls[i].shop===sh)ls.splice(i,1);
+        if(+ES[sh].ship)ls.push({name:'배송비',link:'',shop:sh,unit:'식',price:+ES[sh].ship,qty:1,opts:{},ship:true,of:'',who:stu.name});});
+      const keep=[],dropped=[];
+      ls.forEach(l=>{l.dk=paDropKey(l);(DR.has(l.dk)?dropped:keep).push(l);});
+      return {stu,sid:pt.sid,base:sid0,part:pt.sid!==sid0?2:(parts.length>1?1:0),topic:String((sub.answers&&sub.answers.topic)||''),pend:sub.answers&&sub.answers.pending&&typeof sub.answers.pending==='object'?sub.answers.pending:null,rows:sub.answers.rows,lines:keep,dropped,total:keep.reduce((a,x)=>a+x.qty*x.price,0)};});})
+    .sort((a,b)=>paKey(a.stu).localeCompare(paKey(b.stu),'ko',{numeric:true})||String(a.stu.name).localeCompare(String(b.stu.name),'ko')||a.part-b.part);
 }
 // 확인할 것: 같은 상품 링크에 배송비가 여러 번 / 같은 상품인데 학생마다 가격이 다름
 function paWarnings(ents){
@@ -399,7 +408,7 @@ function paTableShop(lines,warn,flush,o){
   lines=paSorted(lines);const tot=lines.reduce((a,l)=>a+l.qty*l.price,0);
   const DR=(o&&o.dropped)||[],shops=[...new Set(lines.map(l=>l.shop||'기타').concat(DR.map(l=>l.shop||'기타')))];let n=0;
   const row=(l,first,span)=>{const t=[warn?warn(l):'',paCartDiff(l)].filter(Boolean).join(', ');const num=l.ship?'':String(++n);
-    return `<tr${paInCart(l)?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
+    return `<tr${paInCart(l)?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm${o&&o.sid&&!l.ship?' spn':''}">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp2" data-split="${paEsc(o.sid)}" data-sk="${paEsc(paSplitKey(l))}" data-on="${o.part===2?0:1}">${o.part===2?'합치기':'나누기'}</button>`:''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
   const drow=(l,first,span)=>`<tr class="dr">${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no xn"><button type="button" class="dx un" data-undrop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">되돌리기</button></td><td class="nm"><span>${paEsc(l.name)}</span></td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${paWon(l.price)}</td><td class="am mn">${paWon(l.qty*l.price)}</td></tr>`;
   return `<table class="tb ${flush?'flush':'out'}"><colgroup><col style="width:9%"><col style="width:6%"><col style="width:30%"><col style="width:19%"><col style="width:9%"><col style="width:12%"><col style="width:15%"></colgroup>
   <thead><tr><th>구입처</th><th>순번</th><th>품명</th><th>옵션</th><th>수량</th>${paSortTh('price','단가')}${paSortTh('amt','금액')}</tr></thead><tbody>`+
@@ -438,9 +447,9 @@ function paRenderMain(){
     h+=`<div class="bar2"><button type="button" class="ck${allOn?' on':''}" data-all aria-label="전체 선택">${allOn?'✓':''}</button><div class="sm">선택 <b>${paSel.size}</b><i></i>완료 <b>${nd}</b><i></i>전체 <b>${ents.length}</b>명</div>${paCartMsg.t?`<span class="cst${paCartMsg.bad?' bad':''}">${paEsc(paCartMsg.t)}</span>`:''}<button type="button" class="btn pri${paCartBusy?' pg':''}${paPg.paused?' paused':''}" id="reqB"${paCartBusy?` style="--p:${paPg.shown}%"`:''}${paCartBusy||paSel.size?'':' disabled'}>${paCartBusy?`<span class="pgx">${Math.floor(paPg.shown)}%</span><span class="pgs"><b data-pg="pause">${paPg.paused?'▶ 계속':'Ⅱ 중지'}</b><i></i><b data-pg="end">■ 종료</b></span>`:(paSel.size?paSel.size+'명 ':'')+'품의 신청'}</button></div>`;
     h+='<div class="grp" style="margin-top:12px">';
     ents.forEach((e,i)=>{const open=paOpenStu.has(e.sid),sel=paSel.has(e.sid),dn=D.has(e.sid),nw=e.lines.filter(r=>warn(r)).length;
-      h+=(i?'<div class="sep" style="margin-left:0"></div>':'')+`<div class="stu${open?' open':''}${dn?' done':''}" data-stu="${paEsc(e.sid)}" role="button" tabindex="0"><button type="button" class="ck${sel?' on':''}" data-ck="${paEsc(e.sid)}" aria-label="선택">${sel?'✓':''}</button><span>${/^\d{5}$/.test(paKey(e.stu))?paEsc(paKey(e.stu))+' ':''}<input class="nmi" data-nm="${paEsc(e.sid)}" value="${paEsc(e.stu.name)}" size="${Math.max(2,String(e.stu.name).length+1)}" aria-label="이름" autocomplete="off" spellcheck="false"><i class="tp-bar"></i><input class="tp-row" data-tp="${paEsc(e.sid)}" value="${paEsc(((paDocVals[w.id]||{}).topics||{})[e.sid]||e.topic||'')}" placeholder="주제" aria-label="조 이름 또는 주제" autocomplete="off" spellcheck="false">${nw?`<span class="wn">확인 ${nw}</span>`:''}${e.pend?`<button type="button" class="pill rq" data-rq="${paEsc(e.sid)}">수정 요청</button>`:''}</span><span class="c">${e.lines.filter(l=>!l.ship).length}종</span><span class="a">${paWon(e.total)}원</span>${dn?`<button type="button" class="pill ok" data-undo="${paEsc(e.sid)}">품의 완료</button>`:(paEstDone(e.sid)&&!(paCartBusy&&paSel.has(e.sid)))?`<span class="pa-pls"><button type="button" class="pill est" data-estd="${paEsc(e.sid)}">견적서</button><button type="button" class="pill xl" data-xl="${paEsc(e.sid)}">품목 엑셀</button><button type="button" class="pill dn" data-dodone="${paEsc(e.sid)}">품의 완료</button></span>`:`<button type="button" class="pill req${paCartBusy&&paSel.has(e.sid)?' pg':''}${paCartBusy&&paSel.has(e.sid)&&paPg.paused?' paused':''}" data-req="${paEsc(e.sid)}"${paCartBusy&&paSel.has(e.sid)?` style="--p:${paPg.shown}%"`:''}${paCartBusy&&!paSel.has(e.sid)?' disabled':''}>${paCartBusy&&paSel.has(e.sid)?`<span class="pgx">${Math.floor(paPg.shown)}%</span><span class="pgs"><b data-pg="pause">${paPg.paused?'▶ 계속':'Ⅱ 중지'}</b><i></i><b data-pg="end">■ 종료</b></span>`:'품의 신청'}</button>`}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C7C7CC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>`;
+      h+=(i?'<div class="sep" style="margin-left:0"></div>':'')+`<div class="stu${open?' open':''}${dn?' done':''}" data-stu="${paEsc(e.sid)}" role="button" tabindex="0"><button type="button" class="ck${sel?' on':''}" data-ck="${paEsc(e.sid)}" aria-label="선택">${sel?'✓':''}</button><span>${/^\d{5}$/.test(paKey(e.stu))?paEsc(paKey(e.stu))+' ':''}<input class="nmi" data-nm="${paEsc(e.base||e.sid)}" value="${paEsc(e.stu.name)}" size="${Math.max(2,String(e.stu.name).length+1)}" aria-label="이름" autocomplete="off" spellcheck="false"><i class="tp-bar"></i><input class="tp-row" data-tp="${paEsc(e.sid)}" value="${paEsc(((paDocVals[w.id]||{}).topics||{})[e.sid]||e.topic||'')}" placeholder="주제" aria-label="조 이름 또는 주제" autocomplete="off" spellcheck="false">${nw?`<span class="wn">확인 ${nw}</span>`:''}${e.pend?`<button type="button" class="pill rq" data-rq="${paEsc(e.base||e.sid)}">수정 요청</button>`:''}</span><span class="c">${e.lines.filter(l=>!l.ship).length}종</span><span class="a">${paWon(e.total)}원</span>${dn?`<button type="button" class="pill ok" data-undo="${paEsc(e.sid)}">품의 완료</button>`:(paEstDone(e.sid)&&!(paCartBusy&&paSel.has(e.sid)))?`<span class="pa-pls"><button type="button" class="pill est" data-estd="${paEsc(e.sid)}">견적서</button><button type="button" class="pill xl" data-xl="${paEsc(e.sid)}">품목 엑셀</button><button type="button" class="pill dn" data-dodone="${paEsc(e.sid)}">품의 완료</button></span>`:`<button type="button" class="pill req${paCartBusy&&paSel.has(e.sid)?' pg':''}${paCartBusy&&paSel.has(e.sid)&&paPg.paused?' paused':''}" data-req="${paEsc(e.sid)}"${paCartBusy&&paSel.has(e.sid)?` style="--p:${paPg.shown}%"`:''}${paCartBusy&&!paSel.has(e.sid)?' disabled':''}>${paCartBusy&&paSel.has(e.sid)?`<span class="pgx">${Math.floor(paPg.shown)}%</span><span class="pgs"><b data-pg="pause">${paPg.paused?'▶ 계속':'Ⅱ 중지'}</b><i></i><b data-pg="end">■ 종료</b></span>`:'품의 신청'}</button>`}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C7C7CC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>`;
       if(open){const d=paDocList([e],true)[0];
-        h+='<div class="sub">'+`<div class="tact"><button type="button" class="btn" data-ta="fix" data-tsid="${paEsc(e.sid)}">수정 요청</button><button type="button" class="btn" data-ta="reject" data-tsid="${paEsc(e.sid)}">거절</button><button type="button" class="btn red" data-ta="del" data-tsid="${paEsc(e.sid)}">삭제</button></div>`+(d?`<div class="pq"><input class="pq-t" data-ti="${paEsc(e.sid)}" value="${paEsc(d.title)}" aria-label="제목" autocomplete="off" spellcheck="false"><div class="pq-body" data-body="${paEsc(e.sid)}">${paBodyHtml(d.body,e.sid,d.topic)}</div></div>`:'')+paTableShop(e.lines,warn,true,{sid:e.sid,dropped:e.dropped})+'</div>';}
+        h+='<div class="sub">'+`<div class="tact"><button type="button" class="btn" data-ta="fix" data-tsid="${paEsc(e.base||e.sid)}">수정 요청</button><button type="button" class="btn" data-ta="reject" data-tsid="${paEsc(e.base||e.sid)}">거절</button><button type="button" class="btn red" data-ta="del" data-tsid="${paEsc(e.base||e.sid)}">삭제</button></div>`+(d?`<div class="pq"><input class="pq-t" data-ti="${paEsc(e.sid)}" value="${paEsc(d.title)}" aria-label="제목" autocomplete="off" spellcheck="false"><div class="pq-body" data-body="${paEsc(e.sid)}">${paBodyHtml(d.body,e.sid,d.topic)}</div></div>`:'')+paTableShop(e.lines,warn,true,{sid:e.base||e.sid,dropped:e.dropped,part:e.part})+'</div>';}
     });
     h+='</div>';
   }else if(paView==='shop'){
@@ -887,7 +896,7 @@ function paDocList(ents,direct){
       '   다. 총 금액: '+paWon(tot)+'원(금'+paHangul(tot)+'원정)',
       '   라. 구매처: '+shops.join(', '),
       att].join('\n');
-    const body2=v.tpl&&String(v.tpl).trim()?paTplFill(v.tpl,{y,gr,rel,topic,goods,tot,shops,att,act:v.act,tAct:v.tplAct}):body;
+    const tpl1=(v.tpls||{})[e.sid]||v.tpl,body2=tpl1&&String(tpl1).trim()?paTplFill(tpl1,{y,gr,rel,topic,goods,tot,shops,att,act:v.act,tAct:v.tplAct}):body;
     out.push({shop:shops.join(', '),shops,sid:e.sid,who:e.stu.name,topic,title,body:body2,lines,tot,n:1});
   });
   return out;
@@ -1125,6 +1134,7 @@ async function paCreate(){
 document.addEventListener('click',e=>{
   const t=e.target;
   if(t.closest('.nmi')||t.closest('.tp-row'))return;
+  const spb=t.closest('[data-split]');if(spb){paSplitSet(spb.dataset.split,spb.dataset.sk,spb.dataset.on==='1');return;}
   const dp=t.closest('[data-drop]');if(dp){paDropSet(dp.dataset.drop,dp.dataset.dk,true);return;}
   const ud=t.closest('[data-undrop]');if(ud){paDropSet(ud.dataset.undrop,ud.dataset.dk,false);return;}
   const so=t.closest('[data-sort]');if(so){const k=so.dataset.sort;paSort=paSort.k!==k?{k,d:-1}:paSort.d<0?{k,d:1}:{k:'',d:-1};paRenderMain();return;}

@@ -1383,7 +1383,11 @@ function findSubjectSheet(workbook, subjectName) {
   const exact = workbook.SheetNames.find(sn => norm(sn) === target);
   if (exact) return exact;
   const found = workbook.SheetNames.find(sn => norm(sn).includes(target) || target.includes(norm(sn)));
-  return found || null;
+  if (found) return found;
+  // 줄임말(윤탐 → 윤리문제 탐구): 글자가 순서대로 다 들어 있는 탭이 하나뿐이면 그 탭
+  const inOrder = (a, b) => { let i = 0; for (const ch of b) if (ch === a[i]) i++; return a.length >= 2 && i === a.length; };
+  const abbr = workbook.SheetNames.filter(sn => inOrder(target, norm(sn)));
+  return abbr.length === 1 ? abbr[0] : null;
 }
 
 function deriveGradeBanNo(st) {
@@ -1400,6 +1404,7 @@ function deriveGradeBanNo(st) {
 // 확정·위험 대상(또는 전체) 학생을 예방지도 출석부의 빈 행에 채워 넣고 다운로드 (xlsx 내부 XML 직접 수정 - 서식 100% 보존)
 async function fillPreventionTemplate(fileEntry, subjectName, targetStudents) {
   if (!fileEntry) return { ok: false, msg: "먼저 ④에 예방지도 출석부 양식을 업로드해 주세요." };
+  if (fileEntry.kind === "bc") return csbBcFill(fileEntry, subjectName, targetStudents);
 
   if (!fileEntry.isXlsx) {
     return { ok: false, msg: `"${fileEntry.fileName}"은 .xls(예전 엑셀) 형식이라 서식을 100% 보존하며 채울 수 없습니다.\nExcel에서 이 파일을 열어 "다른 이름으로 저장" -> 파일 형식을 .xlsx로 바꿔서 저장한 뒤, 그 xlsx 파일을 다시 ④에 올려주세요. xlsx로 올리시면 서식이 전혀 깨지지 않습니다.` };
@@ -1487,6 +1492,7 @@ async function fillPreventionTemplate(fileEntry, subjectName, targetStudents) {
 // 이름/반/번호 채우기 + 회차 날짜/O·X 채우기를 한 번에 처리 (다운로드 1회)
 async function fillTemplateComplete(fileEntry, subjectName, label, targetStudents) {
   if (!fileEntry) return { ok: false, msg: "먼저 ④에 예방지도 출석부 양식을 업로드해 주세요." };
+  if (fileEntry.kind === "bc") return csbBcFill(fileEntry, subjectName, targetStudents);
   if (!fileEntry.isXlsx) {
     return { ok: false, msg: `"${fileEntry.fileName}"은 .xls(예전 엑셀) 형식이라 서식을 100% 보존하며 채울 수 없습니다.\nExcel에서 "다른 이름으로 저장" -> xlsx로 바꿔서 다시 올려주세요.` };
   }
@@ -1746,7 +1752,10 @@ setupDropzone(document.getElementById("preventionDropzone"), document.getElement
         const isXlsx = /\.xlsx$/i.test(file.name);
         const workbook = XLSX.read(data, { type: "array", cellDates: false });
         const matchingTabs = workbook.SheetNames.filter(sn => parsePreventionSheet(workbook.Sheets[sn]));
-        if (matchingTabs.length === 0) {
+        const bcTabs = matchingTabs.length ? [] : workbook.SheetNames.filter(sn => csbBcParse(workbook.Sheets[sn]));
+        if (bcTabs.length) {
+          preventionFiles.push({ fileName: file.name, rawData: data, isXlsx, workbook, kind: "bc" });
+        } else if (matchingTabs.length === 0) {
           errors.push(`"${file.name}"은 예방지도 출석부 양식처럼 보이지 않습니다 (학년/반/번호/이름 헤더 구조를 못 찾음). 수강생 명단 파일을 잘못 올리신 건 아닌지 확인해 주세요.`);
         } else {
           preventionFiles.push({ fileName: file.name, rawData: data, isXlsx, workbook });
@@ -2033,6 +2042,11 @@ document.getElementById("computeBtn").addEventListener("click", () => {
     (async () => {
       const summaries = [];
       for (const pf of preventionFiles) {
+        if (pf.kind === "bc") {
+          const res = await csbBcFill(pf, subjectName, rows);
+          summaries.push(res.ok ? `[보충지도] ${res.filled}명 채움` : `[${pf.fileName}] 실패: ${res.msg}`);
+          continue;
+        }
         const detected = detectTemplateRosterFile(pf);
         const scoped = detected ? rows.filter(r => r.courseSection === detected.label) : rows;
         if (scoped.length === 0) continue;
@@ -2694,7 +2708,7 @@ function sdtClassifyFile(file) {
         // 나이스 과목별 수업일수 현황
         for (const rows of sheetsRows) { const f = findNeisHeaderRow(rows); if (f && f.header.some(h => /수업시수|출석시수|결과시수/.test(h))) return "neisDropzone"; }
         // 예방지도 출석부 양식
-        if (wb) for (const sn of wb.SheetNames) { try { if (parsePreventionSheet(wb.Sheets[sn])) return "preventionDropzone"; } catch (e) {} }
+        if (wb) for (const sn of wb.SheetNames) { try { if (parsePreventionSheet(wb.Sheets[sn]) || csbBcParse(wb.Sheets[sn])) return "preventionDropzone"; } catch (e) {} }
         // 출결 시트 (날짜 칸이 있는 반별 출결)
         for (let i = 0; i < sheetsRows.length; i++) { try { const sh = parseSheet(sheetsRows[i], file.name); if (sh && sh.calendarDates && sh.calendarDates.length) return "sheetDropzone"; } catch (e) {} }
         // 나머지: 이름 목록이면 수강생 명단
@@ -2920,6 +2934,142 @@ async function csbTtLoad(name) {
   document.getElementById("subjectName").addEventListener("input", e => { if (e.isTrusted) e.target.dataset.auto = ""; });
   let saved = ""; try { saved = localStorage.getItem("csb_teacher_v1") || ""; } catch (e) {}
   if (saved) { el.value = saved; csbTtLoad(saved); }
+})();
+
+// ---------- 보충지도 출석부 (순번/학번/이름): 출석 2/3 미만 학생만 넣음 ----------
+function csbBcParse(ws) {
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
+  const h = rows.findIndex(r => String(r[0] || "").trim() === "순번" && String(r[1] || "").trim() === "학번" && String(r[2] || "").trim() === "이름");
+  if (h < 0) return null;
+  const slots = [];
+  for (let r = h + 1; r < rows.length; r++) {
+    if (!/^\d+$/.test(String(rows[r][0] || "").trim())) { if (slots.length) break; continue; }
+    slots.push({ rowIdx: r, id: String(rows[r][1] || "").trim(), name: String(rows[r][2] || "").trim() });
+  }
+  return slots.length ? { headerIdx: h, slots } : null;
+}
+async function csbBcFill(fileEntry, subjectName, rows) {
+  if (!fileEntry.isXlsx) return { ok: false, msg: ".xls는 xlsx로 저장해서 올려 주세요" };
+  const wb = fileEntry.workbook;
+  const sheetName = findSubjectSheet(wb, subjectName);
+  if (!sheetName) return { ok: false, msg: `"${subjectName}" 탭을 못 찾음 (${wb.SheetNames.join(", ")})` };
+  const parsed = csbBcParse(wb.Sheets[sheetName]);
+  if (!parsed) return { ok: false, msg: `"${sheetName}" 탭 구조를 못 찾음` };
+  const have = new Set(parsed.slots.filter(s => s.name).map(s => s.name));
+  const targets = (rows || []).filter(r => r.status === "확정 미달" && !have.has(r.name))
+    .sort((a, b) => String(a.studentId || "").localeCompare(String(b.studentId || "")) || a.name.localeCompare(b.name, "ko"));
+  const blanks = parsed.slots.filter(s => !s.name);
+  if (targets.length > blanks.length) return { ok: false, msg: `빈 줄 ${blanks.length}개, 대상 ${targets.length}명` };
+  const zip = await JSZip.loadAsync(fileEntry.rawData);
+  const path = await getSheetXmlPath(zip, sheetName);
+  if (!path) return { ok: false, msg: `"${sheetName}" 탭을 못 읽음` };
+  let xml = await zip.file(path).async("string");
+  targets.forEach((t, i) => {
+    const rn = blanks[i].rowIdx + 1, info = getRowXml(xml, rn); if (!info) return;
+    let rx = info.xml;
+    const id = String(t.studentId || "").trim();
+    if (id) rx = setCellValueXml(rx, "B", rn, /^\d+$/.test(id) ? Number(id) : id, !/^\d+$/.test(id));
+    rx = setCellValueXml(rx, "C", rn, t.name, true);
+    xml = xml.slice(0, info.index) + rx + xml.slice(info.index + info.length);
+  });
+  zip.file(path, xml);
+  const blob = await zip.generateAsync({ type: "blob" });
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = `채움_${fileEntry.fileName.replace(/\.(xlsx|xls)$/i, "")}.xlsx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return { ok: true, filled: targets.length, sheetName };
+}
+// ===== 최순용(싯다르타 로그인 상태): 수강생 명단은 싯다르타 교과 반에서, 학급출결현황은 연결된 구글 시트에서 바로 가져옴 =====
+const CSB_ME = "최순용";
+let csbAutoP = null, csbAutoKey = "";
+function csbMeToken() {
+  try { const t = JSON.parse(localStorage.getItem("sb-uxycuvpzsyfvsbwnrexv-auth-token") || "null"); return t && t.access_token || ""; } catch (e) { return ""; }
+}
+function csbIsMe() { return ((document.getElementById("csbTeacher") || {}).value || "").trim() === CSB_ME && !!csbMeToken(); }
+function csbAutoBusy(id, on) {
+  const up = document.querySelector("#" + id + " .up"); if (!up) return;
+  if (!up.dataset.t) up.dataset.t = up.textContent;
+  up.textContent = on ? "불러오는 중" : up.dataset.t;
+}
+async function csbAutoRoster() {
+  const labs = csbLabels(); if (!labs.length) return;
+  const tok = csbMeToken(); if (!tok) return;
+  const res = await fetch(CSB_SB_URL + "/rest/v1/students?select=name,number,class_name&class_category=eq." + encodeURIComponent("교과"), { headers: { apikey: CSB_SB_KEY, Authorization: "Bearer " + tok } });
+  if (!res.ok) throw new Error("수강생 명단을 불러오지 못했어요");
+  const all = await res.json();
+  labs.forEach(l => {
+    const cn = /반$/.test(l) ? l : l + "반";
+    const list = all.filter(s => s.class_name === cn && s.name && Number(s.number) > 0).sort((a, b) => a.number - b.number);
+    if (!list.length) return;
+    const ids = {}; list.forEach(s => { ids[s.name] = String(s.number); });
+    rosterFiles = rosterFiles.filter(f => String(f.label).toLowerCase() !== cn.toLowerCase());
+    rosterFiles.push({ fileName: "싯다르타", label: cn, names: list.map(s => s.name), ids });
+  });
+  renderRosterList();
+}
+async function csbAutoSheets() {
+  const P = window.parent;
+  if (!P || P === window || typeof P.attGasCfg !== "function" || typeof P.attGasLoad !== "function") return;
+  const cfg = P.attGasCfg(); if (!cfg || !cfg.url || !cfg.key) return;
+  // 필요한 반: 공통과목은 시간표의 반, 선택과목은 수강생 학번에 들어 있는 반
+  const need = new Set();
+  if ((document.body.dataset.kind || "common") === "common") csbLabels().forEach(l => { const m = /^([1-3])(\d{2})$/.exec(String(l).trim()); if (m) need.add(m[1] + "-" + Number(m[2])); });
+  else rosterFiles.forEach(f => Object.values(f.ids || {}).forEach(id => { const m = /^([1-3])(\d{2})\d{2}$/.exec(String(id)); if (m) need.add(m[1] + "-" + Number(m[2])); }));
+  if (!need.size) return;
+  const now = new Date(), nowM = now.getFullYear() * 12 + now.getMonth() + 1;
+  const months = [];
+  for (let m = MIN_MONTH; m <= MAX_MONTH; m++) { const real = m > 12 ? m - 12 : m, y = m > 12 ? 2027 : 2026; if (y * 12 + real <= nowM) months.push(real); }
+  const jobs = [];
+  need.forEach(gb => months.forEach(m => jobs.push({ gb, m })));
+  const tabOf = gb => /\d\s*-\s*\d+/.test(cfg.tab || "") ? String(cfg.tab).replace(/\d\s*-\s*\d+/, gb) : gb;
+  const got = [], fails = [];
+  let i = 0;
+  const run = async () => {
+    while (i < jobs.length) {
+      const j = jobs[i++];
+      try {
+        const rows = await P.attGasLoad(Object.assign({}, cfg, { tab: tabOf(j.gb) }), j.m);
+        const sh = parseSheet((rows || []).map(r => (r || []).map(c => c == null ? "" : String(c))), `(${j.m}월) ${j.gb}`);
+        const top = rows.slice(0, 6).map(r => r.join(" ")).join(" "), tm = /\((\d{1,2})\s*월\)/.exec(top);
+        if (tm && Number(tm[1]) !== j.m) throw new Error("월 다름");
+        if (sh.students.length) got.push(sh);
+      } catch (e) { fails.push(`${j.gb} ${j.m}월`); }
+    }
+  };
+  await Promise.all([run(), run(), run(), run()]);
+  if (!got.length) throw new Error("학급출결현황을 불러오지 못했어요");
+  const keys = new Set(got.map(s => s.classLabel + "|" + s.month));
+  sheets = sheets.filter(s => !keys.has(s.classLabel + "|" + s.month)).concat(got);
+  renderFileList();
+  if (fails.length) addError(document.getElementById("errorBox"), "못 불러옴: " + fails.join(", "));
+}
+function csbAutoLoad(force) {
+  if (!csbIsMe()) return Promise.resolve();
+  const key = (document.getElementById("subjectName") || {}).value + "|" + csbLabels().join(",") + "|" + CSB_SEM;
+  if (csbAutoP && csbAutoKey === key && !force) return csbAutoP;
+  csbAutoKey = key;
+  csbAutoBusy("rosterDropzone", true); csbAutoBusy("sheetDropzone", true);
+  csbAutoP = (async () => {
+    try { if ((document.body.dataset.kind || "common") === "elective") await csbAutoRoster(); } catch (e) { addError(document.getElementById("errorBox"), e.message || String(e)); }
+    csbAutoBusy("rosterDropzone", false);
+    try { await csbAutoSheets(); } catch (e) { addError(document.getElementById("errorBox"), e.message || String(e)); }
+    csbAutoBusy("sheetDropzone", false);
+    try { csbNeedsRender(); } catch (e) {}
+  })();
+  return csbAutoP;
+}
+(function () {
+  const btn = document.getElementById("computeBtn");
+  btn.addEventListener("click", async e => {
+    if (btn.dataset.csbGo === "1" || !csbIsMe()) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    await csbAutoLoad();
+    btn.dataset.csbGo = "1"; try { btn.click(); } finally { btn.dataset.csbGo = ""; }
+  }, true);
+  const f = window.csbTtFill;
+  window.csbTtFill = function () { const r = f.apply(this, arguments); setTimeout(() => csbAutoLoad(), 0); return r; };
+  csbTtFill = window.csbTtFill;
 })();
 </script>
 </body>

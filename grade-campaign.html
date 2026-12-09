@@ -105,6 +105,17 @@
   .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);gap:12px;align-items:start}
   .split>*{min-width:0}.rec{overflow-wrap:anywhere}
   .sticky{position:sticky;top:0}
+  .drawer .pane.gcw{width:100%}
+  .split.gcw{grid-template-columns:minmax(0,1fr) 420px}
+  .gcws{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);gap:10px;overflow-x:auto;align-items:start}
+  .gcws>div{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+  .gcws .gh{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer;white-space:nowrap;overflow:hidden;background:#fff}
+  .gcws .gh b{overflow:hidden;text-overflow:ellipsis}
+  .gcws .gh span{color:#8A93A3;font-size:12.5px;font-weight:600}
+  .gcws>div.cur{border-color:#1B2230;box-shadow:0 0 0 1px #1B2230}
+  .gcws>div.cur .gh{background:#1B2230;color:#fff}.gcws>div.cur .gh span{color:#C9CFDA}
+  .gcws iframe{display:block;width:100%;height:1600px;border:0;background:#F5F5F7}
+  .gcws .gempty{padding:40px 0;text-align:center;color:#9AA3B2;font-size:13.5px}
   @media (min-width:821px){#gradeCard{max-height:calc(100vh - 36px);overflow-y:auto;overscroll-behavior:contain}}
   .el{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
   .el:first-child{border-top:0;margin-top:0;padding-top:0}
@@ -276,7 +287,7 @@ async function giInit(){
 async function giReload(first){
   const main=document.getElementById('main');
   try{
-    const r1=await giSb.from('worksheets').select('id,title,class_name,class_category').eq('id',GI_WS).single();
+    const r1=await giSb.from('worksheets').select('id,title,class_name,class_category,custom_html').eq('id',GI_WS).single();
     if(r1.error||!r1.data)throw new Error('학습지를 찾을 수 없어요.');
     giW=r1.data;document.getElementById('ttl').textContent=giW.title;document.title=giW.title+' 채점';
     let q=giSb.from('students').select('id,class_name,name,number,class_category').eq('user_id',giUser.id);
@@ -438,7 +449,7 @@ function giJump(k){
 function giQJump(el,k){
   const q=giHlNorm(el.textContent);const key=q.slice(0,14);
   const dd=[...document.querySelectorAll('#drawer .kv dd')].find(d=>key&&d.textContent.includes(key));
-  if(!dd){giJump(k);return;}
+  if(!dd){if(gcWsQJump(key))return;giJump(k);return;}
   document.querySelectorAll('#drawer .kv.hl').forEach(x=>x.classList.remove('hl','pulse'));
   const kv=dd.closest('.kv');kv.classList.add('hl');void kv.offsetWidth;kv.classList.add('pulse');
   kv.scrollIntoView({behavior:'smooth',block:'center'});
@@ -456,18 +467,52 @@ function giOpenStu(id){
   const stale=(sai&&sb&&sb.updated_at>sai.at)||(gai&&memUpd>gai.at);
   const notes=[gai&&gai.note,sai&&sai.note].filter(Boolean);
   const d=document.createElement('div');d.className='drawer';d.id='drawer';d.onclick=e=>{if(e.target===d)giCloseStu();};
-  d.innerHTML=`<div class="pane"><div class="top"><span class="brand">${giEsc(s.number||'')}번 ${giEsc(s.name)}</span><span class="who">${giEsc(s.class_name)}${sb&&sb.submitted_at?' · 제출 '+new Date(sb.submitted_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span>${giGrpOpts(s,P.ctx)}<span class="sp"></span><button class="btn ghost sm" onclick="giCloseStu()">닫기</button></div>
+  d.innerHTML=`<div class="pane gcw"><div class="top"><span class="brand">${giEsc(s.number||'')}번 ${giEsc(s.name)}</span><span class="who">${giEsc(s.class_name)}${sb&&sb.submitted_at?' · 제출 '+new Date(sb.submitted_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span>${giGrpOpts(s,P.ctx)}<span class="sp"></span><button class="btn ghost sm" onclick="giCloseStu()">닫기</button></div>
     ${sb&&sb.submitted?`<div class="gate"><b>제출했어요</b><span class="sp" style="flex:1"></span><button class="btn ghost sm" onclick="giReopenSub(${id})">다시 고칠 수 있게 열기</button></div>`:''}
-    <div class="split"><div class="card rec">${sb||P.ctx.mem.some(m=>giSubs[m.id])?giRecHtml(s):'<p class="hint">아직 시작하지 않았어요.</p>'}</div>
+    <div class="split gcw">${gcWsHtml(s,P.ctx)}
     <div class="card sticky" id="gradeCard">
       <div class="row"><h2 style="margin:0">채점</h2>${stale?'<span class="warnpill">AI 제안 뒤 학생이 수정함</span>':''}<span class="sp" style="flex:1"></span><button class="btn ghost sm" id="aiOneBtn" ${sb&&giLen(giF(id))>0?'':'disabled'} onclick="giOne(${id})">${sai?'AI 제안 다시 받기':'AI 제안 받기'}</button></div>
       ${notes.map(n=>`<div class="aibox warn"><b>확인해 볼 점</b> · ${giEsc(n)}</div>`).join('')}
       <div style="margin-top:12px">${GI_KEYS.map(k=>giElHtml(id,k,P)).join('')}</div>
       <div class="el"><b>특수 처리</b><label class="lv"><input type="radio" name="g_sp" ${!o.sp?'checked':''} onchange="giSet(${id},'sp','')"><span class="pt"></span><span>없음</span></label>${Object.entries(GI_SP).map(([k,v])=>`<label class="lv"><input type="radio" name="g_sp" ${o.sp===k?'checked':''} onchange="giSet(${id},'sp','${k}')"><span class="pt">${v[0]}</span><span>${giEsc(v[1].replace(/\s*\(.*\)$/,''))}</span></label>`).join('')}</div>
       <div class="bar"><span class="score" id="gTot">${giTotTxt(id)}</span><span class="sp"></span><span class="hint" id="gMsg">${o.final?'확정됨':''}</span></div></div></div></div>`;
-  giCloseStu(true);document.body.appendChild(d);document.body.classList.add('noscroll');document.documentElement.classList.add('noscroll');
+  if(!gcWsReuse(d)){giCloseStu(true);document.body.appendChild(d);gcWsMount(d);}
+  document.body.classList.add('noscroll');document.documentElement.classList.add('noscroll');
   setTimeout(()=>{document.querySelectorAll('#drawer textarea.sgauto').forEach(giAutoH);},0);
 }
+// AI 제안 인용을 누르면 지금 학생 학습지에서 그 칸으로
+function gcWsQJump(key){if(!key)return false;const f=document.querySelector('#drawer .gcws>div.cur iframe'),pn=document.querySelector('#drawer .pane');if(!f||!pn)return false;
+  let doc;try{doc=f.contentDocument;}catch(e){return false;}if(!doc)return false;
+  const el=[...doc.querySelectorAll('textarea,input')].find(e=>String(e.value||'').includes(key));if(!el)return false;
+  const y=f.getBoundingClientRect().top+el.getBoundingClientRect().top-pn.getBoundingClientRect().top+pn.scrollTop-120;
+  pn.scrollTo({top:Math.max(0,y),behavior:'smooth'});const o=el.style.boxShadow;el.style.boxShadow='0 0 0 3px #F5C842';setTimeout(()=>{el.style.boxShadow=o;},1800);return true;}
+/* 채점 창 왼쪽: 모둠원 학습지를 나란히 (학생이 보는 학습지 그대로, 읽기 전용) */
+let gcWsTxt=null;const gcWsH={};
+function gcWsKey(ctx,s){const mem=ctx.mem.length?ctx.mem:[s];return (ctx.gk||'s'+s.id)+'|'+mem.map(m=>m.id+':'+((giSubs[m.id]||{}).updated_at||'')).join(',');}
+function gcWsHtml(s,ctx){const mem=ctx.mem.length?ctx.mem:[s];
+  return `<div class="gcws" data-key="${giEsc(gcWsKey(ctx,s))}">${mem.map(m=>{const sb=giSubs[m.id],f=giF(m.id),[lb]=giStCell(sb);
+    return `<div data-sid="${m.id}" class="${m.id===s.id?'cur':''}"><div class="gh" onclick="giOpenSeen(${m.id})"><b>${giEsc(m.number||'')} ${giEsc(m.name)}</b><span>${giEsc(f.myRole||f.myPos||'')}</span><span>${lb}</span></div>${sb?`<iframe style="height:${gcWsH[m.id]||1600}px"></iframe>`:'<div class="gempty">아직 시작하지 않았어요.</div>'}</div>`;}).join('')}</div>`;}
+// 같은 모둠을 다시 열 땐(점수 고를 때마다 다시 그림) 학습지는 그대로 두고 나머지만 바꿈
+function gcWsReuse(d){const old=document.getElementById('drawer');if(!old)return false;
+  const ow=old.querySelector('.gcws'),nw=d.querySelector('.gcws');if(!ow||!nw||ow.dataset.key!==nw.dataset.key)return false;
+  const op=old.querySelector('.pane'),np=d.querySelector('.pane');
+  op.querySelector('.top').replaceWith(np.querySelector('.top'));
+  const og=op.querySelector('.gate');if(og)og.remove();const ng=np.querySelector('.gate');if(ng)op.querySelector('.top').after(ng);
+  op.querySelector('#gradeCard').replaceWith(np.querySelector('#gradeCard'));
+  ow.querySelectorAll('[data-sid]').forEach(x=>x.classList.toggle('cur',+x.dataset.sid===giOpenId));
+  old.classList.remove('gBulk','gNew');return true;}
+async function gcWsLoad(){if(gcWsTxt!=null)return gcWsTxt;const h=String((giW&&giW.custom_html)||'');
+  const m=/data-sdt-src=["'](\/[^"'<>]+)["']/.exec(h.slice(0,600));
+  if(!m){gcWsTxt=h;return h;}
+  const r=await fetch(m[1]+(m[1].includes('?')?'&':'?')+'v='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('학습지 파일을 불러오지 못했어요');
+  gcWsTxt=await r.text();return gcWsTxt;}
+async function gcWsMount(d){let html;try{html=await gcWsLoad();}catch(e){html='<p style="font:14px sans-serif;color:#dc2626;padding:24px;">'+giEsc(e.message||e)+'</p>';}
+  d.querySelectorAll('.gcws [data-sid]').forEach(box=>{const f=box.querySelector('iframe');if(!f)return;const id=+box.dataset.sid,m=giStu.find(x=>x.id===id)||{};
+    f.addEventListener('load',()=>{try{f.contentWindow.postMessage({type:'sittdartha_identity',teacherView:true,readonly:true,preview:false,student:{class:m.class_name||'',number:m.number||'',name:m.name||'',id},prevAnswers:(giSubs[id]||{}).answers||{}},'*');}catch(e){}});
+    f.srcdoc=html;});}
+window.addEventListener('message',ev=>{if(!ev.data||ev.data.type!=='sittdartha_ws_height')return;
+  const f=[...document.querySelectorAll('#drawer .gcws iframe')].find(x=>x.contentWindow===ev.source);if(!f)return;
+  const h=Number(ev.data.height)||0;if(h>200){f.style.height=(h+4)+'px';gcWsH[+f.closest('[data-sid]').dataset.sid]=h+4;}});
 async function giReopenSub(id){
   const s=giStu.find(x=>x.id===id);
   if(!await giAsk2(`${s?s.name:''} 학생이 다시 들어와서 고치고 다시 제출할 수 있게 할까요?\n쓴 내용은 그대로 남아요.`,'열기'))return;

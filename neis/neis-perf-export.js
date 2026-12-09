@@ -99,12 +99,15 @@ window.npxOpen=async function(sb,uid,cur){
     let dir=null;
     if(pick.length>1&&window.showDirectoryPicker){try{dir=await window.showDirectoryPicker({id:'npx',mode:'readwrite',startIn:'downloads'});}catch(e){if(e&&e.name==='AbortError')return;dir=null;}}
     go.disabled=true;go.textContent='만드는 중…';
+    const zip=async()=>{const Z=await npxLib(),z=new Z();for(const c of pick)z.file(fname(c),await mk(c));
+      save(await z.generateAsync({type:'blob',compression:'STORE'}),'수행평가_파일일괄등록_윤리문제탐구_'+pick.join(',')+'.zip');};
     try{
       if(pick.length===1)save(await mk(pick[0]),fname(pick[0]));
-      else if(dir){for(const c of pick){const w=await (await dir.getFileHandle(fname(c),{create:true})).createWritable();await w.write(await mk(c));await w.close();}}
-      else{const Z=await npxLib(),z=new Z();for(const c of pick)z.file(fname(c),await mk(c));
-        save(await z.generateAsync({type:'blob',compression:'STORE'}),'수행평가_파일일괄등록_윤리문제탐구_'+pick.join(',')+'.zip');}
-      m.remove();}catch(e){go.disabled=false;go.textContent='다시 받기';}};
+      else{let ok=false;
+        // 폴더에 쓰다가 막히면(데스크톱 앱 등) 남김없이 zip 하나로 받음 — 여러 파일을 따로 내려받으면 첫 파일만 받아지는 환경이 있음
+        if(dir){try{for(const c of pick){const w=await (await dir.getFileHandle(fname(c),{create:true})).createWritable();await w.write(await mk(c));await w.close();}ok=true;}catch(e){console.warn('[npx] 폴더 저장 실패',e);}}
+        if(!ok)await zip();}
+      m.remove();}catch(e){console.warn('[npx]',e);go.disabled=false;go.textContent='다시 받기';}};
   draw();document.body.appendChild(m);
 };
 })();

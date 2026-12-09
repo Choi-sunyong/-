@@ -122,10 +122,25 @@ function Get-OwnWindow {
   $q = Get-Process | Where-Object { $_.MainWindowTitle -like '*싯다르타*' -and $_.ProcessName -ne 'Hwp' } | Select-Object -First 1
   if ($q) { return $q.MainWindowHandle } else { return [IntPtr]::Zero }
 }
+function Show-HiddenHwp($title) {
+  # 'away'로 숨겨 둔 한글 창(ShowWindow 0)은 COM Visible만으로는 다시 안 보여서 대표 창을 못 찾음 → 제목으로 찾아 다시 보이게
+  $ids = @{}; Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | ForEach-Object { $ids[[uint32]$_.Id] = 1 }
+  if (-not $ids.Count) { return [IntPtr]::Zero }
+  foreach ($t in [GoeW]::Tops()) {
+    $pid2 = [uint32]0; [void][GoeW]::GetWindowThreadProcessId($t, [ref]$pid2)
+    if (-not $ids.ContainsKey($pid2) -or [GoeW]::IsWindowVisible($t)) { continue }
+    $tx = [GoeW]::Text($t); if (-not $tx) { continue }
+    if ($title) { if (-not $tx.Contains([string]$title)) { continue } } elseif ($tx -notmatch '한글|Hwp') { continue }
+    if ((([Int64][SdtWin]::GetLong($t, -16)) -band [Int64]0x00C00000) -ne [Int64]0x00C00000) { Restore-Win $t }
+    [void][SdtWin]::ShowWindow($t, 5); return $t
+  }
+  return [IntPtr]::Zero
+}
 function Get-HwpWindow($title) {
   # 지금 다루는 문서 이름이 제목에 있는 한글 창을 고름 (한글이 여러 개 떠 있어도 엉뚱한 창을 붙이지 않게)
   $ps = @(Get-Process -Name 'Hwp' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
   if ($title) { $hit = $ps | Where-Object { "$($_.MainWindowTitle)".Contains([string]$title) } | Select-Object -First 1; if ($hit) { return $hit.MainWindowHandle } }
+  if ($title -or -not $ps.Count) { try { $hw = Show-HiddenHwp $title; if ($hw -ne [IntPtr]::Zero) { return $hw } } catch {} }
   $p = $ps | Sort-Object StartTime -Descending | Select-Object -First 1
   if ($p) { return $p.MainWindowHandle } else { return [IntPtr]::Zero }
 }
@@ -636,8 +651,8 @@ public static class SdtIco{
       Reply $m.id $true @{ sent = $m.when } $null
     }
     'ping'   { Reply $m.id $true @{ version = "$($h.Version)" } $null }
-    'open'   { [void]$h.Open($m.path, 'HWPX', 'forceopen:true;lock:false'); try { $h.XHwpWindows.Item(0).Visible = $true } catch {}; Fit-Width $h; Reply $m.id $true @{ path = $m.path } $null }
-    'openPath' { [void]$h.Open($m.path, '', 'forceopen:true;lock:false'); try { $h.XHwpWindows.Item(0).Visible = $true } catch {}; Reply $m.id $true @{ path = $m.path } $null }
+    'open'   { [void]$h.Open($m.path, 'HWPX', 'forceopen:true;lock:false'); try { $h.XHwpWindows.Item(0).Visible = $true } catch {}; try { [void](Show-HiddenHwp ([IO.Path]::GetFileNameWithoutExtension("$($m.path)"))) } catch {}; Fit-Width $h; Reply $m.id $true @{ path = $m.path } $null }
+    'openPath' { [void]$h.Open($m.path, '', 'forceopen:true;lock:false'); try { $h.XHwpWindows.Item(0).Visible = $true } catch {}; try { [void](Show-HiddenHwp ([IO.Path]::GetFileNameWithoutExtension("$($m.path)"))) } catch {}; Reply $m.id $true @{ path = $m.path } $null }
     'reload' {
       # 같은 문서를 새 내용으로 바꿔 끼움 (한글에서 직접 고친 건 사라짐)
       try { [void]$h.Clear(1) } catch {}

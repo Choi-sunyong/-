@@ -5398,6 +5398,47 @@ function hanWrapFixes(xmlSecs,header,ids,pass){
   });});
   return fixes;
 }
+// 채운 칸의 모양을 주위에 맞춤(모양 복사): 줄마다 글머리(○, –, 1., 가. …)가 같은 문단을 같은 표에서 먼저, 없으면 문서 전체에서 찾아
+// 그 문단의 문단 모양·글자 모양·글머리 앞 띄어쓰기를 그대로. 본보기가 없는 예시 글씨 칸만 서식 > 바탕글
+const HAN_MK_RE=/^(\s*)([○◦●•□■※▶◆◇☞➢➤▷►ㆍ·]|[-–—]|\d{1,2}[.)]|[가-하][.)]|\(\d{1,2}\)|[①-⑳])/;
+function hanMkType(t){const m=String(t).match(HAN_MK_RE);if(!m)return'';const k=m[2];return/^[-–—]$/.test(k)?'-':/^\d/.test(k)?'1.':/^[가-하]/.test(k)?'가.':/^\(/.test(k)?'(1)':/[①-⑳]/.test(k)?'①':k;}
+async function hanMatchFmt(ids,skip,guide,name){
+  ids=[...new Set(ids)].filter(Boolean);if(!ids.length)return;
+  let sn;try{sn=await window.sdt.hwp('snap',{timeout:60000});}catch(e){return;}if(!sn?.b64)return;
+  const{zip,secs}=await pfZipSecs(sn.b64);const hxf=zip.file('Contents/header.xml');if(!hxf)return;
+  const hx=pfParseXml(await hxf.async('string')),gcp=new Set();
+  pfAll(hx,'charPr').forEach(e=>{const c=String(e.getAttribute('textColor')||'#000000');let gray=false;
+    if(/^#[0-9a-f]{6}$/i.test(c)){const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),avg=(v[0]+v[1]+v[2])/3;gray=Math.max(...v)-Math.min(...v)<28&&avg>=0x50&&avg<=0xD8;}
+    if(gray||pfAll(e,'italic').length)gcp.add(e.getAttribute('id'));});
+  const bodySt=pfAll(hx,'style').find(e=>e.getAttribute('id')==='0'),bodyCp=bodySt?.getAttribute('charPrIDRef')||'0',bodyPp=bodySt?.getAttribute('paraPrIDRef')||'0';
+  const xs=[];for(const nm of secs)xs.push(pfParseXml(await zip.file(nm).async('string')));
+  const map={};xs.forEach((x,si)=>pfMapPs(pfKids(x.documentElement,'p'),`s${si}`,map));
+  const ptxt=p=>pfKids(p,'run').map(r=>pfKids(r,'t').map(t=>t.textContent).join('')).join('');
+  const pcp=p=>{for(const r of pfKids(p,'run'))if(pfKids(r,'t').some(t=>t.textContent.trim()))return r.getAttribute('charPrIDRef');return null;};
+  const tblOf=id=>(String(id).match(/^(.*t\d+)c\d+/)||[])[1]||'';
+  // 본보기 후보: 이번에 쓰지 않은 칸·문단 중 예시 글씨가 아닌 글
+  const cands=[];let ord=0;
+  Object.entries(map).forEach(([id,ps])=>{if(skip.has(id))return;ps.forEach(p=>{ord++;const t=ptxt(p),cp=pcp(p);if(!cp||gcp.has(cp)||t.trim().length<4)return;
+    if(pfKids(p,'run').some(r=>[...r.children].some(c=>c.localName!=='t')))return;
+    cands.push({id,tbl:tblOf(id),mk:hanMkType(t),lead:(t.match(/^\s*/)||[''])[0],pp:p.getAttribute('paraPrIDRef'),st:p.getAttribute('styleIDRef')||'0',cp,len:t.trim().length,ord});});});
+  let n=0,first='';
+  ids.forEach(id=>{const ps=map[id]||[],tb=tblOf(id),isG=guide.has(id);
+    ps.forEach(p=>{const t=ptxt(p);if(!t.trim())return;const mk=hanMkType(t);
+      const pool=c=>c.mk===mk&&(mk||c.len>=10);
+      const c=cands.filter(c=>pool(c)&&tb&&c.tbl===tb).pop()||cands.find(c=>pool(c)&&c.tbl===tb)||(mk?cands.find(pool):null);
+      const runs=pfKids(p,'run').filter(r=>[...r.children].every(x=>x.localName==='t'));
+      if(c){p.setAttribute('paraPrIDRef',c.pp);p.setAttribute('styleIDRef',c.st);runs.forEach(r=>r.setAttribute('charPrIDRef',c.cp));
+        if(mk){const t0=runs.map(r=>pfKids(r,'t')[0]).find(x=>x&&x.textContent.length);if(t0&&t0.childNodes.length===1&&t0.firstChild.nodeType===3)t0.textContent=c.lead+t0.textContent.replace(/^\s+/,'');}
+        n++;if(!first)first=t;}
+      else if(isG){p.setAttribute('styleIDRef','0');p.setAttribute('paraPrIDRef',bodyPp);runs.forEach(r=>r.setAttribute('charPrIDRef',bodyCp));n++;if(!first)first=t;}});});
+  if(!n)return;
+  heProg('주위 모양에 맞추는 중...');
+  const out=new JSZip();out.file('mimetype','application/hwp+zip',{compression:'STORE'});
+  for(const nm of Object.keys(zip.files)){const z=zip.files[nm];if(z.dir||nm==='mimetype')continue;const si=secs.indexOf(nm);
+    if(si<0){out.file(nm,await z.async('uint8array'));continue;}
+    let str=new XMLSerializer().serializeToString(xs[si]).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g,'');if(!/^<\?xml/.test(str))str='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+str;out.file(nm,str);}
+  await plDeliver(await out.generateAsync({type:'blob',mimeType:'application/hwp+zip',compression:'DEFLATE'}),name,true);await heSave();
+}
 async function hanTidy(ids,name){
   ids=[...new Set(ids)].filter(Boolean);if(!ids.length)return;
   for(let pass=0;pass<3;pass++){
@@ -5463,8 +5504,9 @@ async function hanRound(q,extra,pics=[]){
     let out;try{out=attParseJSON(String(raw));}catch(e){out={items:[],reply:String(raw).replace(/\*\*/g,'').trim().slice(0,800),ask:[]};}
     heProg('맞춤법 검사 중...');const spH=[];await sdSpellObj({items:out?.items||[],tables:out?.tables||[]},spH);
     const styles=(Array.isArray(out?.styles)?out.styles:[]).filter(x=>x&&x.id);
+    const hanFmt=new Set(); // 모양을 주위에 맞출 칸: 채운 예시 글씨 칸 + 표에 길게 쓴 칸
     if(hanGuide.size&&(out?.items||[]).some(it=>it&&!it.del)){const gone=new Set((out.items||[]).filter(it=>it&&(it.del||!String(it.text||'').trim())).map(it=>lmap[it.id]?.u||it.id));
-      hanGuide.forEach(u=>{if(!gone.has(u)&&!styles.some(x=>x.id===u))styles.push({id:u,bodyStyle:1});});} // 양식을 채우면 예시 글씨(기울임·회색) 칸은 서식 > 바탕글로
+      hanGuide.forEach(u=>{if(!gone.has(u))hanFmt.add(u);});}
     hanActsQ=(Array.isArray(out?.acts)?out.acts:[]).filter(x=>x&&HAN_ACT_OPS.includes(String(x.op))).map(x=>({find:String(x.find||''),op:String(x.op),n:Math.max(1,Math.min(40,+x.n||1)),value:String(x.value??'')})).slice(0,30);
     const ask=[]; // 묻지 않고 바로 씀
     // 사진 자리: AI가 표(t)·분류(g)·순서(o)를 정하고, 같은 분류끼리 한 줄에 모아(분류가 바뀌면 새 줄) 위에서부터. 왼쪽 칸에는 분류 이름
@@ -5496,7 +5538,7 @@ async function hanRound(q,extra,pics=[]){
       const v=it.del?PF_DEL:pfClean(String(it.text).replace(/\\n/g,'\n'));const arr=work[m.u]||(work[m.u]=String(ids[m.u].text??'').split('\n'));
       if(m.i<0){if(v===PF_DEL)work[m.u]=[PF_DEL];else if(arr.length>1&&!v.includes('\n'))arr[0]=v;else work[m.u]=v.split('\n');}else arr[m.i]=v;});
     Object.keys(work).forEach(u=>{const a=work[u];const v=a.every(x=>x===PF_DEL)?PF_DEL:a.filter(x=>x!==PF_DEL).join('\n');if(v!==ids[u].text){vals[u]=v;keys.push(u);}});
-    keys.forEach(u=>{const v=vals[u];if(v===PF_DEL||!/t\d+c\d+$/.test(u)||styles.some(x=>x.id===u))return;if(String(v).includes('\n')||String(v).length>=40)styles.push({id:u,bodyStyle:1});}); // 표 칸에 길게 쓴 글은 서식 > 바탕글로
+    keys.forEach(u=>{const v=vals[u];if(v===PF_DEL||!/t\d+c\d+$/.test(u))return;if(String(v).includes('\n')||String(v).length>=40)hanFmt.add(u);});
     const rep=String(out?.reply||'').trim();
     const isNotice=/가정\s*통신문/.test(lines.join(' ')),name=`${plFormTitle(plStage)}.hwpx`;
     // 글자 모양·정렬 바꾸기 (글을 고친 뒤에 — 고친 글 기준으로)
@@ -5535,6 +5577,7 @@ async function hanRound(q,extra,pics=[]){
     if(left)await plDeliver(await build(vals),name,true);
     await heSave();await done();
     await restyleNow();
+    try{await hanMatchFmt([...hanFmt].map(mapId),new Set([...keys,...hanGuide].map(mapId)),new Set([...hanGuide].map(mapId)),name);}catch(e){console.warn('모양 맞추기',e);}
     try{await hanTidy([...keys,...hanGuide].map(mapId),name);}catch(e){console.warn('줄 나눔 다듬기',e);}
     return{rep,ask,n:keys.length,isNotice,replyTitle};
 }

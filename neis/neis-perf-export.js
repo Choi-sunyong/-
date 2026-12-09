@@ -91,11 +91,19 @@ window.npxOpen=async function(sb,uid,cur){
   const draw=()=>{m.querySelectorAll('.cl button').forEach(b=>b.classList.toggle('on',sel.has(b.dataset.c)));m.querySelector('.go').disabled=!sel.size;};
   m.querySelectorAll('.cl button').forEach(b=>b.onclick=()=>{sel.has(b.dataset.c)?sel.delete(b.dataset.c):sel.add(b.dataset.c);draw();});
   m.querySelector('.x').onclick=()=>m.remove();
-  m.querySelector('.go').onclick=async()=>{const go=m.querySelector('.go');go.disabled=true;go.textContent='만드는 중…';
-    try{for(const c of cls.filter(c=>sel.has(c))){
-      const rows=all.filter(r=>r.s.class_name===c).sort((a,b)=>(+a.s.number||1e9)-(+b.s.number||1e9));
-      const blob=await npxFile(rows),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='수행평가_파일일괄등록_윤리문제탐구_'+c+'.xlsx';document.body.appendChild(a);a.click();a.remove();
-      await new Promise(r=>setTimeout(r,400));}
+  m.querySelector('.go').onclick=async()=>{const go=m.querySelector('.go'),pick=cls.filter(c=>sel.has(c));
+    const fname=c=>'수행평가_파일일괄등록_윤리문제탐구_'+c+'.xlsx';
+    const mk=c=>npxFile(all.filter(r=>r.s.class_name===c).sort((a,b)=>(+a.s.number||1e9)-(+b.s.number||1e9)));
+    const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};
+    // 여러 반: 저장할 폴더를 한 번만 고르면 반별 파일이 그 폴더에 다 들어감 (폴더 고르기가 안 되는 브라우저는 zip 하나로)
+    let dir=null;
+    if(pick.length>1&&window.showDirectoryPicker){try{dir=await window.showDirectoryPicker({id:'npx',mode:'readwrite',startIn:'downloads'});}catch(e){if(e&&e.name==='AbortError')return;dir=null;}}
+    go.disabled=true;go.textContent='만드는 중…';
+    try{
+      if(pick.length===1)save(await mk(pick[0]),fname(pick[0]));
+      else if(dir){for(const c of pick){const w=await (await dir.getFileHandle(fname(c),{create:true})).createWritable();await w.write(await mk(c));await w.close();}}
+      else{const Z=await npxLib(),z=new Z();for(const c of pick)z.file(fname(c),await mk(c));
+        save(await z.generateAsync({type:'blob',compression:'STORE'}),'수행평가_파일일괄등록_윤리문제탐구_'+pick.join(',')+'.zip');}
       m.remove();}catch(e){go.disabled=false;go.textContent='다시 받기';}};
   draw();document.body.appendChild(m);
 };

@@ -5398,45 +5398,66 @@ function hanWrapFixes(xmlSecs,header,ids,pass){
   });});
   return fixes;
 }
-// 채운 칸의 모양을 주위에 맞춤(모양 복사): 줄마다 글머리(○, –, 1., 가. …)가 같은 문단을 같은 표에서 먼저, 없으면 문서 전체에서 찾아
-// 그 문단의 문단 모양·글자 모양·글머리 앞 띄어쓰기를 그대로. 본보기가 없는 예시 글씨 칸만 서식 > 바탕글
-const HAN_MK_RE=/^(\s*)([○◦●•□■※▶◆◇☞➢➤▷►ㆍ·]|[-–—]|\d{1,2}[.)]|[가-하][.)]|\(\d{1,2}\)|[①-⑳])/;
-function hanMkType(t){const m=String(t).match(HAN_MK_RE);if(!m)return'';const k=m[2];return/^[-–—]$/.test(k)?'-':/^\d/.test(k)?'1.':/^[가-하]/.test(k)?'가.':/^\(/.test(k)?'(1)':/[①-⑳]/.test(k)?'①':k;}
+// 채운 칸을 주위에 맞춰 다듬기 (XML만 바꿈, 한글 없이 시험 가능)
+//  ① 글머리 없는 칸: 같은 표·같은 열의 다른 값 칸들이 가장 많이 쓰는 문단 모양·글자 모양·앞 띄어쓰기를 따름 (정렬을 멋대로 바꾸지 않게)
+//  ② 글머리(○, -, □ …) 줄: 둘째 줄부터 글머리 뒤 글자에 맞춰 시작하게 내어쓰기, 어절 단위 줄나눔, 양쪽 정렬
+//  ③ 따를 칸이 없는 예시 글씨 칸만 바탕글
+function hanFmtFix(H,xs,ids,guide){
+  const cps=pfAll(H,'charProperties')[0],pps=pfAll(H,'paraProperties')[0];if(!cps||!pps)return 0;
+  const cpOf=id=>pfKids(cps,'charPr').find(e=>e.getAttribute('id')===String(id)),ppOf=id=>pfKids(pps,'paraPr').find(e=>e.getAttribute('id')===String(id));
+  const gcp=new Set();pfKids(cps,'charPr').forEach(e=>{const c=String(e.getAttribute('textColor')||'#000000');let gray=false;
+    if(/^#[0-9a-f]{6}$/i.test(c)){const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),avg=(v[0]+v[1]+v[2])/3;gray=Math.max(...v)-Math.min(...v)<28&&avg>=0x50&&avg<=0xD8;}
+    if(gray||pfAll(e,'italic').length)gcp.add(e.getAttribute('id'));});
+  const bodySt=pfAll(H,'style').find(e=>e.getAttribute('id')==='0'),bodyCp=bodySt?.getAttribute('charPrIDRef')||'0',bodyPp=bodySt?.getAttribute('paraPrIDRef')||'0';
+  let pNext=Math.max(...pfKids(pps,'paraPr').map(e=>+e.getAttribute('id')))+1;const pMemo={};
+  const hangPp=(base,w)=>{const k=base+'|'+w;if(pMemo[k]!=null)return pMemo[k];const src=ppOf(base)||pfKids(pps,'paraPr')[0],c=src.cloneNode(true);c.setAttribute('id',String(pNext));
+    pfAll(c,'align').forEach(a=>a.setAttribute('horizontal','JUSTIFY'));pfAll(c,'breakSetting').forEach(b=>{b.setAttribute('breakNonLatinWord','KEEP_WORD');b.setAttribute('breakLatinWord','KEEP_WORD');});
+    pfAll(c,'margin').forEach(m=>{const dflt=m.parentNode&&m.parentNode.localName==='default';pfKids(m,'intent').forEach(x=>x.setAttribute('value',String(-w*(dflt?2:1))));pfKids(m,'left').forEach(x=>x.setAttribute('value','0'));});
+    pps.appendChild(c);pps.setAttribute('itemCnt',String(pfKids(pps,'paraPr').length));return pMemo[k]=pNext++;};
+  const runsT=p=>pfKids(p,'run').filter(r=>[...r.children].every(c=>c.localName==='t'));
+  const ptxt=p=>pfKids(p,'run').map(r=>pfKids(r,'t').map(t=>t.textContent).join('')).join('');
+  const pcp=p=>{for(const r of pfKids(p,'run'))if(pfKids(r,'t').some(t=>t.textContent.trim()))return r.getAttribute('charPrIDRef');return pfKids(p,'run')[0]?.getAttribute('charPrIDRef')||null;};
+  const setLead=(p,lead)=>{const t0=runsT(p).map(r=>pfKids(r,'t')[0]).find(x=>x&&x.textContent.length);if(t0&&t0.childNodes.length===1&&t0.firstChild.nodeType===3)t0.textContent=lead+t0.textContent.replace(/^[  ]+/,'');};
+  const MK=/^([  ]*)([○◦●•□■※▶◆◇☞➢➤▷►ㆍ·]|[-–—]|\d{1,2}[.)]|[가-하][.)]|\(\d{1,2}\)|[①-⑳])[  ]+/;
+  const W=c=>/[  ]/.test(c)?0.54:/[-]/.test(c)?0.8:/[.)(]/.test(c)?0.5:/[0-9]/.test(c)?0.55:1;
+  // 칸(tc) 찾기: 문단 → 위로 올라가 tc
+  const tcOf=p=>{let n=p.parentNode;while(n&&n.localName!=='tc')n=n.parentNode;return n;};
+  const colOf=tc=>{const a=pfKids(tc,'cellAddr')[0];return a?a.getAttribute('colAddr'):null;};
+  const map={};xs.forEach((x,si)=>pfMapPs(pfKids(x.documentElement,'p'),`s${si}`,map));
+  const idSet=new Set(ids);let n=0;
+  ids.forEach(id=>{const ps=map[id];if(!ps||!ps.length)return;const lines=ps.map(ptxt);if(!lines.some(t=>t.trim()))return;
+    const bul=lines.filter(t=>t.trim()).map(t=>MK.test(t));
+    if(bul.some(Boolean)&&lines.filter(t=>t.trim()).length>1){ // ② 글머리 줄 내어쓰기
+      ps.forEach((p,j)=>{const m=lines[j].match(MK);if(!m)return;const cp=cpOf(pcp(p)),h=+(cp?.getAttribute('height')||1000),sp=+(pfKids(cp||{children:[]},'spacing')[0]?.getAttribute('hangul')||0);
+        const w=Math.round([...m[0]].reduce((a,c)=>a+W(c)*h*(1+sp/100),0));p.setAttribute('paraPrIDRef',String(hangPp(p.getAttribute('paraPrIDRef'),w)));n++;});
+      return;}
+    // ① 같은 열의 다른 값 칸 따라가기
+    const tc=tcOf(ps[0]);let done=false;
+    if(tc){const tbl=(()=>{let x=tc.parentNode;while(x&&x.localName!=='tbl')x=x.parentNode;return x;})(),col=colOf(tc);
+      if(tbl&&col!=null){const vote={};
+        pfAll(tbl,'tc').forEach(o=>{if(o===tc||colOf(o)!==col)return;let x=o.parentNode;while(x&&x.localName!=='tbl')x=x.parentNode;if(x!==tbl)return;
+          const sub=pfKids(o,'subList')[0];if(!sub)return;const qs=pfKids(sub,'p').filter(q=>ptxt(q).trim());if(qs.length!==1)return;const q=qs[0],t=ptxt(q),cp=pcp(q);
+          if(!cp||gcp.has(cp)||MK.test(t))return;const k=q.getAttribute('paraPrIDRef')+'|'+cp+'|'+(/^[  ]/.test(t)?' ':'')+'|'+(q.getAttribute('styleIDRef')||'0');vote[k]=(vote[k]||0)+1;});
+        const best=Object.entries(vote).sort((a,b)=>b[1]-a[1])[0];
+        if(best&&best[1]>=2){const[pp,cp,lead,st]=best[0].split('|');ps.forEach(p=>{if(!ptxt(p).trim())return;p.setAttribute('paraPrIDRef',pp);p.setAttribute('styleIDRef',st);runsT(p).forEach(r=>r.setAttribute('charPrIDRef',cp));setLead(p,lead);});n++;done=true;}}}
+    if(!done&&guide.has(id)){ps.forEach(p=>{p.setAttribute('styleIDRef','0');p.setAttribute('paraPrIDRef',bodyPp);runsT(p).forEach(r=>r.setAttribute('charPrIDRef',bodyCp));});n++;}
+  });
+  return n;
+}
 async function hanMatchFmt(ids,skip,guide,name){
   ids=[...new Set(ids)].filter(Boolean);if(!ids.length)return;
   let sn;try{sn=await window.sdt.hwp('snap',{timeout:60000});}catch(e){return;}if(!sn?.b64)return;
   const{zip,secs}=await pfZipSecs(sn.b64);const hxf=zip.file('Contents/header.xml');if(!hxf)return;
-  const hx=pfParseXml(await hxf.async('string')),gcp=new Set();
-  pfAll(hx,'charPr').forEach(e=>{const c=String(e.getAttribute('textColor')||'#000000');let gray=false;
-    if(/^#[0-9a-f]{6}$/i.test(c)){const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),avg=(v[0]+v[1]+v[2])/3;gray=Math.max(...v)-Math.min(...v)<28&&avg>=0x50&&avg<=0xD8;}
-    if(gray||pfAll(e,'italic').length)gcp.add(e.getAttribute('id'));});
-  const bodySt=pfAll(hx,'style').find(e=>e.getAttribute('id')==='0'),bodyCp=bodySt?.getAttribute('charPrIDRef')||'0',bodyPp=bodySt?.getAttribute('paraPrIDRef')||'0';
+  const hx=pfParseXml(await hxf.async('string'));
   const xs=[];for(const nm of secs)xs.push(pfParseXml(await zip.file(nm).async('string')));
-  const map={};xs.forEach((x,si)=>pfMapPs(pfKids(x.documentElement,'p'),`s${si}`,map));
-  const ptxt=p=>pfKids(p,'run').map(r=>pfKids(r,'t').map(t=>t.textContent).join('')).join('');
-  const pcp=p=>{for(const r of pfKids(p,'run'))if(pfKids(r,'t').some(t=>t.textContent.trim()))return r.getAttribute('charPrIDRef');return null;};
-  const tblOf=id=>(String(id).match(/^(.*t\d+)c\d+/)||[])[1]||'';
-  // 본보기 후보: 이번에 쓰지 않은 칸·문단 중 예시 글씨가 아닌 글
-  const cands=[];let ord=0;
-  Object.entries(map).forEach(([id,ps])=>{if(skip.has(id))return;ps.forEach(p=>{ord++;const t=ptxt(p),cp=pcp(p);if(!cp||gcp.has(cp)||t.trim().length<4)return;
-    if(pfKids(p,'run').some(r=>[...r.children].some(c=>c.localName!=='t')))return;
-    cands.push({id,tbl:tblOf(id),mk:hanMkType(t),lead:(t.match(/^\s*/)||[''])[0],pp:p.getAttribute('paraPrIDRef'),st:p.getAttribute('styleIDRef')||'0',cp,len:t.trim().length,ord});});});
-  let n=0,first='';
-  ids.forEach(id=>{const ps=map[id]||[],tb=tblOf(id),isG=guide.has(id);
-    ps.forEach(p=>{const t=ptxt(p);if(!t.trim())return;const mk=hanMkType(t);
-      const pool=c=>c.mk===mk&&(mk||c.len>=10);
-      const c=cands.filter(c=>pool(c)&&tb&&c.tbl===tb).pop()||cands.find(c=>pool(c)&&c.tbl===tb)||(mk?cands.find(pool):null);
-      const runs=pfKids(p,'run').filter(r=>[...r.children].every(x=>x.localName==='t'));
-      if(c){p.setAttribute('paraPrIDRef',c.pp);p.setAttribute('styleIDRef',c.st);runs.forEach(r=>r.setAttribute('charPrIDRef',c.cp));
-        if(mk){const t0=runs.map(r=>pfKids(r,'t')[0]).find(x=>x&&x.textContent.length);if(t0&&t0.childNodes.length===1&&t0.firstChild.nodeType===3)t0.textContent=c.lead+t0.textContent.replace(/^\s+/,'');}
-        n++;if(!first)first=t;}
-      else if(isG){p.setAttribute('styleIDRef','0');p.setAttribute('paraPrIDRef',bodyPp);runs.forEach(r=>r.setAttribute('charPrIDRef',bodyCp));n++;if(!first)first=t;}});});
-  if(!n)return;
+  const n=hanFmtFix(hx.documentElement,xs,ids,guide);if(!n)return;
   heProg('주위 모양에 맞추는 중...');
   const out=new JSZip();out.file('mimetype','application/hwp+zip',{compression:'STORE'});
   for(const nm of Object.keys(zip.files)){const z=zip.files[nm];if(z.dir||nm==='mimetype')continue;const si=secs.indexOf(nm);
-    if(si<0){out.file(nm,await z.async('uint8array'));continue;}
-    let str=new XMLSerializer().serializeToString(xs[si]).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g,'');if(!/^<\?xml/.test(str))str='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+str;out.file(nm,str);}
+    let str;if(nm==='Contents/header.xml')str=new XMLSerializer().serializeToString(hx);
+    else if(si>=0)str=new XMLSerializer().serializeToString(xs[si]).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g,'');
+    else{out.file(nm,await z.async('uint8array'));continue;}
+    if(!/^<\?xml/.test(str))str='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+str;out.file(nm,str);}
   await plDeliver(await out.generateAsync({type:'blob',mimeType:'application/hwp+zip',compression:'DEFLATE'}),name,true);await heSave();
 }
 async function hanTidy(ids,name){
@@ -5480,6 +5501,7 @@ async function hanRound(q,extra,pics=[]){
 - 표의 머리 칸(시 간·내 용·비 고 등), 서명·동의 문구, 학교 정보는 그대로. (그림)·(사진)으로 보이는 칸은 그림·사진 자리라 절대 건드리지 않음. 사진 표 왼쪽 회색 칸은 짧은 분류 이름 자리라 내용을 쓰지 않음
 - 내용은 메모·참고 파일에 있는 표현을 되도록 그대로 씀. 메모·참고 파일·대화에 없는 사실(날짜·시간·인원·금액·이름)은 지어내지 않음. 양식을 채우거나 예전 문서를 바꿔 쓸 때는 문서 작성일(맨 아래 학교장 위 날짜 등)을 양식에 있던 날짜와 상관없이 오늘 ${plToday()}로 씀(양식의 날짜 모양·띄어쓰기는 따름). 행사 날짜는 메모대로
 - 양식을 채울 때 사람이 손으로 채운 것처럼 다듬어 씀: ⓐ (예시 글씨) 칸의 글은 지울 예시가 아니라 채울 자리이니, 그 칸에 맞는 실제 내용으로 바꿔 씀(내용이 같으면 그대로 두되 모양만 다듬음). ⓑ 칸이 넓으면 한 줄로: 주소는 "(우편번호: 00000) 시·도 ~ 번지"처럼 한 줄에 이어 씀. ⓒ 좁은 칸의 기간은 날짜 중간에서 끊기지 않게 물결표 앞에서 줄을 나눔(예: "2022.3.1.\n~2026.2.19."). ⓓ 양식의 모든 항목을 빠짐없이 채움: 강의 내용·강의 이력·주요 활동 분야처럼 서술 칸도 첨부 파일·메모·대화·문서의 다른 칸(소속·학력·경력 등)에서 알 수 있는 내용으로 "- " 글머리 짧은 줄로 채움. 알 수 없는 날짜·장소만 OO로
+- OO로 비우기 전에 첨부 파일·메모·이전 대화 전체에서 그 값(금액·계좌·연락처·날짜·장소)을 한 번 더 찾음. 대화에 있는 금액(예: '비용은 10만원')은 양식 모양대로 씀(예: 금100,000원(금일십만원정))
 - 가정통신문은 반드시 A4 한 장에 끝나야 함 — 덧붙이는 문장은 짧고 간결하게${extra?'\n'+extra:''}
 - 글자 색·굵게·기울임·밑줄·크기·형광(바탕색)·정렬을 바꾸라고 하면 styles로: [{id, part: 그 줄에서 바꿀 글(그 줄 글 그대로 일부를 복사, 줄 전체면 ""), color:"#RRGGBB", bold/italic/underline:"on"|"off", size: pt 숫자, shade:"#RRGGBB", align:"left|center|right|justify"}] — 바꾸지 않는 속성은 ""나 0. 항목 이름(예: "4. 목  적: 1. ")은 빼고 내용만 고르라는 뜻이면 part에 내용만. 빨강 #FF0000, 파랑 #0000FF, 노랑 형광 #FFFF00
 - 표 구조·줄 간격·글꼴은 acts로: [{find: 그 자리의 글(문서에 있는 글을 띄어쓰기까지 그대로, 한 칸·한 줄 안에서. 표 작업이면 그 표의 칸 안 글), op, n, value}]. op: rowBelow(그 칸 아래에 줄 추가)·rowAbove(위에 줄 추가)·colRight(오른쪽에 열 추가)·colLeft(왼쪽에 열 추가)·delRow(그 줄 지움)·delCol(그 열 지움)·wider(그 칸의 열을 넓게)·narrower(좁게)·taller(그 줄을 높게)·shorter(낮게) — n은 횟수(줄·열 추가는 개수, 넓히기·높이기는 1~40 단계, 한 단계는 조금), lineSpacing(줄 간격, value: 퍼센트 숫자, 예 160), font(글꼴, value: 글꼴 이름, 예 "맑은 고딕"). lineSpacing·font는 find가 비면 문서 전체, find가 있으면 그 글만. 빈 칸에는 같은 글이 많으니 find는 그 표에만 있는 글로. acts로 새로 생긴 줄·칸은 비어 있음(같은 답의 items로 채울 수 없음)
@@ -5537,7 +5559,8 @@ async function hanRound(q,extra,pics=[]){
     (out?.items||[]).forEach(it=>{const lid=String(it.id||'').replace(/\(.*$/,'').trim(),m=lmap[lid];if(m?.tbl){if(it.del&&!(lid in vals)){vals[lid]=PF_DEL;keys.push(lid);}return;}if(!m||!ids[m.u])return;if(it.del)it.text=PF_DEL;if(typeof it.text!=='string')return;
       const v=it.del?PF_DEL:pfClean(String(it.text).replace(/\\n/g,'\n'));const arr=work[m.u]||(work[m.u]=String(ids[m.u].text??'').split('\n'));
       if(m.i<0){if(v===PF_DEL)work[m.u]=[PF_DEL];else if(arr.length>1&&!v.includes('\n'))arr[0]=v;else work[m.u]=v.split('\n');}else arr[m.i]=v;});
-    Object.keys(work).forEach(u=>{const a=work[u];const v=a.every(x=>x===PF_DEL)?PF_DEL:a.filter(x=>x!==PF_DEL).join('\n');if(v!==ids[u].text){vals[u]=v;keys.push(u);}});
+    Object.keys(work).forEach(u=>{const a=work[u];let v=a.every(x=>x===PF_DEL)?PF_DEL:a.filter(x=>x!==PF_DEL).join('\n');if(v!==PF_DEL&&/t\d+c\d+$/.test(u))v=v.replace(/^(\s*\n)+/,'').replace(/(\n\s*)+$/,''); // 칸 위아래 빈 줄 없앰
+if(v!==ids[u].text){vals[u]=v;keys.push(u);}});
     keys.forEach(u=>{const v=vals[u];if(v===PF_DEL||!/t\d+c\d+$/.test(u))return;if(String(v).includes('\n')||String(v).length>=40)hanFmt.add(u);});
     const rep=String(out?.reply||'').trim();
     const isNotice=/가정\s*통신문/.test(lines.join(' ')),name=`${plFormTitle(plStage)}.hwpx`;

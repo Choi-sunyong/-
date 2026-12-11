@@ -177,6 +177,11 @@ body{font-family:'Pretendard Variable',Pretendard,'Malgun Gothic',sans-serif;bac
 .sd-ws-row .st{font-size:11px;padding:1px 7px;border-radius:999px;flex:none;}
 .sd-ws-row .b{font-size:11px;padding:2px 8px;border:1px solid #378ADD;border-radius:5px;background:#f0f7ff;color:#378ADD;cursor:pointer;flex:none;white-space:nowrap;}
 .sd-ws-row .b.off{opacity:.4;cursor:default;}
+.sd-ws-row .b.del{border-color:#d0d5dd;background:#fff;color:#5B6578;}
+.sd-ws-row .lk{flex:none;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:#98A2B3;cursor:pointer;padding:0;visibility:hidden;}
+.sd-ws-row:hover .lk,.sd-ws-row .lk.on{visibility:visible;}
+.sd-ws-row .lk.on{color:#378ADD;background:#f0f7ff;}
+.sd-ws-row .lk .rec-ic{display:flex;margin:0;color:inherit;}
 .card{background:#fff;border:1px solid #e0e0ee;border-radius:12px;padding:16px 18px;}
 .card-hd{font-size:12px;font-weight:600;color:#aaa;margin-bottom:12px;display:flex;align-items:center;gap:5px;text-transform:uppercase;letter-spacing:0.4px;}
 .card-hd .pill{font-size:11px;padding:2px 7px;border-radius:20px;background:#E6F1FB;color:#185FA5;text-transform:none;letter-spacing:0;margin-left:4px;font-weight:500;}
@@ -16179,13 +16184,60 @@ async function sdWsLinkLoad(tabType){
     sdWsCache[sid].vis=rows;
     const done=s.status==='done';
     box.style.color='';
-    const ab=document.getElementById('sdWsAllBtn');if(ab)ab.innerHTML=`<span style="display:flex;gap:6px;">${rows.filter(x=>x.text).length>1&&!done?`<button class="ct2-btn" style="height:30px;padding:0 12px;font-size:12.5px;" onclick="sdWsAllToMemo('${tabType}')">일괄 넣기</button>`:''}<button class="ct2-btn" style="height:30px;padding:0 12px;font-size:12.5px;" onclick="sdWsManage('${tabType}')">관리</button></span>`;
-    box.innerHTML=rows.length?rows.map((x,i)=>`<div class="sd-ws-row">
-      <span class="t" title="내용 보기" onclick="sdWsToggle(${i},'${tabType}')">${escHtml(x.w.internal_name||x.w.title||'학습지')}</span>
-      <span class="st" style="${x.sub.submitted?'background:#eaf6e0;color:#27500A;':'background:#fdf3e1;color:#633806;'}">${x.sub.submitted?'제출':'작성 중'}</span>
-      <span class="b${done||!x.text?' off':''}" onclick="${done||!x.text?'':`sdWsToMemo('${tabType}',${i})`}">메모에 넣기</span>
-    </div>`).join(''):'<div style="font-size:11px;color:#bbb;padding:4px 0;">이 학생이 작성한 온라인 학습지가 없어요.</div>';
+    await sdWsLockGet();if(getStu()?.id!==sid||!document.getElementById('sdWsLink'))return;
+    sdWsRender(tabType);
+    const ta=sdWsMemoTa(tabType);if(ta&&!ta._sdWsWired){ta._sdWsWired=true;ta.addEventListener('input',()=>sdWsRender(tabType));}
   }catch(e){box.innerHTML=`<div style="font-size:11px;color:#bbb;">학습지를 불러오지 못했어요.</div>`;}
+}
+// 온라인 학습지 목록 그리기: 메모에 든 학습지는 '메모에서 빼기', 잠근 학습지는 일괄 넣기에서 빠짐(개별 넣기는 됨)
+function sdWsMemoTa(tabType){return document.getElementById(tabType==='haengdong'?'memoA':'tabMemo');}
+function sdWsHead(x){return `[학습지: ${x.w.internal_name||x.w.title}]`;}
+function sdWsInMemo(memo,x){return String(memo||'').includes(sdWsHead(x)+'\n');}
+function sdWsStrip(memo,x){
+  memo=String(memo||'');const block=`${sdWsHead(x)}\n${x.text}`;
+  let st=memo.indexOf(block),en=st>-1?st+block.length:-1;
+  if(st<0){st=memo.indexOf(sdWsHead(x)+'\n');if(st<0)return memo;
+    const nx=memo.indexOf('\n\n[학습지: ',st+1),pb=memo.indexOf('\n\n',st+1);en=nx>-1?nx:pb>-1?pb:memo.length;}
+  return (memo.slice(0,st).replace(/\s+$/,'')+(memo.slice(0,st).trim()&&memo.slice(en).trim()?'\n\n':'')+memo.slice(en).replace(/^\s+/,'')).trim();
+}
+function sdWsRender(tabType){
+  const s=getStu();const box=document.getElementById('sdWsLink');if(!s||!box)return;
+  const rows=(sdWsCache[s.id]||{}).vis||[];const done=s.status==='done';
+  const memo=sdWsMemoTa(tabType)?.value||'';const lk=sdWsLockIds||[];
+  const canAll=!done&&rows.some(x=>x.text&&!lk.includes(x.w.id)&&!sdWsInMemo(memo,x));
+  const canDel=!done&&rows.some(x=>x.text&&sdWsInMemo(memo,x));
+  const B='class="ct2-btn" style="height:30px;padding:0 12px;font-size:12.5px;"';
+  const ab=document.getElementById('sdWsAllBtn');if(ab)ab.innerHTML=`<span style="display:flex;gap:6px;">${canAll?`<button ${B} onclick="sdWsAllToMemo('${tabType}')">일괄 넣기</button>`:''}${canDel?`<button ${B} onclick="sdWsAllFromMemo('${tabType}')">일괄 삭제</button>`:''}<button ${B} onclick="sdWsManage('${tabType}')">관리</button></span>`;
+  box.style.color='';
+  box.innerHTML=rows.length?rows.map((x,i)=>{const on=lk.includes(x.w.id),has=x.text&&sdWsInMemo(memo,x),off=done||!x.text;
+    return `<div class="sd-ws-row">
+      <span class="t" title="내용 보기" onclick="sdWsToggle(${i},'${tabType}')">${escHtml(x.w.internal_name||x.w.title||'학습지')}</span>
+      <button class="lk${on?' on':''}" title="${on?'잠금 풀기':'잠금'}" onclick="sdWsLockToggle(${x.w.id},'${tabType}')">${recIc(on?'lock':'unlock',13)}</button>
+      <span class="st" style="${x.sub.submitted?'background:#eaf6e0;color:#27500A;':'background:#fdf3e1;color:#633806;'}">${x.sub.submitted?'제출':'작성 중'}</span>
+      <span class="b${off?' off':''}${has?' del':''}" onclick="${off?'':has?`sdWsFromMemo('${tabType}',${i})`:`sdWsToMemo('${tabType}',${i})`}">${has?'메모에서 빼기':'메모에 넣기'}</span>
+    </div>`;}).join(''):'<div style="font-size:11px;color:#bbb;padding:4px 0;">이 학생이 작성한 온라인 학습지가 없어요.</div>';
+}
+// 잠근 학습지(모든 학생 공통) — app_kv 'sd_ws_locked' = [학습지 id]. 일괄 넣기(학생별·반 전체)에서 빠짐
+let sdWsLockIds=null;
+async function sdWsLockGet(){if(sdWsLockIds)return sdWsLockIds;try{const v=await kvGet('sd_ws_locked');sdWsLockIds=Array.isArray(v)?v.map(Number):[];}catch(e){sdWsLockIds=[];}return sdWsLockIds;}
+async function sdWsLockToggle(id,tabType){
+  const L=new Set(await sdWsLockGet());const on=!L.has(id);on?L.add(id):L.delete(id);
+  sdWsLockIds=[...L];sdWsRender(tabType);
+  try{await kvSet('sd_ws_locked',sdWsLockIds);}catch(e){}
+  if(typeof showToast==='function')showToast(on?'잠갔어요':'잠금을 풀었어요');
+}
+function sdWsFromMemo(tabType,i){
+  const s=getStu();const x=((sdWsCache[s?.id]||{}).vis||[])[i];const ta=sdWsMemoTa(tabType);if(!x||!ta||ta.readOnly)return;
+  ta.value=sdWsStrip(ta.value,x);ta.dispatchEvent(new Event('input',{bubbles:true}));
+  if(typeof showToast==='function')showToast('메모에서 뺐어요');
+}
+async function sdWsAllFromMemo(tabType){
+  const s=getStu();const rows=((sdWsCache[s?.id]||{}).vis||[]).filter(x=>x.text);const ta=sdWsMemoTa(tabType);if(!ta||ta.readOnly)return;
+  const hit=rows.filter(x=>sdWsInMemo(ta.value,x));if(!hit.length)return;
+  if(!await uiConfirm(`메모에서 학습지 ${hit.length}개를 뺄까요?`,'빼기'))return;
+  let m=ta.value;hit.forEach(x=>{m=sdWsStrip(m,x);});
+  ta.value=m;ta.dispatchEvent(new Event('input',{bubbles:true}));
+  if(typeof showToast==='function')showToast(`학습지 ${hit.length}개를 메모에서 뺐어요`);
 }
 // 학생 화면 '온라인 학습지'에서 뺄 학습지(모든 학생 공통) — app_kv 'sd_ws_hidden' = [학습지 id]
 let sdWsHiddenIds=null;
@@ -16249,7 +16301,7 @@ function sdWsToggle(i,tabType,view){
 }
 // 이 학생 학습지 전부를 메모에 한 번에 (이미 들어 있는 건 건너뜀)
 function sdWsAllToMemo(tabType){
-  const s=getStu();const rows=((sdWsCache[s?.id]||{}).vis||[]).filter(x=>x.text);
+  const s=getStu();const lk=sdWsLockIds||[];const rows=((sdWsCache[s?.id]||{}).vis||[]).filter(x=>x.text&&!lk.includes(x.w.id));
   const ta=document.getElementById(tabType==='haengdong'?'memoA':'tabMemo');if(!ta||ta.readOnly||!rows.length)return;
   let n=0;
   rows.forEach(x=>{const block=`[학습지: ${x.w.internal_name||x.w.title}]\n${x.text}`;if(ta.value.includes(block))return;ta.value=(ta.value.trim()?ta.value.replace(/\s+$/,'')+'\n\n':'')+block;n++;});
@@ -19233,8 +19285,8 @@ async function bgWsRows(s,tab){
     .sort((a,b)=>String(a.sub.submitted_at||a.sub.updated_at||'').localeCompare(String(b.sub.submitted_at||b.sub.updated_at||'')));
 }
 async function bgFillMemo(s,tab,sub){
-  let memo=getMemoFor(s,tab,sub);let n=0;
-  (await bgWsRows(s,tab)).forEach(x=>{const block=`[학습지: ${x.w.internal_name||x.w.title}]\n${x.text}`;if(memo.includes(block))return;memo=(memo.trim()?memo.replace(/\s+$/,'')+'\n\n':'')+block;n++;});
+  let memo=getMemoFor(s,tab,sub);let n=0;const lk=await sdWsLockGet();
+  (await bgWsRows(s,tab)).filter(x=>!lk.includes(x.w.id)).forEach(x=>{const block=`[학습지: ${x.w.internal_name||x.w.title}]\n${x.text}`;if(memo.includes(block))return;memo=(memo.trim()?memo.replace(/\s+$/,'')+'\n\n':'')+block;n++;});
   if(!n)return 0;
   if(tab==='haengdong'){s.memo=memo;await sb.from('students').update({memo}).eq('id',s.id);}
   else await saveTabDataFor(s,tab,sub,{memo});

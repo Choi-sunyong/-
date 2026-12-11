@@ -14,6 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="싯다르타">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="/hx-engine.js" charset="utf-8"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script>
@@ -6223,6 +6224,8 @@ function pfSetText(ps,text){
         if(r){const t=doc.createElementNS(NS,p.prefix?p.prefix+':t':'t');t.textContent=rest;r.appendChild(t);}else last.textContent+=rest;}
       pfKids(p,'linesegarray').forEach(x=>x.remove());return;
     }
+    // 한글 엔진: 달라진 글자만 그 자리에서 고침(줄 중간 굵은 글씨·탭이 남음)
+    if(window.HX&&HX.patchText(p,line)!==null)return;
     let t=null;
     for(const r of pfKids(p,'run'))for(const c of [...r.children])if(c.localName==='t'){if(!t)t=c;else c.remove();}
     if(!t){let r=pfKids(p,'run').find(r=>!r.children.length)||pfKids(p,'run')[0];
@@ -6237,7 +6240,10 @@ function pfSetText(ps,text){
 async function pfWriteHwpx(f){return pfWriteB64(await plFormGet(f),f.vals||{});}
 // opt.tag: 글을 고치기 전 id로 자리 표시(sdtp: 맨 위 문단, sdtc: 사진 칸 등) → 글·표 때문에 문단 번호가 밀려도 사진 넣기가 원래 자리를 찾음
 // opt.keep: 표시를 남김(바로 이어서 pfPicsB64가 씀), opt.idMap: 원래 문단 id → 바뀐 id
+// 한글 엔진: 내보내기 전 틀린 요일 교정
+function hxFixVals(vals){try{return window.HX?HX.fixVals(vals,{skip:v=>v===PF_DEL}).vals:vals;}catch(e){return vals;}}
 async function pfWriteB64(b64,vals,tables=[],opt={}){
+  vals=hxFixVals(vals);
   const{zip,secs}=await pfZipSecs(b64);
   const out=new JSZip(),secOut={};out.file('mimetype','application/hwp+zip',{compression:'STORE'});
   for(const name of Object.keys(zip.files)){const z=zip.files[name];if(z.dir||name==='mimetype')continue;
@@ -6265,7 +6271,9 @@ async function pfWriteB64(b64,vals,tables=[],opt={}){
     for(const nm of Object.keys(secOut))secOut[nm]=secOut[nm].replace(/(<[A-Za-z0-9]+:tc\b[^>]*?)borderFillIDRef="(\d+)"([^>]*?) sdtfill="(#[0-9A-F]{6})"/g,(m0,a1,id,a3,col)=>`${a1}borderFillIDRef="${mk(id,col)}"${a3}`);
     let hs=new XMLSerializer().serializeToString(hx);if(!/^<\?xml/.test(hs))hs='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'+hs;out.file('Contents/header.xml',hs);}
   Object.entries(secOut).forEach(([nm,v])=>out.file(nm,v.replace(/ sdtfill="[^"]*"/g,'')));
-  return out.generateAsync({type:'blob',mimeType:'application/hwp+zip',compression:'DEFLATE'});
+  const blob=await out.generateAsync({type:'blob',mimeType:'application/hwp+zip',compression:'DEFLATE'});
+  if(window.HX)HX.checkFile(blob).then(r=>{if(r.errors.length)console.warn('[한글 엔진] 구조 점검',r.errors);}).catch(()=>{});
+  return blob;
 }
 const pfUntag=s=>s.replace(/ sdt[pc]="[^"]*"/g,'');
 async function pfBlobB64(blob){const u8=new Uint8Array(await blob.arrayBuffer());let bin='';for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(bin);}
@@ -6626,6 +6634,7 @@ async function hanAnimate(pairs){
   pfStatus('');return ok;
 }
 function hanMarks(vals,keys,orig){ // keys의 글을 줄마다 표시로 바꾼 값과, 표시→글 목록 (orig가 있으면 그대로인 줄은 표시 안 함)
+  vals=hxFixVals(vals);
   const tmp={...vals},pairs=[];let n=0;
   keys.forEach(k=>{if(vals[k]===PF_DEL)return;const o=orig?.[k]!=null?String(orig[k]).split('\n'):[];tmp[k]=String(vals[k]).split('\n').map((l,i)=>{if(l===o[i]||!l)return l;const m=`{{SDT${++n}}}`;
     let c=0;const oi=o[i]||'';while(c<oi.length&&c<l.length&&oi[c]===l[c])c++;
@@ -6923,7 +6932,7 @@ async function hckRun(fix){
   if(!SDT||!heDoc||hckBusy||heBusy)return;hckBusy=true;heBusy=true;heRender();
   const clear=()=>{for(let i=heLog.length-1;i>=0;i--)if(heLog[i].prog)heLog.splice(i,1);};
   try{
-    const L=[];
+    const L=[];let u=null;
     if(fix){heProg('쪽 맞추는 중...');
       const before=await window.sdt.hwp('pageFit',{timeout:60000}).catch(()=>null);
       const r=await window.sdt.hwp('pageFit',{fix:1,max:4,timeout:120000});
@@ -6932,15 +6941,23 @@ async function hckRun(fix){
       else if((r?.lastLines??99)>4)L.push(`${r.pages}쪽 · 마지막 쪽 ${r.lastLines}줄이라 그대로 뒀어요.`);
       else L.push(`줄 간격으로는 쪽이 줄지 않아 그대로 뒀어요. (${r?.pages}쪽 · 마지막 쪽 ${r?.lastLines}줄)`);}
     else{heProg('점검 중...');
-      const t=await window.sdt.hwp('text',{timeout:60000}).catch(()=>null);const pv=hckPrivacy(t?.text||'');
-      let gps=[];try{const sn=await window.sdt.hwp('snap',{timeout:60000});if(sn?.b64)gps=await hckGps(sn.b64);}catch(e){}
+      let t=await window.sdt.hwp('text',{timeout:60000}).catch(()=>null);
+      // 한글 엔진: 틀린 요일은 묻지 않고 고침(되돌리기 있음). 고친 글이 문서에 이미 있으면 되돌리기가 그것까지 바꾸므로 안 고침
+      let nFix=0;
+      if(window.HX&&t?.text){const seen=new Set(),pairs=HX.fixText(t.text).fixes.filter(f=>!seen.has(f.from)&&seen.add(f.from)&&!t.text.includes(f.to)).map(f=>({find:f.from,replace:f.to}));
+        if(pairs.length){const r=await window.sdt.hwp('replace',{pairs}).catch(()=>null);const done=pairs.filter((q,i)=>r?.done?.[i]);nFix=done.length;
+          if(nFix){heUndo.push(done.map(q=>({find:q.replace,replace:q.find})));u=heUndo.length-1;try{await heSave();}catch(e){}t=await window.sdt.hwp('text',{timeout:60000}).catch(()=>t);}}}
+      const pv=hckPrivacy(t?.text||'');
+      let gps=[],file=null;try{const sn=await window.sdt.hwp('snap',{timeout:60000});if(sn?.b64){gps=await hckGps(sn.b64);if(window.HX)file=await HX.checkFile(sn.b64).catch(()=>null);}}catch(e){}
       const pf=await window.sdt.hwp('pageFit',{timeout:60000}).catch(()=>null);
       if(pv.length){pv.forEach(x=>L.push(`${x.name} ${x.hits.length}곳${x.must?' (반드시 지움)':''}: ${[...new Set(x.hits)].slice(0,6).join(', ')}${x.hits.length>6?' …':''}`));
         try{await window.sdt.hwp('findSel',{text:pv[0].hits[0]});}catch(e){}}
       else L.push('개인정보 흔적 없음');
       if(gps.length)L.push(`찍은 곳(GPS) 정보가 남은 사진 ${gps.length}장`);
+      if(nFix)L.push(`요일 ${nFix}곳 고침`);
+      if(window.HX)HX.report(HX.lintText(t?.text||''),file).forEach(x=>L.push(x));
       if(pf?.pages)L.push(`${pf.pages}쪽 · 마지막 쪽 ${pf.lastLines>=0?pf.lastLines+'줄':'?'}`);}
-    clear();heBusy=false;heSay('ai',L.join('\n'));
+    clear();heBusy=false;heSay('ai',L.join('\n'),u);
   }catch(e){clear();heBusy=false;heSay('ai','오류: '+(e.message||e));}
   finally{hckBusy=false;heBusy=false;heRender();}
 }

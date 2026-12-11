@@ -11,6 +11,8 @@ for (const f of files) {
   const dup = Object.entries(names).filter(([k, n]) => n > 1 && !["doGet", "doPost"].includes(k))   // doGet·doPost는 화면에 보여 주는 Apps Script 예시 글.map(([k]) => k);
   if (dup.length) { bad++; console.log(`✗ ${f} 같은 이름 함수가 여러 번 정의됨: ${dup.join(", ")}`); }
 }
+// 2-1) 따로 둔 엔진 파일 문법 (hx-engine.js: 한글 엔진)
+for (const f of ["hx-engine.js"]) { try { new Function(readFileSync(f, "utf8")); } catch (e) { if (e.code !== "ENOENT") { bad++; console.log(`✗ ${f}: ${e.message}`); } } }
 // 3) 큰 파일이 한꺼번에 크게 줄었는지 (잘못된 일괄 치환으로 코드가 통째로 지워지는 사고 방지, 2026-12-06 index.html 47만 자 삭제 사고)
 try {
   const { execSync } = await import("node:child_process");

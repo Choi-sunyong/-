@@ -726,7 +726,7 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .sdtri-tx{flex:1;overflow-y:auto;padding:16px 22px 22px;font-size:15px;line-height:1.85;color:#1a1a2e;word-break:keep-all;overflow-wrap:anywhere;text-align:justify;}
 .sdtri-tx p{margin:0 0 12px;}.sdtri-tx mark{background:#DBEAFE;color:inherit;border-radius:3px;}
 /* 수정 창 */
-.sdtri-top .sdtri-eb{display:flex;gap:8px;margin-left:auto;}.sdtri-top .sdtri-eb[hidden]{display:none;}.sdtri-top .sdtri-eb:not([hidden])+.sdtri-x{margin-left:8px;}.sdtri-row[hidden]{display:none;}
+.sdtri-top .ct2-btn{height:40px;padding:0 16px;font-size:14px;}.sdtri-top .ct2-btn[hidden]{display:none;}.sdtri-top .sdtri-sp{flex:1;}.sdtri-top .sdtri-sp+.sdtri-e,.sdtri-top .sdtri-sp+.sdtri-x{margin-left:0;}.sdtri-top .sdtri-x{margin-left:0;}.sdtri-row[hidden]{display:none;}
 .sdtri-hd .sdtri-tg{font-size:12px;font-weight:800;color:#2F6FC4;}
 .sdtri-ed{display:flex;gap:22px;width:min(1320px,94vw);height:min(74vh,720px);animation:sdtriEdIn .35s ease;}
 .sdtri-ed[hidden]{display:none;}
@@ -736,8 +736,8 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .sdtri-ta{font-size:15px!important;line-height:1.9!important;padding:16px 18px!important;border:1px solid #E3E8EF!important;border-radius:12px!important;min-height:0!important;}
 .sdtri-el .sd-hl-ed{flex:1;overflow-y:auto;min-height:0;}
 .sdtri-el .sd-hl-legend{flex:none;max-height:72px;overflow-y:auto;}
-.sdtri-er{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;overflow-y:auto;}
-.sdtri-sec{background:#fff;border-radius:18px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.3);}
+.sdtri-er{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;}
+.sdtri-sec{flex:1 1 0;min-height:0;overflow-y:auto;background:#fff;border-radius:18px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.3);}
 .sdtri-sec h4{margin:0 0 10px;font-size:14px;font-weight:800;color:#4a5670;}
 .sdtri-diff{font-size:14px;line-height:1.9;color:#1a1a2e;word-break:keep-all;}
 .sdtri-diff del{color:#B91C1C;background:#FEE2E2;text-decoration:line-through;border-radius:3px;padding:0 2px;}
@@ -8728,7 +8728,7 @@ function recLastRestore(){
   const c=classes.find(x=>x.name===st.cls);if(!c)return;
   sbActiveCategory=st.cat||sbActiveCategory;selCls=st.cls;
   selStu=st.stu&&c.students.some(x=>x.id===st.stu)?st.stu:null;
-  if(st.tab)selTab=st.tab;if(st.sub)selSubject=st.sub;
+  if(st.tab)selTab=st.tab;if(st.sub&&getEffectiveSetechSubjects().includes(st.sub))selSubject=st.sub; // 지금 과목 목록에 없는 예전 과목은 되살리지 않음
   recMode=st.mode||'write';bulkRecordModeCls=st.bulk&&st.bulk===st.cls?st.bulk:null;
   if(st.rv)recReviewSub=st.rv;studentViewMode=!!st.view;
 }
@@ -14948,8 +14948,9 @@ function renderCommonFileList(stuId){
 function renderSetechTab(s){
   const tc=document.getElementById('tabContent');if(!tc)return;
   const setech=JSON.parse(s.setech||'{}');
-  const subjects=getEffectiveSetechSubjects();
-  const sub=selSubject||getDefaultSubject();
+  const subjects=getEffectiveSetechSubjects().slice().sort((a,b)=>a.localeCompare(b,'ko')); // 과목은 늘 오름차순
+  if(!selSubject||!subjects.includes(selSubject))selSubject=subjects[0]||getDefaultSubject(); // 예전 과목이 남아 있으면 지금 과목으로
+  const sub=selSubject;
   const data=setech[sub]||{memo:'',keywords:[],result:'',example:'',command:''};
   const pickerHtml=subjects.length>1?`
     <div>
@@ -15723,7 +15724,7 @@ function getEffectiveSetechSubjects(){
   return used.length?used:SETECH_SUBJECTS;
 }
 function getDefaultSubject(){
-  return teacherSubjects[0]||'국어';
+  return teacherSubjects.slice().sort((a,b)=>a.localeCompare(b,'ko'))[0]||'국어';
 }
 // 과목 설정을 바꾸면 예전 과목명(예: "사회")으로 저장된 세특 데이터가 화면 목록에서 안 보이게 될 수 있음.
 // 데이터 자체는 지워지지 않고 그 키 그대로 DB에 남아있지만, "데이터가 사라졌다"는 착각을 주기 쉬워서
@@ -18373,7 +18374,7 @@ async function sdTriRun(base,run,o){
 function sdTriOpen(o){
   const sp=t=>escHtml(String(t||''));
   const el=document.createElement('div');el.className='sdtri';
-  el.innerHTML=`<div class="sdtri-top"><b>${sp(o.name)}</b><span>${sp(o.label)}</span><span class="sdtri-eb" hidden><button class="ct2-btn" data-a="back">이전</button><button class="ct2-btn" data-a="reset">초기화</button></span><button class="sdtri-x" aria-label="닫기">✕</button></div>
+  el.innerHTML=`<div class="sdtri-top"><button class="ct2-btn sdtri-e" data-a="back" hidden>이전</button><b>${sp(o.name)}</b><span>${sp(o.label)}</span><button class="ct2-btn sdtri-e" data-a="reset" hidden>초기화</button><span class="sdtri-sp"></span><button class="ct2-btn primary sdtri-e" data-a="input" hidden>입력</button><button class="sdtri-x" aria-label="닫기">✕</button></div>
     <div class="sdtri-row">${[1,2,3].map(n=>`<div class="sdtri-c" data-n="${n}" style="--d:${(n-1)*110}ms"><div class="sdtri-in">
       <div class="sdtri-bk"><div class="sdtri-ring"></div><b>${n}</b></div>
       <div class="sdtri-fr"><div class="sdtri-hd"><b>${n}번</b><span class="sdtri-tg"></span><span class="sdtri-by"></span></div><div class="sdtri-tx"></div></div>
@@ -18390,18 +18391,18 @@ function sdTriOpen(o){
   const side=()=>{const x=C[cur];if(!x)return;el.querySelector('.sdtri-diff').innerHTML=x.edit===x.base?'<span class="sdtri-none">없음</span>':sdDiffHtml(x.base,x.edit);
     el.querySelector('.sdtri-learn').innerHTML=x.learnBusy&&!x.learn?.length?'<span class="sdtri-none">배우는 중...</span>':(x.learn||[]).length?x.learn.map(t=>`<div class="sdtri-li">${escHtml(t)}</div>`).join(''):'<span class="sdtri-none">없음</span>';
     const rv=el.querySelector('.sdtri-rv');
-    rv.innerHTML=x.rvBusy?'<span class="sdtri-none">검토 중...</span>':(x.rv?((x.rv.notes||[]).length?x.rv.notes.slice(0,10).map(t=>`<span class="sdtri-ok"><b>고침</b>${escHtml(String(t).slice(0,40))}</span>`).join(''):'<span class="sdtri-none">고칠 곳 없음</span>')+(x.rvPending?`<div style="margin-top:10px;"><button class="ct2-btn" data-a="rvapply">검토본 적용</button></div>`:''):'');};
+    rv.innerHTML=x.rvBusy?'<span class="sdtri-none">검토 중...</span>':(x.rv?((x.rv.notes||[]).length?x.rv.notes.slice(0,10).map(t=>`<span class="sdtri-ok"><b>고침</b>${escHtml(String(t).slice(0,40))}</span>`).join(''):'<span class="sdtri-none">고칠 곳 없음</span>'):'');};
   // 실시간 학습: 고치다 멈추면(4초) 원래 글과 비교해 이번 수정에서 배운 취향을 보여 줌(마감 때 배운 취향 목록에 합쳐짐)
   let lt=null;const learnSoon=()=>{clearTimeout(lt);lt=setTimeout(async()=>{const n=cur,x=C[n];if(!x||x.edit===x.base||x.learnFor===x.edit)return;const want=x.edit;x.learnBusy=true;side();
     const L=await sdTriLearnPeek(x.base,want,o.rv?.genEng);x.learnBusy=false;if(C[n].edit===want){x.learn=L;x.learnFor=want;}if(cur===n)side();},4000);};
   const startReview=n=>{const x=C[n];if(!o.rv||x.rvStarted)return;x.rvStarted=true;x.rvBusy=true;if(cur===n)side();
     sdTriFinal(x.orig,{...o.rv,btn:null}).then(F=>{x.rvBusy=false;x.rv=F;x.hi=F.hi;
-      if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){sdHiSet=new Set(F.hi||[]);ta.value=F.text;ta._sdHlSet?.(F.text);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();save();}}else x.rvPending=true;
+      if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){sdHiSet=new Set(F.hi||[]);ta.value=F.text;ta._sdHlSet?.(F.text);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();save();}}
       if(cur===n){sdHiSet=new Set(x.hi||[]);side();}paint(n);o.onPick&&cur===n&&o.onPick(n,x.base);}).catch(e=>{console.warn('최종 검토 실패',e);x.rvBusy=false;if(cur===n)side();});};
-  const openEd=n=>{const x=C[n];if(!x)return;cur=n;picked=true;el.classList.add('editing');el.querySelector('.sdtri-row').hidden=true;el.querySelector('.sdtri-ed').hidden=false;el.querySelector('.sdtri-eb').hidden=false;
+  const openEd=n=>{const x=C[n];if(!x)return;cur=n;picked=true;el.classList.add('editing');el.querySelector('.sdtri-row').hidden=true;el.querySelector('.sdtri-ed').hidden=false;el.querySelectorAll('.sdtri-e').forEach(b=>b.hidden=false);
     el.querySelector('.sdtri-en').textContent=`${n}번`;sdHiSet=new Set(x.hi||[]);ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();save();o.onPick&&o.onPick(n,x.base);startReview(n);
     setTimeout(()=>{const ed=ta.nextElementSibling;if(ed?.classList.contains('sd-hl-ed'))ed.focus();},50);};
-  const showCards=()=>{el.classList.remove('editing');el.querySelector('.sdtri-row').hidden=false;el.querySelector('.sdtri-ed').hidden=true;[1,2,3].forEach(paint);};
+  const showCards=()=>{el.classList.remove('editing');el.querySelectorAll('.sdtri-e').forEach(b=>b.hidden=b.dataset.a!=='input');el.querySelector('.sdtri-row').hidden=false;el.querySelector('.sdtri-ed').hidden=true;[1,2,3].forEach(paint);};
   const choose=n=>{if(closed)return;const c=card(n);if(!c||!c.classList.contains('ok'))return;c.classList.add('pick');setTimeout(()=>{c.classList.remove('pick');openEd(n);},picked?0:380);};
   const close=()=>{if(closed)return;closed=true;document.removeEventListener('keydown',key,true);clearTimeout(lt);el.classList.remove('on');document.body.classList.remove('sdtri-open');setTimeout(()=>el.remove(),300);
     if(!picked){resolve(null);return;}const x=C[cur];resolve({n:cur,text:x.edit,base:x.base,notes:x.rv?.notes||[],hi:x.hi||[],preFit:x.rv?.preFit||''});};
@@ -18412,8 +18413,9 @@ function sdTriOpen(o){
   el.querySelectorAll('.sdtri-c').forEach(c=>c.onclick=e=>{if(e.target.closest('.sdtri-tx')&&window.getSelection()?.toString())return;choose(+c.dataset.n);});
   el.addEventListener('click',async e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const x=C[cur];
     if(a==='back')showCards();
+    else if(a==='input')close();
     else if(a==='reset'&&x){if(x.edit===x.base)return;if(!await uiConfirm('고친 것을 모두 취소할까요?','초기화'))return;x.edit=x.base;x.learn=[];x.learnFor='';ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();}
-    else if(a==='rvapply'&&x?.rv){if(!await uiConfirm('지금 고친 글 대신 검토본으로 바꿀까요?','바꾸기'))return;x.base=x.rv.text;x.edit=x.rv.text;x.rvPending=false;x.learn=[];x.learnFor='';ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();o.onPick&&o.onPick(cur,x.base);}});
+});
   ta.addEventListener('input',()=>{const x=C[cur];if(!x||ta.value===x.edit)return;x.edit=ta.value;eby();side();paint(cur);save();learnSoon();});
   ta.className='result sd2-res sdtri-ta';sdHlAttach('sdTriEdTa');
   return{done,
@@ -25582,7 +25584,7 @@ function appNavMark(){
 function appNavRestore(st){
   appNav.restoring=true;
   if(st.nav==='records'){
-    sbActiveCategory=st.cat;selCls=st.cls;selStu=st.stu;selTab=st.tab;selSubject=st.sub||selSubject;recMode=st.mode||'write';
+    sbActiveCategory=st.cat;selCls=st.cls;selStu=st.stu;selTab=st.tab;selSubject=(st.sub&&getEffectiveSetechSubjects().includes(st.sub))?st.sub:selSubject;recMode=st.mode||'write';
     bulkRecordModeCls=st.bulk||null;quickNoteModeCls=null;recReviewSub=st.rv||'full';studentViewMode=!!st.view;wsScreenActive=false;
     if(topNav!=='records')switchTopNav('records');else{renderSb();renderMain();}
   }else if(st.nav==='taskmgmt'){

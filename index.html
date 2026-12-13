@@ -15045,6 +15045,35 @@ function renderTabBody(tabType,label,data,s){
     genFn:`generateTab('${tabType}','${L}','',1)`,resetFn:`resetTabResult('${tabType}','${L}')`,fbFn:`generateTabFeedback('${tabType}','${L}')`,versionFn:`openTabVersionModal('${tabType}','${L}')`,done:s.status==='done'});
 }
 
+// 결과 아래 검토 칸: 2026 하반기 기재 연수, 생기부 작성 기준, 선생님이 정한 규칙으로 바로 확인(AI 없이). 금지어는 공통 설정 금지어도 포함
+function sdChecklistHtml(text,o){
+  const row=(ok,lb,msg)=>`<div class="check-item"><div class="ci ${ok?'ok':'warn'}">${ok?'✓':'!'}</div> ${lb} ${msg}</div>`;
+  const uniq=a=>[...new Set(a)].slice(0,6).map(x=>'"'+escHtml(x)+'"').join(', ');
+  const b=bytes(text),t=o.bt||1000,byteOk=b>=t*0.8&&b<=t;
+  const forb=checkForbidden(text);
+  const en=text.match(/[A-Za-z][A-Za-z0-9]*|[⺀-⿟㐀-鿿豈-﫿]+/g)||[];
+  const sym=text.match(/[·•<>『』「」‘’“”"\[\]【】*#~※▶◆■□→]/g)||[];
+  const badEnd=sdtBadEndings(text);
+  const sents=text.match(/[^.]+\.(?=\s|$)/g)||[];
+  const stu=sents.filter(x=>/(^|\s)(나는|내가|저는|제가|우리는)\s|(았|었|였|했)다\.\s*$|(싶다|하겠다|생각한다|느꼈다|깨달았다)\.?\s*$|(깨달음|느낌)\.\s*$/.test(x.trim())).map(x=>x.trim().slice(0,22)+'…');
+  const tit=(text.match(/'[^'\n]{1,60}'/g)||[]).filter(x=>/수행\s*평가|\d+\s*차\s|\[|\]/.test(x));
+  const nl=/\n/.test(text);
+  sdHlRanges(text);const sp=[];sdLocalHint.forEach(h=>{if(h.type==='띄어쓰기'||h.type==='내용 없는 문장')sp.push(String(h.t).replace(/␣/g,' '));});
+  const spell=Object.keys(sdSpellHints||{}).filter(w=>w&&text.includes(w));
+  const chk=(FORBIDDEN_PATTERNS||[]).flatMap(p=>{const re=new RegExp(p.regex.source,p.regex.flags.includes('g')?p.regex.flags:p.regex.flags+'g');return text.match(re)||[];});
+  return row(byteOk,'바이트 범위',(byteOk?'적합':'확인 필요')+` (${b})`)
+    +row(!forb.length,'기재 금지어',forb.length?'발견됨 — '+forb.join(', '):'없음')
+    +row(!chk.length,'확인 필요 표현',chk.length?uniq(chk):'없음')
+    +row(!en.length,'영어와 한자',en.length?'발견됨 — '+uniq(en):'없음')
+    +row(!sym.length,'특수문자',sym.length?'발견됨 — '+uniq(sym)+' (따옴표는 일자 작은따옴표만)':'없음')
+    +row(!tit.length,'활동 이름 표기',tit.length?'확인 필요 — '+uniq(tit):'적합')
+    +row(!badEnd.length,'어미 통일',badEnd.length?'확인 필요 — '+uniq(badEnd):'확인됨')
+    +row(!stu.length,'교사 관찰 시점',stu.length?'학생 입장 서술 — '+uniq(stu):'적합')
+    +row(!sp.length,'띄어쓰기',sp.length?'확인 필요 — '+uniq(sp):'이상 없음')
+    +row(!spell.length,'맞춤법',sdSpellErr?'검사 연결 안 됨':spell.length?'제안 있음 — '+uniq(spell):'이상 없음')
+    +row(!nl,'줄바꿈',nl?'있음 — 나이스는 줄바꿈 없이 이어 씀':'없음')
+    +row(!o.sim.length,'유사도',o.sim.length?'주의 — '+o.sim.join(', '):'이상 없음'+(o.all?' (전체 학생 기준)':''));
+}
 function renderTabChecklist(tabType,label){
   const c=document.getElementById('tabChecklist');if(!c)return;
   const data=getTabData(tabType);
@@ -15067,15 +15096,7 @@ function renderTabChecklist(tabType,label){
       <div class="check-item"><div class="ci ${simWarns.length?'warn':'ok'}">${simWarns.length?'!':'✓'}</div> 유사도 ${simWarns.length?'주의 — '+simWarns.join(', '):'이상 없음'}</div>`;
     return;
   }
-  const t=parseInt(document.getElementById('tabByteTarget')?.value||'1000');
-  const b=bytes(data.result);
-  const byteOk=b>=t*0.8&&b<=t;
-  const badEnd=sdtBadEndings(data.result);const omiOk=!badEnd.length;
-  c.innerHTML=`
-    <div class="check-item"><div class="ci ${byteOk?'ok':'warn'}">${byteOk?'✓':'!'}</div> 바이트 범위 ${byteOk?'적합':'확인 필요'} (${b})</div>
-    <div class="check-item"><div class="ci ${hasForbidden?'warn':'ok'}">${hasForbidden?'!':'✓'}</div> 금지어 ${hasForbidden?'발견됨 — '+forbiddenFound.join(', '):'없음'}</div>
-    <div class="check-item"><div class="ci ${simWarns.length?'warn':'ok'}">${simWarns.length?'!':'✓'}</div> 유사도 ${simWarns.length?'주의 — '+simWarns.join(', '):'이상 없음'}</div>
-    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요 — '+badEnd.map(x=>'"'+escHtml(x)+'"').join(', ')}</div>`;
+  c.innerHTML=sdChecklistHtml(data.result,{bt:parseInt(document.getElementById('tabByteTarget')?.value||'1000'),sim:simWarns});
 }
 
 let tabMemoSaveTimer=null;
@@ -18070,7 +18091,7 @@ async function sdSelfRefine(draft,o,genEng){
   if(!draft)return draft;
   try{
     const prompt=`너는 학교생활기록부를 검토하는 고등학교 교사다. 아래 [초안]은 '${o.label}' 항목으로 쓴 글이다. [메모]와 대조하며 처음부터 끝까지 읽고 문제를 찾은 뒤, 고친 최종본을 써라.
-
+${o.info?sdReviewBasis(o.tab):''}
 [메모]: ${o.memo||'없음'}
 ${o.kws?`[키워드]: ${o.kws}\n`:''}
 [초안]: ${draft}
@@ -18295,11 +18316,16 @@ function sdTriPrompt(n,base){
   const cf=(typeof getCustomForbidden==='function'?getCustomForbidden():[]).filter(Boolean);
   return SD_TRI_HEAD[n]+base+`\n\n[반드시 지킬 것 — 어떤 경우에도 예외 없음]\n${hard.join('\n')}\n- 학생 본인이 쓴 듯한 말투나 학생 입장의 서술 없이, 교사가 관찰해 쓰는 글로 씀${cf.length?`\n- 쓰지 않는 말: ${cf.join(', ')}`:''}\n\n생기부 문장만 출력할 것. 설명, 바이트 계산, 구분선은 쓰지 말 것.`;
 }
+// 최종 검토가 따를 기준: 생기부 작성 기준(기재 연수 반영), 공통 설정 '검토 기준 파일'의 글(앞으로 올리는 것도), 이 선생님의 배운 취향
+function sdReviewBasis(tab){
+  const files=(typeof reviewFiles!=='undefined'?reviewFiles:[]).filter(f=>f&&f.extractedText).map(f=>`[검토 기준 파일 ${f.name}]\n${String(f.extractedText).slice(0,6000)}`).join('\n\n');
+  return `\n${SDT_RECORD_GUIDE}\n\n${files?files+'\n\n':''}${tab?sdTasteBlock(tab):''}`;
+}
 // 카드를 고른 뒤 그 글 하나만 최종 검토: 다듬기(문제와 부각 구절도 받음) → 분량 맞추기 → 남은 오류(맞춤법, 기재 금지, 띄어쓰기, 영어, 이상한 글자, 끝맺음) 고치기
 async function sdTriFinal(text,o){
   const set=t=>{if(o.btn)o.btn.innerHTML=`<span class="spin"></span> ${t}`;};
   set('다듬는 중...');
-  const r=await sdSelfRefine(text,{label:o.label,memo:o.memo,kws:o.kws,titleRule:o.titleRule,bt:o.bt,lead:o.lead,info:1},o.genEng);
+  const r=await sdSelfRefine(text,{label:o.label,memo:o.memo,kws:o.kws,titleRule:o.titleRule,bt:o.bt,lead:o.lead,info:1,tab:o.tab},o.genEng);
   let t=r.text||text;const notes=[...(r.problems||[])];
   if(o.lead)t=sdFixLead(t,o.lead)??sdLeadJoin(sdLeadBody(t,o.lead),o.lead);
   let preFit='';
@@ -18576,7 +18602,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
-      rv:{genEng,label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead},
+      rv:{genEng,tab:tabType,label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead},
       onPick:(n,base)=>{saveTabData(tabType,label,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(finalPrompt,false);
     if(sdTk&&sdGenCanceled.has(sdTk))return;
     if(!R){if(ra)ra.value=sdPrev;}else{
@@ -19332,20 +19358,10 @@ function similarity(a,b){
 function renderChecklist(){
   const s=getStu();const c=document.getElementById('checklist');if(!c||!s)return;
   if(!s.result){c.innerHTML='';return;}
-  const t=parseInt(document.getElementById('byteTarget')?.value||'1000');
-  const b=bytes(s.result);
-  const byteOk=b>=t*0.8&&b<=t;
-  const forbiddenFound=checkForbidden(s.result);
-  const hasForbidden=forbiddenFound.length>0;
   const others=allStudents().filter(os=>os.id!==s.id&&os.result);
   let simWarns=[];
   others.forEach(os=>{const sim=similarity(s.result,os.result);if(sim>0.35)simWarns.push(`${os.name}(${Math.round(sim*100)}%)`);});
-  const badEnd=sdtBadEndings(s.result);const omiOk=!badEnd.length;
-  c.innerHTML=`
-    <div class="check-item"><div class="ci ${byteOk?'ok':'warn'}">${byteOk?'✓':'!'}</div> 바이트 범위 ${byteOk?'적합':'확인 필요'} (${b})</div>
-    <div class="check-item"><div class="ci ${hasForbidden?'warn':'ok'}">${hasForbidden?'!':'✓'}</div> 금지어 ${hasForbidden?'발견됨 — '+forbiddenFound.join(', '):'없음'}</div>
-    <div class="check-item"><div class="ci ${simWarns.length?'warn':'ok'}">${simWarns.length?'!':'✓'}</div> 유사도 ${simWarns.length?'주의 — '+simWarns.join(', '):'이상 없음 (전체 학생 기준)'}</div>
-    <div class="check-item"><div class="ci ${omiOk?'ok':'warn'}">${omiOk?'✓':'!'}</div> 어미 통일 ${omiOk?'확인됨':'확인 필요 — '+badEnd.map(x=>'"'+escHtml(x)+'"').join(', ')}</div>`;
+  c.innerHTML=sdChecklistHtml(s.result,{bt:parseInt(document.getElementById('byteTarget')?.value||'1000'),sim:simWarns,all:1});
 }
 
 async function generate(feedback='',tri=0){
@@ -19409,7 +19425,7 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
       return{text,cost:data.cost||0,preFit};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label:'행동특성 및 종합의견',bt:t,ra,tab:'haengdong',
-      rv:{genEng,label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},
+      rv:{genEng,tab:'haengdong',label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},
       onPick:(n,base)=>{saveTabDataFor(s,'haengdong',null,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(finalPrompt,false);
     if(sdTk&&sdGenCanceled.has(sdTk))return;
     if(!R){if(ra)ra.value=sdPrev;}else{

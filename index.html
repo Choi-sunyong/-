@@ -725,6 +725,28 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .sdtri-by.ov{color:#dc2626;}
 .sdtri-tx{flex:1;overflow-y:auto;padding:16px 22px 22px;font-size:15px;line-height:1.85;color:#1a1a2e;word-break:keep-all;overflow-wrap:anywhere;text-align:justify;}
 .sdtri-tx p{margin:0 0 12px;}.sdtri-tx mark{background:#DBEAFE;color:inherit;border-radius:3px;}
+/* 수정 창 */
+.sdtri-top .sdtri-eb{display:flex;gap:8px;margin-left:auto;}.sdtri-top .sdtri-eb[hidden]{display:none;}.sdtri-top .sdtri-eb+.sdtri-x{margin-left:8px;}
+.sdtri-hd .sdtri-tg{font-size:12px;font-weight:800;color:#2F6FC4;}
+.sdtri-ed{display:flex;gap:22px;width:min(1320px,94vw);height:min(74vh,720px);animation:sdtriEdIn .35s ease;}
+.sdtri-ed[hidden]{display:none;}
+@keyframes sdtriEdIn{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:none;}}
+.sdtri-el{flex:1.4;min-width:0;display:flex;flex-direction:column;background:#fff;border-radius:22px;padding:18px 22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.4);}
+.sdtri-eh{display:flex;align-items:center;margin-bottom:12px;}.sdtri-eh b{font-size:20px;font-weight:900;color:#1a1a2e;}.sdtri-eby{margin-left:auto;font-size:13px;font-weight:700;color:#8A94A6;}.sdtri-eby.ov{color:#dc2626;}
+.sdtri-ta{font-size:15px!important;line-height:1.9!important;padding:16px 18px!important;border:1px solid #E3E8EF!important;border-radius:12px!important;min-height:0!important;}
+.sdtri-el .sd-hl-ed{flex:1;overflow-y:auto;min-height:0;}
+.sdtri-el .sd-hl-legend{flex:none;max-height:72px;overflow-y:auto;}
+.sdtri-er{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;overflow-y:auto;}
+.sdtri-sec{background:#fff;border-radius:18px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.3);}
+.sdtri-sec h4{margin:0 0 10px;font-size:14px;font-weight:800;color:#4a5670;}
+.sdtri-diff{font-size:14px;line-height:1.9;color:#1a1a2e;word-break:keep-all;}
+.sdtri-diff del{color:#B91C1C;background:#FEE2E2;text-decoration:line-through;border-radius:3px;padding:0 2px;}
+.sdtri-diff ins{color:#166534;background:#DCFCE7;text-decoration:none;border-radius:3px;padding:0 2px;}
+.sdtri-diff i{color:#9AA3B2;font-style:normal;}
+.sdtri-li{font-size:14px;color:#1a1a2e;padding:7px 0;border-bottom:1px solid #EEF2F7;}.sdtri-li:last-child{border-bottom:0;}
+.sdtri-none{font-size:13px;color:#9AA3B2;}
+.sdtri-rv{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;}.sdtri-rv>div{flex-basis:100%;}
+.sdtri-ok{font-size:12px;padding:2px 8px;border-radius:999px;background:#E8F5E9;color:#166534;}.sdtri-ok b{margin-right:4px;}
 body.sdtri-open #tfBtn,body.sdtri-open #agBtn,body.sdtri-open #sdtRailWing,body.sdtri-open #sdtRailEdge,body.sdtri-open .mc-fab{display:none!important;}
 .sdtri-c.bad .sdtri-tx{display:flex;align-items:center;justify-content:center;color:#9AA3B2;font-weight:700;}
 .sdtri.picked .sdtri-c.drop{opacity:0;filter:blur(3px);transform:translateY(40px) scale(.9);transition:opacity .4s,transform .4s,filter .4s;}
@@ -18341,38 +18363,83 @@ function sdTriParaHtml(text){
 async function sdTriRun(base,run,o){
   const ui=sdTriOpen(o);const res=[null,null,null];
   [1,2,3].forEach(n=>{run(sdTriPrompt(n,base),true).then(r=>{if(!r||!String(r.text||'').trim())throw new Error('빈 결과');res[n-1]=r;ui.set(n,r);}).catch(e=>{console.warn('카드 생성 실패',n,e);ui.fail(n);});});
-  const n=await ui.pick;
-  if(!n)return null;
-  const tt=sdTasteOf(o.tab);tt.picks[n]=(tt.picks[n]||0)+1;sdTasteSave();
-  await ui.fly();
-  return{...res[n-1],n,cost:res.reduce((a,x)=>a+(x?.cost||0),0)};
+  const out=await ui.done; // 수정 창을 닫으면 {n,text,base,notes,hi,preFit}, 고르기 전에 닫으면 null
+  if(!out)return null;
+  {const tt=sdTasteOf(o.tab);tt.picks[out.n]=(tt.picks[out.n]||0)+1;sdTasteSave();}
+  return{...out,cost:res.reduce((a,x)=>a+(x?.cost||0),0)};
 }
+// 카드 3장 → 고르면 수정 창(왼쪽 고치는 칸, 오른쪽 바뀐 곳과 배운 것). 고치는 대로 결과 칸에 저장, '이전'으로 카드로 돌아가 다른 장을 고를 수 있음, '초기화'는 고친 것을 모두 취소
 function sdTriOpen(o){
   const sp=t=>escHtml(String(t||''));
   const el=document.createElement('div');el.className='sdtri';
-  el.innerHTML=`<div class="sdtri-top"><b>${sp(o.name)}</b><span>${sp(o.label)}</span><button class="sdtri-x" aria-label="닫기">✕</button></div>
+  el.innerHTML=`<div class="sdtri-top"><b>${sp(o.name)}</b><span>${sp(o.label)}</span><span class="sdtri-eb" hidden><button class="ct2-btn" data-a="back">이전</button><button class="ct2-btn" data-a="reset">초기화</button></span><button class="sdtri-x" aria-label="닫기">✕</button></div>
     <div class="sdtri-row">${[1,2,3].map(n=>`<div class="sdtri-c" data-n="${n}" style="--d:${(n-1)*110}ms"><div class="sdtri-in">
       <div class="sdtri-bk"><div class="sdtri-ring"></div><b>${n}</b></div>
-      <div class="sdtri-fr"><div class="sdtri-hd"><b>${n}번</b><span class="sdtri-by"></span></div><div class="sdtri-tx"></div></div>
-    </div></div>`).join('')}</div>`;
+      <div class="sdtri-fr"><div class="sdtri-hd"><b>${n}번</b><span class="sdtri-tg"></span><span class="sdtri-by"></span></div><div class="sdtri-tx"></div></div>
+    </div></div>`).join('')}</div>
+    <div class="sdtri-ed" hidden><div class="sdtri-el"><div class="sdtri-eh"><b class="sdtri-en"></b><span class="sdtri-eby"></span></div><textarea id="sdTriEdTa" spellcheck="false"></textarea></div>
+      <div class="sdtri-er"><div class="sdtri-sec"><h4>바뀐 곳</h4><div class="sdtri-diff"></div></div><div class="sdtri-sec"><h4>배운 것</h4><div class="sdtri-learn"></div></div><div class="sdtri-sec"><h4>검토</h4><div class="sdtri-rv"></div></div></div></div>`;
   document.body.appendChild(el);document.body.classList.add('sdtri-open');requestAnimationFrame(()=>el.classList.add('on'));
-  let done=false,resolve;const pick=new Promise(r=>resolve=r);
+  const C={};let cur=0,picked=false,closed=false,resolve;const done=new Promise(r=>resolve=r);
   const card=n=>el.querySelector(`.sdtri-c[data-n="${n}"]`);
-  const choose=n=>{if(done)return;const c=card(n);if(!c||!c.classList.contains('ok'))return;done=true;document.removeEventListener('keydown',key,true);
-    el.classList.add('picked');c.classList.add('pick');el.querySelectorAll('.sdtri-c').forEach(x=>{if(x!==c)x.classList.add('drop');});setTimeout(()=>resolve(n),520);};
-  const close=()=>{if(done)return;done=true;document.removeEventListener('keydown',key,true);el.classList.remove('on');document.body.classList.remove('sdtri-open');setTimeout(()=>el.remove(),300);resolve(0);};
-  const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}else if(/^[123]$/.test(e.key)&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();choose(+e.key);}};
+  const ta=el.querySelector('#sdTriEdTa');
+  const paint=n=>{const c=card(n),x=C[n];if(!c||!x)return;c.querySelector('.sdtri-tx').innerHTML=sdTriParaHtml(x.edit);const b=bytes(x.edit),by=c.querySelector('.sdtri-by');by.textContent=`${b} / ${o.bt}`;by.classList.toggle('ov',b>o.bt);c.querySelector('.sdtri-tg').textContent=x.edit!==x.base?'고침':'';};
+  const save=()=>{const x=C[cur];if(!x)return;if(o.ra){o.ra.value=x.edit;o.ra.dispatchEvent(new Event('input',{bubbles:true}));}};
+  const eby=()=>{const b=bytes(ta.value),e=el.querySelector('.sdtri-eby');e.textContent=`${b} / ${o.bt}`;e.classList.toggle('ov',b>o.bt);};
+  const side=()=>{const x=C[cur];if(!x)return;el.querySelector('.sdtri-diff').innerHTML=x.edit===x.base?'<span class="sdtri-none">없음</span>':sdDiffHtml(x.base,x.edit);
+    el.querySelector('.sdtri-learn').innerHTML=x.learnBusy&&!x.learn?.length?'<span class="sdtri-none">배우는 중...</span>':(x.learn||[]).length?x.learn.map(t=>`<div class="sdtri-li">${escHtml(t)}</div>`).join(''):'<span class="sdtri-none">없음</span>';
+    const rv=el.querySelector('.sdtri-rv');
+    rv.innerHTML=x.rvBusy?'<span class="sdtri-none">검토 중...</span>':(x.rv?((x.rv.notes||[]).length?x.rv.notes.slice(0,10).map(t=>`<span class="sdtri-ok"><b>고침</b>${escHtml(String(t).slice(0,40))}</span>`).join(''):'<span class="sdtri-none">고칠 곳 없음</span>')+(x.rvPending?`<div style="margin-top:10px;"><button class="ct2-btn" data-a="rvapply">검토본 적용</button></div>`:''):'');};
+  // 실시간 학습: 고치다 멈추면(4초) 원래 글과 비교해 이번 수정에서 배운 취향을 보여 줌(마감 때 배운 취향 목록에 합쳐짐)
+  let lt=null;const learnSoon=()=>{clearTimeout(lt);lt=setTimeout(async()=>{const n=cur,x=C[n];if(!x||x.edit===x.base||x.learnFor===x.edit)return;const want=x.edit;x.learnBusy=true;side();
+    const L=await sdTriLearnPeek(x.base,want,o.rv?.genEng);x.learnBusy=false;if(C[n].edit===want){x.learn=L;x.learnFor=want;}if(cur===n)side();},4000);};
+  const startReview=n=>{const x=C[n];if(!o.rv||x.rvStarted)return;x.rvStarted=true;x.rvBusy=true;
+    sdTriFinal(x.orig,{...o.rv,btn:null}).then(F=>{x.rvBusy=false;x.rv=F;x.hi=F.hi;
+      if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){ta.value=F.text;ta.dispatchEvent(new Event('input',{bubbles:true}));sdHiSet=new Set(F.hi||[]);save();}}else x.rvPending=true;
+      if(cur===n){sdHiSet=new Set(x.hi||[]);side();}paint(n);o.onPick&&cur===n&&o.onPick(n,x.base);}).catch(e=>{console.warn('최종 검토 실패',e);x.rvBusy=false;if(cur===n)side();});};
+  const openEd=n=>{const x=C[n];if(!x)return;cur=n;picked=true;el.classList.add('editing');el.querySelector('.sdtri-row').hidden=true;el.querySelector('.sdtri-ed').hidden=false;el.querySelector('.sdtri-eb').hidden=false;
+    el.querySelector('.sdtri-en').textContent=`${n}번`;sdHiSet=new Set(x.hi||[]);ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();save();o.onPick&&o.onPick(n,x.base);startReview(n);
+    setTimeout(()=>{const ed=ta.nextElementSibling;if(ed?.classList.contains('sd-hl-ed'))ed.focus();},50);};
+  const showCards=()=>{el.classList.remove('editing');el.querySelector('.sdtri-row').hidden=false;el.querySelector('.sdtri-ed').hidden=true;[1,2,3].forEach(paint);};
+  const choose=n=>{if(closed)return;const c=card(n);if(!c||!c.classList.contains('ok'))return;c.classList.add('pick');setTimeout(()=>{c.classList.remove('pick');openEd(n);},picked?0:380);};
+  const close=()=>{if(closed)return;closed=true;document.removeEventListener('keydown',key,true);clearTimeout(lt);el.classList.remove('on');document.body.classList.remove('sdtri-open');setTimeout(()=>el.remove(),300);
+    if(!picked){resolve(null);return;}const x=C[cur];resolve({n:cur,text:x.edit,base:x.base,notes:x.rv?.notes||[],hi:x.hi||[],preFit:x.rv?.preFit||''});};
+  const key=e=>{if(document.querySelector('.ui-pr'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return;}
+    if(!el.classList.contains('editing')&&/^[123]$/.test(e.key)&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();choose(+e.key);}};
   document.addEventListener('keydown',key,true);
   el.querySelector('.sdtri-x').onclick=close;
   el.querySelectorAll('.sdtri-c').forEach(c=>c.onclick=e=>{if(e.target.closest('.sdtri-tx')&&window.getSelection()?.toString())return;choose(+c.dataset.n);});
-  return{pick,
-    set(n,r){const c=card(n);if(!c||done)return;c.querySelector('.sdtri-tx').innerHTML=sdTriParaHtml(r.text);const b=bytes(r.text),by=c.querySelector('.sdtri-by');by.textContent=`${b} / ${o.bt}`;by.classList.toggle('ov',b>o.bt);c.classList.add('ok','flip');},
-    fail(n){const c=card(n);if(!c||done)return;c.querySelector('.sdtri-tx').textContent='실패';c.classList.add('bad','flip');},
-    async fly(){const c=el.querySelector('.sdtri-c.pick .sdtri-in');const ra=o.ra;const vis=ra&&(ra.offsetParent?ra:(ra.nextElementSibling?.classList?.contains('sd-hl-ed')&&ra.nextElementSibling.offsetParent?ra.nextElementSibling:null));
-      if(c&&vis){const a=c.getBoundingClientRect(),b=vis.getBoundingClientRect();c.style.transition='transform .55s cubic-bezier(.6,.05,.25,1),opacity .55s';
-        c.style.transform=`translate(${b.left+b.width/2-(a.left+a.width/2)}px,${b.top+b.height/2-(a.top+a.height/2)}px) scale(${Math.min(1.6,b.width/a.width)},${Math.min(1.2,b.height/a.height)}) rotateY(180deg)`;c.style.opacity='0';}
-      el.classList.remove('on');await new Promise(r=>setTimeout(r,520));el.remove();document.body.classList.remove('sdtri-open');
-      if(vis){vis.classList.add('sdtri-land');setTimeout(()=>vis.classList.remove('sdtri-land'),900);}}};
+  el.addEventListener('click',async e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const x=C[cur];
+    if(a==='back')showCards();
+    else if(a==='reset'&&x){if(x.edit===x.base)return;if(!await uiConfirm('고친 것을 모두 취소할까요?','초기화'))return;x.edit=x.base;x.learn=[];x.learnFor='';ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();}
+    else if(a==='rvapply'&&x?.rv){if(!await uiConfirm('지금 고친 글 대신 검토본으로 바꿀까요?','바꾸기'))return;x.base=x.rv.text;x.edit=x.rv.text;x.rvPending=false;x.learn=[];x.learnFor='';ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();o.onPick&&o.onPick(cur,x.base);}});
+  ta.addEventListener('input',()=>{const x=C[cur];if(!x||ta.value===x.edit)return;x.edit=ta.value;eby();side();paint(cur);save();learnSoon();});
+  ta.className='result sd2-res sdtri-ta';sdHlAttach('sdTriEdTa');
+  return{done,
+    set(n,r){const c=card(n);if(!c||closed)return;C[n]={orig:r.text,base:r.text,edit:r.text};paint(n);c.classList.add('ok','flip');},
+    fail(n){const c=card(n);if(!c||closed)return;c.querySelector('.sdtri-tx').textContent='실패';c.classList.add('bad','flip');}};
+}
+// 수정 창 '바뀐 곳': 어절 단위로 비교해 지운 말은 빨간 줄, 넣은 말은 초록
+function sdDiffHtml(a,b){
+  const A=String(a||'').split(/\s+/).filter(Boolean),B=String(b||'').split(/\s+/).filter(Boolean),n=A.length,m=B.length;
+  const L=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const out=[];let i=0,j=0;const push=(k,w)=>{const l=out[out.length-1];if(l&&l[0]===k)l[1].push(w);else out.push([k,[w]]);};
+  while(i<n&&j<m){if(A[i]===B[j]){push('s',A[i]);i++;j++;}else if(L[i+1][j]>=L[i][j+1])push('d',A[i++]);else push('i',B[j++]);}
+  while(i<n)push('d',A[i++]);while(j<m)push('i',B[j++]);
+  // 바뀐 곳 앞뒤 몇 어절만 보여 줌
+  return out.map(([k,ws],x)=>{const t=ws.join(' ');if(k==='d')return`<del>${escHtml(t)}</del>`;if(k==='i')return`<ins>${escHtml(t)}</ins>`;
+    if(ws.length<=8)return escHtml(t);const head=x>0?ws.slice(0,4).join(' '):'',tail=x<out.length-1?ws.slice(-4).join(' '):'';return`${escHtml(head)}${head||tail?' <i>⋯</i> ':''}${escHtml(tail)}`;}).join(' ');
+}
+async function sdTriLearnPeek(a,b,genEng){
+  try{const prompt=`아래 [초안]은 AI가 쓴 학교생활기록부이고 [수정본]은 이 선생님이 직접 고친 글이다. 다른 학생 글에도 똑같이 쓸 수 있는 이 선생님의 쓰는 방식(취향)만 찾아라. 이 학생에게만 해당하는 사실 고침, 맞춤법이나 띄어쓰기만 고친 것은 빼라. 한 줄은 40자 안팎의 짧은 한 문장으로 "~씀", "~함", "~않음"처럼 끝내고, 가운데점(·)과 영어는 쓰지 말 것. 많아야 5줄, 없으면 빈 배열.
+다른 말 없이 JSON 배열 하나만: ["...", ...]
+
+[초안]: ${a}
+[수정본]: ${b}`;
+    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const m=String(d.result||'').match(/\[[\s\S]*\]/);return m?JSON.parse(m[0]).map(x=>String(x).replace(/·/g,', ').trim()).filter(Boolean).slice(0,5):[];
+  }catch(e){console.warn('배운 것 보기 실패',e);return[];}
 }
 // 마감할 때: 카드로 고른 글과 선생님이 고친 최종본을 비교해 배운 취향을 고침(항목별 12줄 한도, 같은 뜻은 횟수만 올리고 비슷한 줄은 합침)
 async function sdTasteLearn(s){
@@ -18505,10 +18572,10 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       if(bytes(text)>tBody){if(!q&&btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
       return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit};
     };
-    const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType}):await sdRun(finalPrompt,false);
+    const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
+      rv:{genEng,label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead},
+      onPick:(n,base)=>{saveTabData(tabType,label,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(finalPrompt,false);
     if(sdTk&&sdGenCanceled.has(sdTk))return;
-    if(sdTri&&R){const pb2=sdProgOn(ra,s.name,label,btn);const F=await sdTriFinal(R.text,{btn,genEng,label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead});
-      Object.assign(R,{text:F.text,preFit:F.preFit,notes:F.notes,hi:F.hi});if(ra)ra.value=F.text;await sdProgOff(pb2,ra);}
     if(!R){if(ra)ra.value=sdPrev;}else{
       sdHiSet=new Set(R.hi||[]);
       let text=R.text,cost=R.cost,preFit=R.preFit;if(ra)ra.value=text;
@@ -18519,7 +18586,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         localStorage.setItem('genCount',prevCount+1);
         localStorage.setItem('lastCost',cost.toFixed(6));
       }
-      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text,ts:Date.now()}:null,hi:R.hi||[]});
+      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[]});
       sdRvShow(ra,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(ra),1200);
       pushTabVersion(tabType,label,text,feedback?`피드백: ${feedback.substring(0,15)}`:'자동생성');
       updTabBC();renderTabChecklist(tabType,label);
@@ -19338,14 +19405,14 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
       if(bytes(text)>t){if(!q&&ra)ra.value=text;const gb=document.getElementById('genBtn');if(!q&&gb)gb.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=text;text=await sdFitBytes(text,t,genEng);if(text===preFit)preFit='';}
       return{text,cost:data.cost||0,preFit};
     };
-    const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label:'행동특성 및 종합의견',bt:t,ra,tab:'haengdong'}):await sdRun(finalPrompt,false);
+    const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label:'행동특성 및 종합의견',bt:t,ra,tab:'haengdong',
+      rv:{genEng,label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},
+      onPick:(n,base)=>{saveTabDataFor(s,'haengdong',null,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(finalPrompt,false);
     if(sdTk&&sdGenCanceled.has(sdTk))return;
-    if(sdTri&&R){const pb2=sdProgOn(ra,s.name,'행동특성 및 종합의견',btn);const F=await sdTriFinal(R.text,{btn,genEng,label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''});
-      Object.assign(R,{text:F.text,preFit:F.preFit,notes:F.notes,hi:F.hi});if(ra)ra.value=F.text;await sdProgOff(pb2,ra);}
     if(!R){if(ra)ra.value=sdPrev;}else{
       sdHiSet=new Set(R.hi||[]);
       let text=R.text,cost=R.cost,preFit=R.preFit;
-      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text,ts:Date.now()}:null,hi:R.hi||[]});
+      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[]});
       setTimeout(()=>{sdRvShow(ra,R.notes||[]);if(sdTri)sdSpellAgain(ra);},1200);
       s.result=text;if(ra)ra.value=text;
       // 크레딧 사용량 누적

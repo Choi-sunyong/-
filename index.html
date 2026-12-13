@@ -726,7 +726,7 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .sdtri-tx{flex:1;overflow-y:auto;padding:16px 22px 22px;font-size:15px;line-height:1.85;color:#1a1a2e;word-break:keep-all;overflow-wrap:anywhere;text-align:justify;}
 .sdtri-tx p{margin:0 0 12px;}.sdtri-tx mark{background:#DBEAFE;color:inherit;border-radius:3px;}
 /* 수정 창 */
-.sdtri-top .sdtri-eb{display:flex;gap:8px;margin-left:auto;}.sdtri-top .sdtri-eb[hidden]{display:none;}.sdtri-top .sdtri-eb+.sdtri-x{margin-left:8px;}
+.sdtri-top .sdtri-eb{display:flex;gap:8px;margin-left:auto;}.sdtri-top .sdtri-eb[hidden]{display:none;}.sdtri-top .sdtri-eb:not([hidden])+.sdtri-x{margin-left:8px;}.sdtri-row[hidden]{display:none;}
 .sdtri-hd .sdtri-tg{font-size:12px;font-weight:800;color:#2F6FC4;}
 .sdtri-ed{display:flex;gap:22px;width:min(1320px,94vw);height:min(74vh,720px);animation:sdtriEdIn .35s ease;}
 .sdtri-ed[hidden]{display:none;}
@@ -16482,6 +16482,7 @@ function sdHlEd(ta,rangesFn,opt={}){
   // 되돌리기(Ctrl+Z): 한 글자씩이 아니라, 1.5초 안에 이어 친 것을 한 묶음으로 되돌림. Ctrl+Shift+Z / Ctrl+Y 다시 실행
   const hist=[{v:ta.value,c:null}];let hi=0,hAt=0;
   const hPush=v=>{const c=caret(),now=Date.now();if(now-hAt>1500||hi<hist.length-1){hist.splice(hi+1);hist.push({v,c});hi=hist.length-1;}else hist[hi]={v,c};hAt=now;if(hist.length>200){hist.shift();hi--;}};
+  ta._sdHlSet=v=>{render(v);hist.length=0;hist.push({v,c:null});hi=0;hAt=0;}; // 코드가 글을 바꿀 때 보이는 칸도 바로 바꿈(칸에 커서가 있어도)
   const hGo=d=>{if(d<0&&hi===0)return;if(d>0&&hi>=hist.length-1)return;
     if(d<0&&Date.now()-hAt<=1500)hAt=0; // 묶음 도중이면 그 묶음을 닫고 되돌림
     hi+=d;const st=d<0?hist[hi]:hist[hi];const v=st.v;ta.value=v;last=v;ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);
@@ -18393,12 +18394,12 @@ function sdTriOpen(o){
   // 실시간 학습: 고치다 멈추면(4초) 원래 글과 비교해 이번 수정에서 배운 취향을 보여 줌(마감 때 배운 취향 목록에 합쳐짐)
   let lt=null;const learnSoon=()=>{clearTimeout(lt);lt=setTimeout(async()=>{const n=cur,x=C[n];if(!x||x.edit===x.base||x.learnFor===x.edit)return;const want=x.edit;x.learnBusy=true;side();
     const L=await sdTriLearnPeek(x.base,want,o.rv?.genEng);x.learnBusy=false;if(C[n].edit===want){x.learn=L;x.learnFor=want;}if(cur===n)side();},4000);};
-  const startReview=n=>{const x=C[n];if(!o.rv||x.rvStarted)return;x.rvStarted=true;x.rvBusy=true;
+  const startReview=n=>{const x=C[n];if(!o.rv||x.rvStarted)return;x.rvStarted=true;x.rvBusy=true;if(cur===n)side();
     sdTriFinal(x.orig,{...o.rv,btn:null}).then(F=>{x.rvBusy=false;x.rv=F;x.hi=F.hi;
-      if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){ta.value=F.text;ta.dispatchEvent(new Event('input',{bubbles:true}));sdHiSet=new Set(F.hi||[]);save();}}else x.rvPending=true;
+      if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){sdHiSet=new Set(F.hi||[]);ta.value=F.text;ta._sdHlSet?.(F.text);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();save();}}else x.rvPending=true;
       if(cur===n){sdHiSet=new Set(x.hi||[]);side();}paint(n);o.onPick&&cur===n&&o.onPick(n,x.base);}).catch(e=>{console.warn('최종 검토 실패',e);x.rvBusy=false;if(cur===n)side();});};
   const openEd=n=>{const x=C[n];if(!x)return;cur=n;picked=true;el.classList.add('editing');el.querySelector('.sdtri-row').hidden=true;el.querySelector('.sdtri-ed').hidden=false;el.querySelector('.sdtri-eb').hidden=false;
-    el.querySelector('.sdtri-en').textContent=`${n}번`;sdHiSet=new Set(x.hi||[]);ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();save();o.onPick&&o.onPick(n,x.base);startReview(n);
+    el.querySelector('.sdtri-en').textContent=`${n}번`;sdHiSet=new Set(x.hi||[]);ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();save();o.onPick&&o.onPick(n,x.base);startReview(n);
     setTimeout(()=>{const ed=ta.nextElementSibling;if(ed?.classList.contains('sd-hl-ed'))ed.focus();},50);};
   const showCards=()=>{el.classList.remove('editing');el.querySelector('.sdtri-row').hidden=false;el.querySelector('.sdtri-ed').hidden=true;[1,2,3].forEach(paint);};
   const choose=n=>{if(closed)return;const c=card(n);if(!c||!c.classList.contains('ok'))return;c.classList.add('pick');setTimeout(()=>{c.classList.remove('pick');openEd(n);},picked?0:380);};
@@ -18411,8 +18412,8 @@ function sdTriOpen(o){
   el.querySelectorAll('.sdtri-c').forEach(c=>c.onclick=e=>{if(e.target.closest('.sdtri-tx')&&window.getSelection()?.toString())return;choose(+c.dataset.n);});
   el.addEventListener('click',async e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const x=C[cur];
     if(a==='back')showCards();
-    else if(a==='reset'&&x){if(x.edit===x.base)return;if(!await uiConfirm('고친 것을 모두 취소할까요?','초기화'))return;x.edit=x.base;x.learn=[];x.learnFor='';ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();}
-    else if(a==='rvapply'&&x?.rv){if(!await uiConfirm('지금 고친 글 대신 검토본으로 바꿀까요?','바꾸기'))return;x.base=x.rv.text;x.edit=x.rv.text;x.rvPending=false;x.learn=[];x.learnFor='';ta.value=x.edit;ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();o.onPick&&o.onPick(cur,x.base);}});
+    else if(a==='reset'&&x){if(x.edit===x.base)return;if(!await uiConfirm('고친 것을 모두 취소할까요?','초기화'))return;x.edit=x.base;x.learn=[];x.learnFor='';ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();}
+    else if(a==='rvapply'&&x?.rv){if(!await uiConfirm('지금 고친 글 대신 검토본으로 바꿀까요?','바꾸기'))return;x.base=x.rv.text;x.edit=x.rv.text;x.rvPending=false;x.learn=[];x.learnFor='';ta.value=x.edit;ta._sdHlSet?.(x.edit);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();side();paint(cur);save();o.onPick&&o.onPick(cur,x.base);}});
   ta.addEventListener('input',()=>{const x=C[cur];if(!x||ta.value===x.edit)return;x.edit=ta.value;eby();side();paint(cur);save();learnSoon();});
   ta.className='result sd2-res sdtri-ta';sdHlAttach('sdTriEdTa');
   return{done,

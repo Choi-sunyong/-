@@ -18111,7 +18111,7 @@ ${o.titleRule?`9. 학습지 제목 표기: ${o.titleRule}\n`:''}
 - 모든 문장은 "~함", "~음", "~됨", "~임" 같은 명사형 어미와 마침표로 끝낼 것. 중간점(·), 한자, 진로 직업명은 쓰지 말 것
 ${o.lead?`- 글 맨 앞의 "${o.lead}"는 글자 하나 바꾸지 말고 그대로 두고, 그 뒤에 자연스럽게 이어지게 할 것\n`:''}
 ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바이트를 넘으니, 덜 중요한 수식어와 부연부터 덜어 ${o.bt}바이트 이내(한글 1자 3바이트)로 줄일 것\n`:''}${o.info?`
-[부각] 최종 글을 처음 읽는 입학사정관 눈에 이 학생의 강점으로 가장 먼저 들어올 구절을 3~5개 고를 것. 기준: 도달한 역량이나 성취, 다른 학생과 다른 이 학생만의 관점이나 해석, 활동 속 변화와 성장, 교사가 관찰한 이 학생만의 특성. 활동 이름이나 평범한 서술은 고르지 말고, 최종 글에 있는 그대로 한 글자도 바꾸지 않고 옮길 것(각 8~40자)
+[부각] 최종 글에서 이 학생의 강점을 교사가 평가하거나 드러낸 구절을 2~4개 고를 것. 고를 것: 역량을 평가한 말(예: '깊이 있는 학업 역량과 비판적 사고력을 보여줌'), 이 학생만의 관점이나 해석이 서술어까지 드러난 말, 생각이 바뀌거나 보완된 변화와 성장(예: '반대편 입장이 되어 토론한 뒤 입장을 보완함'). 고르지 말 것: 학생이 주장하거나 조사한 내용 자체(예: '키오스크와 직원 응대를 병행하고 악의적 이용자를 처벌하는 방향'), 활동 이름, 맡은 역할, 평범한 사실 서술. 강점이 뚜렷하지 않으면 적게 고르거나 고르지 말 것. 최종 글에 있는 그대로 한 글자도 바꾸지 않고 옮길 것(각 8~40자)
 다른 말 없이 JSON 하나만 출력: {"문제":["찾아서 고친 문제를 짧게(20자 안팎)", ...], "최종":"고친 생기부 문장 전체", "부각":["최종 글에서 그대로 옮긴 구절", ...]}`:`
 다른 말 없이 JSON 하나만 출력: {"문제":["찾은 문제를 짧게", ...], "최종":"고친 생기부 문장 전체"}`}`;
     const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
@@ -18124,7 +18124,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
     const bd=bytes(draft),bf=bytes(fin);
     if(bf<Math.min(bd,o.bt)*0.6||bf>Math.max(bd,o.bt)*1.25)return o.info?no:draft;
     if(Array.isArray(j['문제'])&&j['문제'].length)console.log('셀프 리파인 검토:',j['문제']);
-    if(o.info)return{text:fin,problems:(Array.isArray(j['문제'])?j['문제']:[]).map(String).filter(Boolean),hi:(Array.isArray(j['부각'])?j['부각']:[]).map(x=>String(x).trim()).filter(x=>x.length>=4&&fin.includes(x))};
+    if(o.info)return{text:fin,problems:(Array.isArray(j['문제'])?j['문제']:[]).map(String).filter(Boolean),hi:(Array.isArray(j['부각'])?j['부각']:[]).map(x=>String(x).trim()).filter(x=>x.length>=4&&fin.includes(x)&&SD_HI_OK.test(x))};
     return fin;
   }catch(e){console.warn('셀프 리파인 실패',e);return o.info?{text:draft,problems:[],hi:[]}:draft;}
 }
@@ -18316,6 +18316,8 @@ function sdTriPrompt(n,base){
   const cf=(typeof getCustomForbidden==='function'?getCustomForbidden():[]).filter(Boolean);
   return SD_TRI_HEAD[n]+base+`\n\n[반드시 지킬 것 — 어떤 경우에도 예외 없음]\n${hard.join('\n')}\n- 학생 본인이 쓴 듯한 말투나 학생 입장의 서술 없이, 교사가 관찰해 쓰는 글로 씀${cf.length?`\n- 쓰지 않는 말: ${cf.join(', ')}`:''}\n\n생기부 문장만 출력할 것. 설명, 바이트 계산, 구분선은 쓰지 말 것.`;
 }
+// 부각 구절은 강점을 평가하거나 변화가 드러난 말이 든 것만(주장, 조사 내용만 옮긴 구절은 칠하지 않음)
+const SD_HI_OK=/역량|능력|사고력|탐구력|통찰|안목|깊이|주도|독창|창의|비판|분석|보완|수정|발전|성장|변화|바뀌|넓혀|확장|성찰|스스로|돋보|뛰어|두드러|탁월|우수|면모|자세|태도|열의|책임|배려|협력|이끌|설득|논리적|체계적|구체적으로|돋보임|보여줌|보임|발휘/;
 // 최종 검토가 따를 기준: 생기부 작성 기준(기재 연수 반영), 공통 설정 '검토 기준 파일'의 글(앞으로 올리는 것도), 이 선생님의 배운 취향
 function sdReviewBasis(tab){
   const files=(typeof reviewFiles!=='undefined'?reviewFiles:[]).filter(f=>f&&f.extractedText).map(f=>`[검토 기준 파일 ${f.name}]\n${String(f.extractedText).slice(0,6000)}`).join('\n\n');

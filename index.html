@@ -16202,9 +16202,11 @@ function sdWsAnswerText(w,sub){
       const defs=wsFormFieldDefs(w),lab={};defs.forEach(d=>lab[d.id]=d.label);
       const keys=defs.length?defs.map(d=>d.id):Object.keys(f);
       // 게임·학습지가 내부 저장용으로 남긴 값(JSON 덩어리, 반·닉네임 같은 정보 칸)은 빼고 학생이 쓴 답만
-      const isJunk=k=>/^(cls|sid|sname|반|게임|닉네임|진행|채팅기록|장난아이템|맞힌문제수|엔딩수집)$/.test(k)||/_state$|^c_all$/.test(k);
+      // 숨은 기록(출석 시각 등), 동료평가(다른 학생에 대한 평가)는 이 학생 메모에 넣지 않음
+      const isJunk=k=>/^(cls|sid|sname|반|게임|닉네임|진행|채팅기록|장난아이템|맞힌문제수|엔딩수집|product)$/.test(k)||/_state$|^c_all$|^cg[A-Z]|^p\d+(n|rl|lv|why2?)$|^leader(Name|Did|Ship)$/.test(k)||/^평가할 모둠원|^모둠원 ?\d+ (역할 수행|활동 참여도)/.test(lab[k]||'');
       const isJson=v=>/^\s*[\[{]/.test(v)&&(()=>{try{JSON.parse(v);return true;}catch(e){return false;}})();
-      return keys.filter(k=>{const v=String(f[k]??'').trim();return v&&!isJunk(k)&&!isJson(v);}).map(k=>`${lab[k]||k.replace(/^\d+_/,'')}: ${String(f[k]).trim()}`).join('\n');
+      const clean=v=>{v=String(v??'').replace(/https?:\/\/\S+/g,'').replace(/\s+([,.)])/g,'$1').trim();const m=v.match(/^(.+?)\s*·\s*\1$/);return m?m[1]:v;};
+      return keys.filter(k=>{const v=clean(f[k]);return v&&!isJunk(k)&&!isJson(v);}).map(k=>`${lab[k]||k.replace(/^\d+_/,'')}: ${clean(f[k])}`).join('\n');
     }
     const steps=w.steps||[];
     if(steps[0]?.type==='philosopher_quiz')return a.winnerName||a.winner?`매칭된 사상가: ${a.winnerName||a.winner}`:'';
@@ -16369,7 +16371,8 @@ function sdWsToggle(i,tabType,view){
 }
 // 이 학생 학습지 전부를 메모에 한 번에 (이미 들어 있는 건 건너뜀)
 function sdWsAllToMemo(tabType){
-  const s=getStu();const lk=sdWsLockIds||[];const rows=((sdWsCache[s?.id]||{}).vis||[]).filter(x=>x.text&&!lk.includes(x.w.id));
+  const s=getStu();const lk=sdWsLockIds||[];const rows=((sdWsCache[s?.id]||{}).vis||[]).filter(x=>x.text&&!lk.includes(x.w.id))
+    .sort((a,b)=>String(a.sub.submitted_at||a.sub.updated_at||'').localeCompare(String(b.sub.submitted_at||b.sub.updated_at||''))); // 메모에는 먼저 한 학습지부터
   const ta=document.getElementById(tabType==='haengdong'?'memoA':'tabMemo');if(!ta||ta.readOnly||!rows.length)return;
   let n=0;
   rows.forEach(x=>{const block=`[학습지: ${x.w.internal_name||x.w.title}]\n${x.text}`;if(ta.value.includes(block))return;ta.value=(ta.value.trim()?ta.value.replace(/\s+$/,'')+'\n\n':'')+block;n++;});
@@ -24814,11 +24817,24 @@ async function wsResolveSrc(w){
   try{const r=await fetch(m[1]+(m[1].includes('?')?'&':'?')+'v='+Date.now(),{cache:'no-store'});if(r.ok){let t=await r.text();if(quiz)t=/<head(\s[^>]*)?>/i.test(t)?t.replace(/<head(\s[^>]*)?>/i,x=>x+quiz):quiz+t;w._monHtml=t;}}catch(e){}
 }
 // 학습지 HTML 안의 입력칸(data-f) 순서와 이름(aria-label)을 그대로 엑셀 열로 씀 (반·학번·이름 칸은 제외)
+// 3차 수행평가(윤리문제 알림 캠페인) 학습지: 칸 제목만으로는 헷갈리는 칸 이름(차시별 복기, 내 자료와 모둠 자료 등)
+const WS_LB_CAMPAIGN3={myIssue:'내가 제안한 윤리문제',myScope:'내가 제안한 문제의 범위',myIssueWhy:'윤리문제 제안 이유',myRole:'나의 역할',myPos:'모둠 내 위치',
+  scope:'모둠 문제 발생 범위',issue:'모둠 윤리문제',myView:'모둠 윤리문제에 대한 내 생각',
+  my1title:'내 자료 A 제목',my1src:'내 자료 A 출처',my1sum:'내 자료 A 핵심 내용',my2title:'내 자료 B 제목',my2src:'내 자료 B 출처',my2sum:'내 자료 B 핵심 내용',
+  d1role:'1차시 맡은 역할',p1logf:'1차시 복기',p1log:'1차시 성찰',p1next:'1차시 다음 할 일',ld1plan:'1차시 조장 계획',ld1chk:'1차시 조장 점검',ck1log:'1차시 활동 기록',
+  d2role:'2차시 맡은 역할',p2logf:'2차시 복기',p2log:'2차시 성찰',p2next:'2차시 다음 할 일',ld2plan:'2차시 조장 계획',ld2chk:'2차시 조장 점검',ck2log:'2차시 활동 기록',
+  s1type:'모둠 자료 1 유형',s1src:'모둠 자료 1 출처',s1sum:'모둠 자료 1 핵심 내용',s2type:'모둠 자료 2 유형',s2src:'모둠 자료 2 출처',s2sum:'모둠 자료 2 핵심 내용',s3type:'모둠 자료 3 유형',s3src:'모둠 자료 3 출처',s3sum:'모둠 자료 3 핵심 내용',
+  a1who:'모둠 해결방안 실행 주체',a1how:'모둠 해결방안 실행 방법',a1eff:'모둠 해결방안 기대 효과',formatEtc:'캠페인 형식(기타)',slogan:'캠페인 핵심 문구',audience:'캠페인 대상',
+  message:'핵심 메시지와 기획 의도',action:'행동 제안',makePlan:'제작 계획',srcSum:'근거 자료 정리',srcJudge:'근거 자료 판단',pracPlan:'실천 계획',pracPrep:'실천 준비',
+  prodChk:'결과물 점검',product:'결과물',makeWhy:'형식 선택 이유와 구성',d3role:'3차시 맡은 역할',myPart:'내가 맡아 만든 부분',myIdea:'모둠 논의에서 낸 의견'};
 function wsFormFieldDefs(w){
   if(w._fieldDefs&&(w._fieldDefs.length||w._monHtml||!/data-sdt-src=/.test(String(w.custom_html||'').slice(0,600))))return w._fieldDefs;
   try{
     const doc=new DOMParser().parseFromString(wsMonSrc(w),'text/html');
-    w._fieldDefs=[...doc.querySelectorAll('[data-f]')].filter(e=>!['cls','sid','sname'].includes(e.id)).map(e=>({id:e.id,label:e.getAttribute('aria-label')||e.id}));
+    // 칸 이름: aria-label → 고르기 칸(data-for)의 aria-label → 칸 제목(.fl, 묶음 제목 .box-h를 앞에 붙임) → placeholder → 학습지별 이름표 → id
+    const ov=doc.documentElement.getAttribute('data-ws-grade')==='campaign3'?WS_LB_CAMPAIGN3:{};
+    const fl=e=>{const f=e.closest('.f');const t=f?.querySelector('.fl')?.textContent?.trim();if(!t)return '';const h=e.closest('.box')?.querySelector('.box-h');const ht=h?h.textContent.replace(/필수|선택/g,'').trim():'';return ht&&!t.includes(ht)?`${ht} ${t}`:t;};
+    w._fieldDefs=[...doc.querySelectorAll('[data-f]')].filter(e=>!['cls','sid','sname'].includes(e.id)).map(e=>({id:e.id,label:ov[e.id]||e.getAttribute('aria-label')||doc.querySelector(`[data-for="${e.id}"][aria-label]`)?.getAttribute('aria-label')||fl(e)||e.getAttribute('placeholder')||e.id}));
   }catch(e){w._fieldDefs=[];}
   return w._fieldDefs;
 }

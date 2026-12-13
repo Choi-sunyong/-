@@ -211,7 +211,9 @@ textarea.result:focus{outline:none;border-color:#aaa;}
 .sd-hl-ed:empty::before{content:attr(data-ph);color:#9aa3b2;}
 .sd-hl-ed:focus{border-color:#378ADD!important;box-shadow:0 0 0 3px rgba(55,138,221,.12);}
 .sd-hl-res{text-align:justify!important;word-break:keep-all!important;overflow-wrap:anywhere!important;}
-.sd-hl-ed mark.g{background:#BBF7D0;}
+.sd-hl-ed mark.g{background:#BBF7D0;cursor:pointer;}.sd-hl-legend .g{cursor:pointer;}
+textarea.sd-hi-flash{animation:sdHiFlash 1.4s ease;}@keyframes sdHiFlash{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,0);}25%{box-shadow:0 0 0 4px rgba(34,197,94,.45);}}
+#tabMemo::selection,#memoA::selection{background:#BBF7D0;}
 .sd-hl-res mark.p::before{content:'';display:block;height:12px;}
 .sd-rv{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;}.sd-rv:empty{display:none;}.sd-rv span{padding:2px 8px;border-radius:999px;background:#E8F5E9;color:#166534;}.sd-rv span b{margin-right:4px;}
 .sd-hl-ed mark{color:inherit;border-radius:3px;}.sd-hl-ed mark.r{background:rgba(239,68,68,.35);}.sd-hl-ed mark.y{background:rgba(250,204,21,.45);}.sd-hl-ed mark.a{background:#BAE6FD;}
@@ -16448,8 +16450,8 @@ function sdWsToMemo(tabType,i){
    textarea 뒤에 같은 글자 배치의 층을 깔고, 그 층에만 색을 칠함(글자는 textarea가 그대로 보여 줌) */
 var sdLocalHint=new Map();
 var sdHiSet=null; // 지금 보는 생기부에서 부각되는 구절(최종 검토가 고름, 항목 데이터 hi에 저장)
-var sdHiKind={}; // 부각 구절 → 해당 기준
-function sdHiLoad(tab){try{const d=getTabData(tab),k=d.hiK||{};Object.assign(sdHiKind,k);sdHiSet=new Set((d.hi||[]).filter(x=>k[x]||SD_HI_OK.test(x)));}catch(e){sdHiSet=null;}}
+var sdHiKind={},sdHiSrc={}; // 부각 구절 → 해당 기준, 바탕이 된 메모 부분
+function sdHiLoad(tab){try{const d=getTabData(tab),k=d.hiK||{};Object.assign(sdHiKind,k);Object.assign(sdHiSrc,d.hiS||{});sdHiSet=new Set((d.hi||[]).filter(x=>k[x]||SD_HI_OK.test(x)));}catch(e){sdHiSet=null;}}
 // 경기도교육청: 생기부에 영어를 쓰지 않음 — 자주 나오는 말은 바꿀 말을 함께 보여 줌
 const SD_EN_KO={LED:'발광다이오드',SNS:'누리소통망',PPT:'발표 자료',PPTX:'발표 자료',AI:'인공지능',IT:'정보 기술',CEO:'최고 경영자',TV:'텔레비전',PD:'프로듀서',UCC:'손수 제작물',VR:'가상 현실',AR:'증강 현실',IOT:'사물 인터넷',CF:'광고',POP:'판매 시점 광고',PAPS:'학생건강체력평가',UN:'국제 연합',OECD:'경제 협력 개발 기구',DNA:'디엔에이',PC:'개인용 컴퓨터',APP:'앱',GPS:'위성 위치 확인 시스템',UX:'사용자 경험',UI:'사용자 환경',ESG:'환경, 사회, 지배 구조',MBTI:'성격 유형 검사',NGO:'비정부 기구'};
 function sdHlRanges(text){
@@ -16546,14 +16548,44 @@ function sdHlAttach(id){
     const items=[],seen=new Set(),push=(c,o)=>{const k=o.type+'|'+o.t;if(seen.has(k))return;seen.add(k);items.push({c,...o});};
     const cut=x=>{x=String(x||'').trim();return x.length>18?x.slice(0,17)+'…':x;};
     rs.forEach(([a,b,k])=>{if(k==='a'||k==='a p')return;const x=v.slice(a,b);
-      if(k==='g'){push('g',{type:'부각'+(sdHiKind[x]?' '+sdHiKind[x]:''),t:cut(x)});return;}
+      if(k==='g'){push('g',{type:'부각'+(sdHiKind[x]?' '+sdHiKind[x]:''),t:cut(x),full:x});return;}
       if(sdLocalHint.has(x)){push('r',sdLocalHint.get(x));return;}
       const bh=(sdBimunHints||{})[x];if(bh){const ty=bh.startsWith('이해 어려움')?'이해 어려움':'비문 의심';push('r',{type:ty,t:cut(x),why:bh.replace(/^(이해 어려움|비문 의심)\s*/,'')});return;}
       if(k==='r'){push('r',{type:x.trim().endsWith('.')?'어미 오류':'기재 금지',t:x});return;}
       const sh=(sdSpellHints||{})[x];if(sh){push('y',{type:'맞춤법',t:x,s:sh});return;}
       push('y',{type:'확인 필요',t:x});});
-    legend.innerHTML=(sdSpellErr?`<span class="y"><b>맞춤법 검사</b> 연결 안 됨</span>`:'')+items.map(o=>`<span class="${o.c}"><b>${escHtml(o.type)}</b> ${escHtml(o.t)}${o.s?' → '+escHtml(o.s):''}${o.why?' ('+escHtml(o.why)+')':''}</span>`).join('');}});
+    legend.innerHTML=(sdSpellErr?`<span class="y"><b>맞춤법 검사</b> 연결 안 됨</span>`:'')+items.map(o=>`<span class="${o.c}"${o.full?` data-hi="${escHtml(o.full)}"`:''}><b>${escHtml(o.type)}</b> ${escHtml(o.t)}${o.s?' → '+escHtml(o.s):''}${o.why?' ('+escHtml(o.why)+')':''}</span>`).join('');}});
   if(ed)ed.after(legend);
+  // 부각 구절(초록)을 누르면 메모에서 그 바탕이 된 곳으로 부드럽게 이동
+  const memoId=id==='resArea'?'memoA':'tabMemo';
+  if(ed)ed.addEventListener('click',e=>{const m=e.target.closest('mark.g');if(m&&!window.getSelection()?.toString())sdHiJump(m.textContent,memoId);});
+  legend.addEventListener('click',e=>{const c=e.target.closest('[data-hi]');if(c)sdHiJump(c.dataset.hi,memoId);});
+}
+// 메모에서 부각 구절의 바탕 찾기: 최종 검토가 적어 둔 메모 부분이 있으면 그 자리, 없으면 구절의 낱말이 가장 많이 겹치는 메모 줄
+function sdMemoLocate(memo,phrase){
+  const src=sdHiSrc[phrase];memo=String(memo||'');
+  if(src){const i=memo.indexOf(src);if(i>-1)return[i,i+src.length];const i2=memo.indexOf(src.slice(0,12));if(i2>-1)return[i2,i2+src.length];}
+  const stem=w=>w.replace(/(으로|에서|에게|하여|하고|하며|했으며|하는|하던|한다고|한다는|했다고|하기|함|음|됨|임|을|를|이|가|은|는|의|에|와|과|로|도|만|적|성)$/,'');
+  const toks=[...new Set(String(phrase).replace(/['.,]/g,' ').split(/\s+/).map(stem).filter(w=>w.length>=2))];if(!toks.length)return null;
+  const segs=[];const re=/[^\n.]+[\n.]?/g;let m;while((m=re.exec(memo)))if(m[0].trim().length>4)segs.push([m.index,m.index+m[0].length,m[0]]);
+  let best=null,bs=0;segs.forEach(sg=>{const sc=toks.filter(t=>sg[2].includes(t)).length;if(sc>bs){bs=sc;best=sg;}});
+  return best&&bs>=Math.min(2,toks.length)?[best[0],best[1]]:null;
+}
+function sdTaTopOf(ta,idx){
+  const cs=getComputedStyle(ta),d=document.createElement('div');
+  ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','wordBreak','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderLeftWidth','borderRightWidth','boxSizing','whiteSpace','overflowWrap'].forEach(k=>d.style[k]=cs[k]);
+  d.style.cssText+=';position:absolute;visibility:hidden;white-space:pre-wrap;top:0;left:-9999px;width:'+ta.clientWidth+'px;';
+  d.textContent=ta.value.slice(0,idx);const sp=document.createElement('span');sp.textContent='\u200b';d.appendChild(sp);document.body.appendChild(d);
+  const top=sp.offsetTop;d.remove();return top;
+}
+function sdHiJump(phrase,memoId){
+  if(document.body.classList.contains('sdtri-open'))return;
+  const ta=document.getElementById(memoId);if(!ta)return;
+  const r=sdMemoLocate(ta.value,String(phrase||'').trim());if(!r){if(typeof showToast==='function')showToast('메모에서 찾지 못했어요');return;}
+  const box=ta.closest('.card')||ta;box.scrollIntoView({behavior:'smooth',block:'nearest'});
+  const top=Math.max(0,sdTaTopOf(ta,r[0])-ta.clientHeight/3);
+  ta.scrollTo({top,behavior:'smooth'});
+  setTimeout(()=>{ta.focus({preventScroll:true});ta.setSelectionRange(r[0],r[1]);ta.classList.remove('sd-hi-flash');void ta.offsetWidth;ta.classList.add('sd-hi-flash');setTimeout(()=>ta.classList.remove('sd-hi-flash'),1400);},420);
 }
 
 function qnHistoryHtmlFromKeywords(kws,studentId,tabType,subject,containerId,student){
@@ -18114,7 +18146,7 @@ ${o.titleRule?`9. 학습지 제목 표기: ${o.titleRule}\n`:''}
 ${o.lead?`- 글 맨 앞의 "${o.lead}"는 글자 하나 바꾸지 말고 그대로 두고, 그 뒤에 자연스럽게 이어지게 할 것\n`:''}
 ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바이트를 넘으니, 덜 중요한 수식어와 부연부터 덜어 ${o.bt}바이트 이내(한글 1자 3바이트)로 줄일 것\n`:''}${o.info?`
 [부각] 위 [생기부 작성 기준], 검토 기준 파일, 이 선생님이 고쳐 온 방식에 비추어, 최종 글에서 평가자에게 이 학생의 강점으로 읽힐 구절을 모두 고르고(보통 3~6개), 구절마다 해당하는 기준을 짧게 붙일 것. 기준의 예: 성취와 학업 역량, 비판적 사고력, 탐구의 깊이, 자기주도성, 학업 열정과 노력, 이 학생만의 관점과 해석, 문제 해결, 성장과 변화, 협업과 소통, 리더십, 배려와 공동체, 성실과 책임, 진로 연계, 발전 가능성, 그 밖에 기준 문서에 있는 것. 학생이 주장하거나 조사한 내용 자체, 활동 이름, 맡은 역할만 적은 평범한 서술은 고르지 말 것. 구절은 최종 글에 있는 그대로 한 글자도 바꾸지 않고 옮길 것(각 8~45자)
-다른 말 없이 JSON 하나만 출력: {"문제":["찾아서 고친 문제를 짧게(20자 안팎)", ...], "최종":"고친 생기부 문장 전체", "부각":[{"구절":"최종 글에서 그대로 옮긴 구절","기준":"해당 기준"}, ...]}`:`
+다른 말 없이 JSON 하나만 출력: {"문제":["찾아서 고친 문제를 짧게(20자 안팎)", ...], "최종":"고친 생기부 문장 전체", "부각":[{"구절":"최종 글에서 그대로 옮긴 구절","기준":"해당 기준","근거":"이 구절의 바탕이 된 메모 부분을 메모에 적힌 그대로 한 글자도 바꾸지 않고 짧게(10~40자)"}, ...]}`:`
 다른 말 없이 JSON 하나만 출력: {"문제":["찾은 문제를 짧게", ...], "최종":"고친 생기부 문장 전체"}`}`;
     const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
     const m=String(d.result||'').match(/\{[\s\S]*\}/);
@@ -18126,7 +18158,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
     const bd=bytes(draft),bf=bytes(fin);
     if(bf<Math.min(bd,o.bt)*0.6||bf>Math.max(bd,o.bt)*1.25)return o.info?no:draft;
     if(Array.isArray(j['문제'])&&j['문제'].length)console.log('셀프 리파인 검토:',j['문제']);
-    if(o.info)return{text:fin,problems:(Array.isArray(j['문제'])?j['문제']:[]).map(String).filter(Boolean),...(()=>{const L=(Array.isArray(j['부각'])?j['부각']:[]).map(x=>typeof x==='string'?{t:x}:{t:x?.['구절'],k:x?.['기준']}).map(x=>({t:String(x.t||'').trim(),k:String(x.k||'').replace(/·/g,', ').trim()})).filter(x=>x.t.length>=4&&fin.includes(x.t));const hiK={};L.forEach(x=>{if(x.k)hiK[x.t]=x.k;});return{hi:L.map(x=>x.t),hiK};})()};
+    if(o.info)return{text:fin,problems:(Array.isArray(j['문제'])?j['문제']:[]).map(String).filter(Boolean),...(()=>{const L=(Array.isArray(j['부각'])?j['부각']:[]).map(x=>typeof x==='string'?{t:x}:{t:x?.['구절'],k:x?.['기준'],s:x?.['근거']}).map(x=>({t:String(x.t||'').trim(),k:String(x.k||'').replace(/·/g,', ').trim(),s:String(x.s||'').trim()})).filter(x=>x.t.length>=4&&fin.includes(x.t));const hiK={},hiS={};L.forEach(x=>{if(x.k)hiK[x.t]=x.k;if(x.s)hiS[x.t]=x.s;});return{hi:L.map(x=>x.t),hiK,hiS};})()};
     return fin;
   }catch(e){console.warn('셀프 리파인 실패',e);return o.info?{text:draft,problems:[],hi:[]}:draft;}
 }
@@ -18338,8 +18370,8 @@ async function sdTriFinal(text,o){
     if(t===preFit)preFit='';else notes.push('분량 맞춤');}
   set('문장 고치는 중...');
   const af=await sdAutoFix(t,o.genEng);t=af.text;notes.push(...af.notes);
-  const hiK={},hi=[];(r.hi||[]).forEach(x=>{const y=sdHiFind(t,x);if(!y)return;hi.push(y);if(r.hiK?.[x])hiK[y]=r.hiK[x];});
-  return{text:t,notes:[...new Set(notes)],hi,hiK,preFit};
+  const hiK={},hiS={},hi=[];(r.hi||[]).forEach(x=>{const y=sdHiFind(t,x);if(!y)return;hi.push(y);if(r.hiK?.[x])hiK[y]=r.hiK[x];if(r.hiS?.[x])hiS[y]=r.hiS[x];});
+  return{text:t,notes:[...new Set(notes)],hi,hiK,hiS,preFit};
 }
 // 부각 구절이 분량 맞추기, 오류 고치기로 조금 바뀌었어도 남은 부분을 찾음(앞뒤 어절을 하나씩 덜어 가며, 8자 이상)
 function sdHiFind(t,x){x=String(x||'').trim();if(!x)return '';if(t.includes(x))return x;const w=x.split(/\s+/);
@@ -18427,7 +18459,7 @@ function sdTriOpen(o){
   let lt=null;const learnSoon=()=>{clearTimeout(lt);lt=setTimeout(async()=>{const n=cur,x=C[n];if(!x||x.edit===x.base||x.learnFor===x.edit)return;const want=x.edit;x.learnBusy=true;side();
     const L=await sdTriLearnPeek(x.base,want,o.rv?.genEng);x.learnBusy=false;if(C[n].edit===want){x.learn=L;x.learnFor=want;}if(cur===n)side();},4000);};
   const startReview=n=>{const x=C[n];if(!o.rv||x.rvStarted)return;x.rvStarted=true;x.rvBusy=true;if(cur===n)side();
-    sdTriFinal(x.orig,{...o.rv,btn:null}).then(F=>{x.rvBusy=false;x.rv=F;x.hi=F.hi;x.hiK=F.hiK||{};Object.assign(sdHiKind,x.hiK);
+    sdTriFinal(x.orig,{...o.rv,btn:null}).then(F=>{x.rvBusy=false;x.rv=F;x.hi=F.hi;x.hiK=F.hiK||{};x.hiS=F.hiS||{};Object.assign(sdHiKind,x.hiK);Object.assign(sdHiSrc,x.hiS);
       if(x.edit===x.base){x.base=F.text;x.edit=F.text;if(cur===n){sdHiSet=new Set(F.hi||[]);ta.value=F.text;ta._sdHlSet?.(F.text);ta.dispatchEvent(new Event('input',{bubbles:true}));eby();save();}}
       if(cur===n){sdHiSet=new Set(x.hi||[]);side();}paint(n);o.onPick&&cur===n&&o.onPick(n,x.base);}).catch(e=>{console.warn('최종 검토 실패',e);x.rvBusy=false;if(cur===n)side();});};
   const openEd=n=>{const x=C[n];if(!x)return;cur=n;picked=true;el.classList.add('editing');el.querySelector('.sdtri-row').hidden=true;el.querySelector('.sdtri-ed').hidden=false;el.querySelectorAll('.sdtri-e').forEach(b=>b.hidden=false);
@@ -18436,7 +18468,7 @@ function sdTriOpen(o){
   const showCards=()=>{el.classList.remove('editing');el.querySelectorAll('.sdtri-e').forEach(b=>b.hidden=b.dataset.a!=='input');el.querySelector('.sdtri-row').hidden=false;el.querySelector('.sdtri-ed').hidden=true;[1,2,3].forEach(paint);};
   const choose=n=>{if(closed)return;const c=card(n);if(!c||!c.classList.contains('ok'))return;c.classList.add('pick');setTimeout(()=>{c.classList.remove('pick');openEd(n);},picked?0:380);};
   const close=()=>{if(closed)return;closed=true;document.removeEventListener('keydown',key,true);clearTimeout(lt);el.classList.remove('on');document.body.classList.remove('sdtri-open');setTimeout(()=>el.remove(),300);
-    if(!picked){resolve(null);return;}const x=C[cur];resolve({n:cur,text:x.edit,base:x.base,notes:x.rv?.notes||[],hi:x.hi||[],hiK:x.hiK||{},preFit:x.rv?.preFit||''});};
+    if(!picked){resolve(null);return;}const x=C[cur];resolve({n:cur,text:x.edit,base:x.base,notes:x.rv?.notes||[],hi:x.hi||[],hiK:x.hiK||{},hiS:x.hiS||{},preFit:x.rv?.preFit||''});};
   const key=e=>{if(document.querySelector('.ui-pr'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return;}
     if(!el.classList.contains('editing')&&/^[123]$/.test(e.key)&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();choose(+e.key);}};
   document.addEventListener('keydown',key,true);
@@ -18620,7 +18652,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         localStorage.setItem('genCount',prevCount+1);
         localStorage.setItem('lastCost',cost.toFixed(6));
       }
-      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[],hiK:R.hiK||{}});
+      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
       sdRvShow(ra,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(ra),1200);
       pushTabVersion(tabType,label,text,feedback?`피드백: ${feedback.substring(0,15)}`:'자동생성');
       updTabBC();renderTabChecklist(tabType,label);
@@ -19436,7 +19468,7 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
     if(!R){if(ra)ra.value=sdPrev;}else{
       sdHiSet=new Set(R.hi||[]);
       let text=R.text,cost=R.cost,preFit=R.preFit;
-      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[],hiK:R.hiK||{}});
+      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now()}:null,hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
       setTimeout(()=>{sdRvShow(ra,R.notes||[]);if(sdTri)sdSpellAgain(ra);},1200);
       s.result=text;if(ra)ra.value=text;
       // 크레딧 사용량 누적

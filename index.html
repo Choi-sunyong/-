@@ -18123,6 +18123,25 @@ async function sdFitBytes(text,bt,genEng){
   while(sents.length>1&&bytes(sents.join('').trim())>bt)sents.pop();
   return sents.join('').trim();
 }
+// 카드 초안 분량 맞추기: 목표를 넘으면 줄이고(sdFitBytes), 목표의 80%에 못 미치면 메모에 있는 사실로만 늘림. 범위 안이면 AI를 부르지 않음
+async function sdTriFitCard(text,bt,genEng,memo){
+  if(!text)return text;
+  if(bytes(text)>bt)return await sdFitBytes(text,bt,genEng);
+  const lo=Math.round(bt*0.8);if(bytes(text)>=lo)return text;
+  try{
+    const cur=bytes(text),add=Math.round(bt*0.9)-cur;
+    const prompt=`아래 학교생활기록부 문장은 지금 ${cur}바이트로 너무 짧다. ${lo}바이트 이상 ${bt}바이트 이하가 되도록 약 ${add}바이트(한글 약 ${Math.ceil(add/3)}자)를 늘려라. 바이트는 프로그램이 다시 세니 직접 계산해 적지 말 것.
+늘릴 때는 [메모]에 있는 사실만 써서 이미 쓴 활동을 더 구체적으로(무엇을 근거로 어떻게 했는지, 어떻게 바뀌었는지) 보탤 것. 없는 사실을 지어내지 말고, 원래 문장의 뜻과 끝맺음(~함, ~음, ~됨, ~임), 활동 이름의 작은따옴표는 그대로 둘 것. 영어와 한자, 가운데점은 쓰지 말 것.
+다른 말 없이 늘린 생기부 문장만 출력할 것.
+
+[메모]: ${String(memo||'').slice(0,8000)}
+[문장]: ${text}`;
+    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    let long=postProcess(String(d.result||'').trim());
+    if(long&&bytes(long)>cur){if(bytes(long)>bt)long=await sdFitBytes(long,bt,genEng);if(bytes(long)>cur)return long;}
+  }catch(e){console.warn('바이트 늘리기 실패',e);}
+  return text;
+}
 // 셀프 리파인: 초안을 검토 교사 역할의 AI가 다시 읽고(비문·반복·상충·흐름·지어낸 내용) 고친 최종본을 냄. 실패하거나 결과가 이상하면 초안 그대로
 async function sdSelfRefine(draft,o,genEng){
   if(!draft)return draft;
@@ -18645,7 +18664,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       const d=genEng==='gemini'?await callGeminiAPI({...genArgs,prompt:p}):await callClaudeAPI({apiKey,...genArgs,prompt:p});
       if(sdTk&&sdGenCanceled.has(sdTk))return null;
       let text=sdLeadBody(postProcess(d.result||''),sdLead);
-      if(q)return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit:''}; // 카드 초안: 검토는 고른 한 장만
+      if(q){text=await sdTriFitCard(text,tBody,genEng,data.memo);return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit:''};} // 카드 초안: 분량만 맞추고, 검토는 고른 한 장만
       if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
       if(!q&&btn)btn.innerHTML='<span class="spin"></span> 다듬는 중...';
       {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,lead:sdLead},genEng);text=sdLeadBody(sdFixLead(r,sdLead)??sdLeadJoin(text,sdLead),sdLead);}
@@ -19469,7 +19488,7 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
       const data=genEng==='gemini'?await callGeminiAPI({...genArgs,prompt:p}):await callClaudeAPI({apiKey,...genArgs,prompt:p});
       if(sdTk&&sdGenCanceled.has(sdTk))return null;
       let text=postProcess(data.result||'');
-      if(q)return{text,cost:data.cost||0,preFit:''}; // 카드 초안: 검토는 고른 한 장만
+      if(q){text=await sdTriFitCard(text,t,genEng,s.memo);return{text,cost:data.cost||0,preFit:''};} // 카드 초안: 분량만 맞추고, 검토는 고른 한 장만
       if(!q){const gb=document.getElementById('genBtn');if(gb)gb.innerHTML='<span class="spin"></span> 다듬는 중...';}
       text=await sdSelfRefine(text,{label:'행동특성 및 종합의견',memo:s.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(s.memo),bt:t,lead:''},genEng);
       if(sdTk&&sdGenCanceled.has(sdTk))return null;

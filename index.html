@@ -748,9 +748,10 @@ th .rec-rl2 .rec-rsl{color:#8A94A6;font-weight:500;}
 .sdtri-li{font-size:14px;color:#1a1a2e;padding:7px 0;border-bottom:1px solid #EEF2F7;}.sdtri-li:last-child{border-bottom:0;}
 .sdtri-none{font-size:13px;color:#9AA3B2;}
 .sdtri-rv{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;}.sdtri-rv>div{flex-basis:100%;}
+.sdtri-bad{font-size:12px;padding:2px 8px;border-radius:999px;background:#FEE2E2;color:#B91C1C;}.sdtri-bad b{margin-right:4px;}
 .sdtri-ok{font-size:12px;padding:2px 8px;border-radius:999px;background:#E8F5E9;color:#166534;}.sdtri-ok b{margin-right:4px;}
 body.sdtri-open #tfBtn,body.sdtri-open #agBtn,body.sdtri-open #sdtRailWing,body.sdtri-open #sdtRailEdge,body.sdtri-open .mc-fab{display:none!important;}
-.sdtri-c.bad .sdtri-tx{display:flex;align-items:center;justify-content:center;color:#9AA3B2;font-weight:700;}
+.sdtri-c.bad .sdtri-tx{display:flex;align-items:center;justify-content:center;color:#9AA3B2;text-align:center;}.sdtri-c.bad .sdtri-tx b{display:block;font-size:16px;margin-bottom:8px;}.sdtri-c.bad .sdtri-tx span{display:block;font-size:13px;line-height:1.6;color:#B91C1C;word-break:keep-all;}
 .sdtri.picked .sdtri-c.drop{opacity:0;filter:blur(3px);transform:translateY(40px) scale(.9);transition:opacity .4s,transform .4s,filter .4s;}
 .sdtri.picked .sdtri-c.pick .sdtri-in{transform:rotateY(180deg) scale(1.04);}
 .sdtri.picked .sdtri-c.pick .sdtri-fr{border-color:#378ADD;box-shadow:0 0 0 5px rgba(55,138,221,.5),0 0 80px rgba(90,150,255,.7);}
@@ -2366,6 +2367,8 @@ async function aiAsk(req){
     const url=typeof input==='string'?input:(input&&input.url)||'';
     const isA=url.startsWith('https://api.anthropic.com/v1/messages'),isG=/generativelanguage\.googleapis\.com\/.*:(stream)?[gG]enerateContent/.test(url);
     if(!(isA||isG))return of(input,init);
+    // 생성 엔진을 Gemini로 고르고 키가 있으면 구독으로 돌리지 않고 Gemini로 바로 보냄
+    if(isG&&init?.headers&&init.headers['x-sdt-direct']){const h={...init.headers};delete h['x-sdt-direct'];return of(input,{...init,headers:h});}
     const useG=aiPrefer()==='gemini'&&typeof geminiApiKey!=='undefined'&&!!geminiApiKey;
     if(useG?isG:!aiSub())return of(input,init); // Gemini를 쓰면 Gemini 요청은 그대로, Claude 요청만 Gemini로 바꿔 보냄
     let b={};try{b=JSON.parse(init?.body||'{}');}catch(e){}
@@ -18150,7 +18153,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
 다른 말 없이 JSON 하나만 출력: {"문제":["찾은 문제를 짧게", ...], "최종":"고친 생기부 문장 전체"}`}`;
     const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
     const m=String(d.result||'').match(/\{[\s\S]*\}/);
-    const no={text:draft,problems:[],hi:[]};
+    const no={text:draft,problems:[],hi:[],failed:1};
     if(!m)return o.info?no:draft;
     const j=JSON.parse(m[0]);
     let fin=postProcess(String(j['최종']||'').trim());
@@ -18160,7 +18163,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
     if(Array.isArray(j['문제'])&&j['문제'].length)console.log('셀프 리파인 검토:',j['문제']);
     if(o.info)return{text:fin,problems:(Array.isArray(j['문제'])?j['문제']:[]).map(String).filter(Boolean),...(()=>{const L=(Array.isArray(j['부각'])?j['부각']:[]).map(x=>typeof x==='string'?{t:x}:{t:x?.['구절'],k:x?.['기준'],s:x?.['근거']}).map(x=>({t:String(x.t||'').trim(),k:String(x.k||'').replace(/·/g,', ').trim(),s:String(x.s||'').trim()})).filter(x=>x.t.length>=4&&fin.includes(x.t));const hiK={},hiS={};L.forEach(x=>{if(x.k)hiK[x.t]=x.k;if(x.s)hiS[x.t]=x.s;});return{hi:L.map(x=>x.t),hiK,hiS};})()};
     return fin;
-  }catch(e){console.warn('셀프 리파인 실패',e);return o.info?{text:draft,problems:[],hi:[]}:draft;}
+  }catch(e){console.warn('셀프 리파인 실패',e);return o.info?{text:draft,problems:[],hi:[],failed:1,err:String(e?.message||e)}:draft;}
 }
 // 끝맺음이 잘린 문장, 기재 금지·확인 필요 표현(기관명 등)이 든 문장만 AI에게 고치게 해서 그 자리만 바꿔 넣음
 function sdSpotIssues(sent){
@@ -18234,9 +18237,15 @@ async function sdSpellFetch(text){
   }catch(e){sdSpellErr='맞춤법 검사 연결 안 됨';console.warn('맞춤법 검사 실패',e);return [];}
 }
 // 받은 교정을 글에 넣음. 검사한 뒤에 글이 조금 바뀌었어도, 원래 표현이 남아 있는 곳만 고침
+// 선생님이 아니라고 한 제안은 빼고 보여 줌: '에 대한', '에 관한'은 번역투가 아님. 보조용언 띄어쓰기('토론해 본')는 원칙이라 붙이라는 제안도 뺌
+function sdSpellSkip(b){const o=String(b?.origin||'').trim(),r=String(b?.revised||'').trim();
+  if(/^(에 ?(대한|관한|대해|관해|대하여|관하여))$/.test(o))return true;
+  if(o.replace(/\s/g,'')===r.replace(/\s/g,'')&&/[어아여해]\s(본|보|볼|봄|봤|보았|준|주|줄|줌|둔|두|놓|놨|낸|내)/.test(o)&&!/[어아여해]\s/.test(r))return true;
+  return false;}
 function sdSpellApply(text,blocks,hintsOut){
   let out=String(text||'');
   (blocks||[]).forEach(b=>{
+    if(sdSpellSkip(b))return;
     if(!out.includes(b.origin))return;
     if(b.kind!=='auto'){sdSpellHints[b.origin]=b.revised;if(hintsOut)hintsOut.push([b.origin,b.revised]);return;}
     const q=[];{const re=/'[^'\n]{1,60}'|‘[^’\n]{1,60}’|"[^"\n]{1,60}"|“[^”\n]{1,60}”/g;let m;while((m=re.exec(out)))q.push([m.index,m.index+m[0].length]);}
@@ -18370,8 +18379,9 @@ async function sdTriFinal(text,o){
     if(t===preFit)preFit='';else notes.push('분량 맞춤');}
   set('문장 고치는 중...');
   const af=await sdAutoFix(t,o.genEng);t=af.text;notes.push(...af.notes);
+  const failed=!!(r.failed&&af.failed),err=af.err||r.err||'';const left=(t.match(/[^.]*?\.(?=\s|$)/g)||[]).flatMap(x=>sdSpotIssues(x.trim()));
   const hiK={},hiS={},hi=[];(r.hi||[]).forEach(x=>{const y=sdHiFind(t,x);if(!y)return;hi.push(y);if(r.hiK?.[x])hiK[y]=r.hiK[x];if(r.hiS?.[x])hiS[y]=r.hiS[x];});
-  return{text:t,notes:[...new Set(notes)],hi,hiK,hiS,preFit};
+  return{text:t,notes:[...new Set(notes)],hi,hiK,hiS,preFit,failed,err,left:[...new Set(left)]};
 }
 // 부각 구절이 분량 맞추기, 오류 고치기로 조금 바뀌었어도 남은 부분을 찾음(앞뒤 어절을 하나씩 덜어 가며, 8자 이상)
 function sdHiFind(t,x){x=String(x||'').trim();if(!x)return '';if(t.includes(x))return x;const w=x.split(/\s+/);
@@ -18401,7 +18411,7 @@ ${JSON.stringify(bad)}`;
     bad.forEach((b,i)=>{let fx=postProcess(String(arr[i]||'').trim());if(!fx)return;if(!fx.endsWith('.'))fx+='.';
       if(fx.length>b.문장.length*1.4+30||fx.length<b.문장.length*0.5)return;
       if(fx!==b.문장&&t.includes(b.문장)){t=t.replace(b.문장,fx);b.고칠점.forEach(z=>notes.push(z.replace(/\s*\(제안대로[^)]*\)/,'').slice(0,40)));}});
-  }catch(e){console.warn('오류 고치기 실패',e);}
+  }catch(e){console.warn('오류 고치기 실패',e);return{text:t,notes,failed:1,err:String(e?.message||e)};}
   return{text:t,notes};
 }
 // 최종 검토 결과: 결과 칸 아래(형광펜 표시 줄 다음)에 고친 점을 보여 줌
@@ -18427,7 +18437,7 @@ function sdTriParaHtml(text){
 
 async function sdTriRun(base,run,o){
   const ui=sdTriOpen(o);const res=[null,null,null];
-  [1,2,3].forEach(n=>{run(sdTriPrompt(n,base),true).then(r=>{if(!r||!String(r.text||'').trim())throw new Error('빈 결과');res[n-1]=r;ui.set(n,r);}).catch(e=>{console.warn('카드 생성 실패',n,e);ui.fail(n);});});
+  [1,2,3].forEach(n=>{run(sdTriPrompt(n,base),true).then(r=>{if(!r||!String(r.text||'').trim())throw new Error('빈 결과');res[n-1]=r;ui.set(n,r);}).catch(e=>{console.warn('카드 생성 실패',n,e);ui.fail(n,e);});});
   const out=await ui.done; // 수정 창을 닫으면 {n,text,base,notes,hi,preFit}, 고르기 전에 닫으면 null
   if(!out)return null;
   {const tt=sdTasteOf(o.tab);tt.picks[out.n]=(tt.picks[out.n]||0)+1;sdTasteSave();}
@@ -18454,7 +18464,7 @@ function sdTriOpen(o){
   const side=()=>{const x=C[cur];if(!x)return;el.querySelector('.sdtri-diff').innerHTML=x.edit===x.base?'<span class="sdtri-none">없음</span>':sdDiffHtml(x.base,x.edit);
     el.querySelector('.sdtri-learn').innerHTML=x.learnBusy&&!x.learn?.length?'<span class="sdtri-none">배우는 중...</span>':(x.learn||[]).length?x.learn.map(t=>`<div class="sdtri-li">${escHtml(t)}</div>`).join(''):'<span class="sdtri-none">없음</span>';
     const rv=el.querySelector('.sdtri-rv');
-    rv.innerHTML=x.rvBusy?'<span class="sdtri-none">검토 중...</span>':(x.rv?((x.rv.notes||[]).length?x.rv.notes.slice(0,10).map(t=>`<span class="sdtri-ok"><b>고침</b>${escHtml(String(t).slice(0,40))}</span>`).join(''):'<span class="sdtri-none">고칠 곳 없음</span>'):'');};
+    rv.innerHTML=x.rvBusy?'<span class="sdtri-none">검토 중...</span>':(x.rv?(x.rv.failed?`<span class="sdtri-bad"><b>검토 실패</b>${escHtml(sdAiErrShort(x.rv.err))}</span>`:((x.rv.notes||[]).length?x.rv.notes.slice(0,10).map(t=>`<span class="sdtri-ok"><b>고침</b>${escHtml(String(t).slice(0,40))}</span>`).join(''):(x.rv.left||[]).length?'':'<span class="sdtri-none">고칠 곳 없음</span>')+(x.rv.left||[]).slice(0,6).map(t=>`<span class="sdtri-bad"><b>못 고침</b>${escHtml(String(t).split(' → ')[0].slice(0,30))}</span>`).join('')):'');};
   // 실시간 학습: 고치다 멈추면(4초) 원래 글과 비교해 이번 수정에서 배운 취향을 보여 줌(마감 때 배운 취향 목록에 합쳐짐)
   let lt=null;const learnSoon=()=>{clearTimeout(lt);lt=setTimeout(async()=>{const n=cur,x=C[n];if(!x||x.edit===x.base||x.learnFor===x.edit)return;const want=x.edit;x.learnBusy=true;side();
     const L=await sdTriLearnPeek(x.base,want,o.rv?.genEng);x.learnBusy=false;if(C[n].edit===want){x.learn=L;x.learnFor=want;}if(cur===n)side();},4000);};
@@ -18483,8 +18493,15 @@ function sdTriOpen(o){
   ta.className='result sd2-res sdtri-ta';sdHlAttach('sdTriEdTa');
   return{done,
     set(n,r){const c=card(n);if(!c||closed)return;C[n]={orig:r.text,base:r.text,edit:r.text};paint(n);c.classList.add('ok','flip');},
-    fail(n){const c=card(n);if(!c||closed)return;c.querySelector('.sdtri-tx').textContent='실패';c.classList.add('bad','flip');}};
+    fail(n,e){const c=card(n);if(!c||closed)return;c.querySelector('.sdtri-tx').innerHTML=`<div><b>실패</b><span>${escHtml(sdAiErrShort(e?.message||e))}</span></div>`;c.classList.add('bad','flip');}};
 }
+// AI 오류를 짧게: 구독 결제, 한도, 키 같은 흔한 원인은 알아보기 쉽게
+function sdAiErrShort(m){m=String(m||'');
+  if(/payment is past due|billing|renew/i.test(m))return 'Claude 구독 결제 문제로 쓸 수 없음 (claude.ai 결제 확인)';
+  if(/usage limit|rate limit|limit reached|5-hour|too many requests|429/i.test(m))return 'AI 사용 한도에 걸림, 잠시 뒤 다시';
+  if(/API 키|api key|API_KEY_INVALID|permission/i.test(m))return 'Gemini 키 문제';
+  if(/찾지 못했|not found|ENOENT/i.test(m))return 'PC의 Claude Code를 찾지 못함';
+  return m.replace(/^Error:\s*/,'').slice(0,80)||'알 수 없는 오류';}
 // 수정 창 '바뀐 곳': 어절 단위로 비교해 지운 말은 빨간 줄, 넣은 말은 초록
 function sdDiffHtml(a,b){
   const A=String(a||'').split(/\s+/).filter(Boolean),B=String(b||'').split(/\s+/).filter(Boolean),n=A.length,m=B.length;
@@ -18910,7 +18927,7 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
   const model='gemini-3.5-flash';
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
     method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey},
+    headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
     body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192}})
   });
   if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(translateApiError(e?.error?.message)||`Gemini API ${r.status}`);}
@@ -19235,7 +19252,7 @@ function sdCoreRules({tabType,subject,tBody,posK,negK,memo,curId}){
 5. 같은 활동이나 내용을 두 번 쓰지 말고, "가장 ~한" 평가는 한 활동에만 씀. 학생이 가장 기억에 남는(의미 있는) 활동을 꼽았으면 메모에 적힌 꼽은 이유를 함께 쓰고, 앞에서 다루지 않은 활동이면 무엇을 했는지도 짧게 밝힘
 6. 처음 읽는 사람이 한 번에 이해하도록, 한 문장에는 한두 가지 행동만 담고 주어와 서술어를 맞춤. 무엇을 만들었는지(노선이면 출발지와 도착지, 대상, 핵심 서비스)를 밝힘
 7. 모든 문장은 "~함", "~음", "~임", "~됨"처럼 명사형으로 끝내고 마침표를 찍음. ${style.command&&style.command!==DEFAULT_STYLE_COMMAND?style.command:''}
-8. 쓰지 않는 것: 학교명과 학교를 알 수 있는 말, 지역명, 대학명, 기관명, 상호명(일반 명사로 바꿈), 강사명, 대회, 수상, 자격증, 어학시험, 모의고사 성적, 사교육, 부모의 직업과 지위, 논문, 특허, 도서 출간, 해외 연수, 장학금, 진로 직업명(그 분야로 씀)
+8. 쓰지 않는 것: 학교명과 학교를 알 수 있는 말, 지역명, 대학명, 기관명, 상호명(일반 명사로 바꿈), 강사명, 대회, 수상, 자격증, 어학시험, 모의고사 성적, 사교육, 부모의 직업과 지위, 논문, 특허, 도서 출간, 해외 연수, 장학금, 진로 직업명(그 분야로 씀)${(()=>{const cf=getCustomForbidden();return cf.length?`. 이 선생님이 정한 금지어(글자 그대로 한 번도 쓰지 말 것, '탐구함', '이해함'처럼 뭉뚱그린 말은 무엇을 했는지 구체적인 말로): ${cf.map(w=>`'${w}'`).join(', ')}`:'';})()}
 9. 표기: 영어(로마자)와 한자, 가운데점(·)은 쓰지 않음(예: LED → 발광다이오드, SNS → 누리소통망, PPT → 발표 자료). 따옴표는 일자 작은따옴표(')만 씀
 10. 분량: 공백, 문장부호 포함 ${tBody}바이트 이내, ${Math.round(tBody*0.85)}바이트 이상(한글 1자 3바이트, 대략 ${Math.round(tBody/3)}자). 넘칠 것 같으면 덜 중요한 활동부터 뺌${imp?'. 키워드의 (중요도:)가 높음인 것은 비중 있게, 낮음인 것은 짧게 다룸':''}
 
@@ -21102,7 +21119,7 @@ async function geminiCall(system, userText){
   const model='gemini-3.5-flash';
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
     method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey},
+    headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
     body:JSON.stringify({
       system_instruction:{parts:[{text:system}]},
       contents:[{role:'user',parts:[{text:userText}]}]

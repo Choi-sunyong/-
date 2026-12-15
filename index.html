@@ -18149,6 +18149,7 @@ async function sdSelfRefine(draft,o,genEng){
     const prompt=`너는 학교생활기록부를 검토하는 고등학교 교사다. 아래 [초안]은 '${o.label}' 항목으로 쓴 글이다. [메모]와 대조하며 처음부터 끝까지 읽고 문제를 찾은 뒤, 고친 최종본을 써라.
 ${o.info?sdReviewBasis(o.tab):''}
 [메모]: ${o.memo||'없음'}
+${o.att?`${o.att.trim()} (초안에 이 태도가 알맞게 반영됐는지 확인하고, 빠졌으면 넣을 것)\n`:''}
 ${o.kws?`[키워드]: ${o.kws}\n`:''}
 [초안]: ${draft}
 
@@ -18371,12 +18372,15 @@ const SD_TRI_HEAD={
   1:`[이번 글을 쓰는 방식 — 가장 먼저 읽을 것]\n아래 지시문 가운데 맨 끝 [반드시 지킬 것]과, 어디에 적혀 있든 '쓰지 말 것', '금지', '하지 말 것'처럼 무엇을 쓰지 말라는 제한만 지키고, 그 밖의 작성 지시(쓰는 법의 순서와 문장 방식, 말투, 추가 명령어, 최우선 작성 지시, 우수사례와 최종본 예시, 이 선생님이 고쳐 온 방식)는 따르지 말 것. 메모와 자료에 담긴 사실만 가지고, 네가 보기에 이 학생을 가장 잘 드러내는 생기부를 네 판단대로 써라.\n\n`,
   3:`[이번 글을 쓰는 방식 — 가장 먼저 읽을 것]\n아래 지시문은 참고만 하고 그대로 따르지 말 것. 순서, 구성, 강조할 활동, 문장 방식을 네 판단으로 과감하게 바꿔도 되고, 마음에 들지 않는 작성 지시는 무시해도 된다. 다만 맨 끝 [반드시 지킬 것]과, 어디에 적혀 있든 '쓰지 말 것', '금지', '하지 말 것'처럼 무엇을 쓰지 말라는 제한은 하나도 어기지 말 것.\n\n`
 };
+// 수업 태도(수우미양가)는 세 장 모두 꼭 반영: 지시문 맨 끝에 한 번 더 짚음
+function sdTriAttTail(base){const m=String(base).match(/\[(수업|활동) 태도\(교사 평가\)\]: ([^\n]+)/);if(!m)return '';
+  return `\n\n[수업 태도 반영 — 빠뜨리지 말 것]: ${m[2]}${/^(매우 우수|우수)/.test(m[2])?' 태도가 드러나는 문장을 반드시 한 문장 이상 넣을 것.':''}`;}
 function sdTriPrompt(n,base){
-  if(n===2)return base;
+  if(n===2)return base+sdTriAttTail(base);
   const i=base.lastIndexOf('[쓰는 법]');
   const hard=(i>-1?base.slice(i):'').split('\n').filter(l=>/^(2|3|7|8|9|10)\. /.test(l)).map(l=>/^7\. /.test(l)?l.replace(/(마침표를 찍음\.).*$/,'$1'):l).map(l=>'- '+l.replace(/^\d+\. /,''));
   const cf=(typeof getCustomForbidden==='function'?getCustomForbidden():[]).filter(Boolean);
-  return SD_TRI_HEAD[n]+base+`\n\n[반드시 지킬 것 — 어떤 경우에도 예외 없음]\n${hard.join('\n')}\n- 학생 본인이 쓴 듯한 말투나 학생 입장의 서술 없이, 교사가 관찰해 쓰는 글로 씀${cf.length?`\n- 쓰지 않는 말: ${cf.join(', ')}`:''}\n\n생기부 문장만 출력할 것. 설명, 바이트 계산, 구분선은 쓰지 말 것.`;
+  return SD_TRI_HEAD[n]+base+sdTriAttTail(base)+`\n\n[반드시 지킬 것 — 어떤 경우에도 예외 없음]\n${hard.join('\n')}\n- 학생 본인이 쓴 듯한 말투나 학생 입장의 서술 없이, 교사가 관찰해 쓰는 글로 씀${cf.length?`\n- 쓰지 않는 말: ${cf.join(', ')}`:''}\n\n생기부 문장만 출력할 것. 설명, 바이트 계산, 구분선은 쓰지 말 것.`;
 }
 // 부각 구절은 강점을 평가하거나 변화가 드러난 말이 든 것만(주장, 조사 내용만 옮긴 구절은 칠하지 않음)
 const SD_HI_OK=/역량|능력|사고력|탐구력|통찰|안목|깊이|주도|독창|창의|비판|분석|보완|수정|발전|성장|변화|바뀌|넓혀|확장|성찰|스스로|돋보|뛰어|두드러|탁월|우수|면모|자세|태도|열의|책임|배려|협력|이끌|설득|논리적|체계적|구체적으로|돋보임|보여줌|보임|발휘/;
@@ -18389,7 +18393,7 @@ function sdReviewBasis(tab){
 async function sdTriFinal(text,o){
   const set=t=>{if(o.btn)o.btn.innerHTML=`<span class="spin"></span> ${t}`;};
   set('다듬는 중...');
-  const r=await sdSelfRefine(text,{label:o.label,memo:o.memo,kws:o.kws,titleRule:o.titleRule,bt:o.bt,lead:o.lead,info:1,tab:o.tab},o.genEng);
+  const r=await sdSelfRefine(text,{label:o.label,memo:o.memo,kws:o.kws,titleRule:o.titleRule,bt:o.bt,lead:o.lead,info:1,tab:o.tab,att:o.att},o.genEng);
   let t=r.text||text;const notes=[...(r.problems||[])];
   if(o.lead)t=sdFixLead(t,o.lead)??sdLeadJoin(sdLeadBody(t,o.lead),o.lead);
   let preFit='';
@@ -18675,7 +18679,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
-      rv:{genEng,tab:tabType,label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead},
+      rv:{genEng,tab:tabType,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType),label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo),bt:t,tBody,lead:sdLead},
       onPick:(n,base)=>{saveTabData(tabType,label,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(finalPrompt,false);
     if(sdTk&&sdGenCanceled.has(sdTk))return;
     if(!R){if(ra)ra.value=sdPrev;}else{

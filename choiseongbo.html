@@ -1295,7 +1295,8 @@ function dateStrToMMDD(dateStr) {
 }
 
 // 반의 취약(출석률 낮은) 학생 우선 - 그 학생들이 실제 출석한 날을 1순위, 전체 출석률을 2순위로 최적 날짜 N개 선정
-function computeBestDatesForLabel(label, count) {
+function computeBestDatesForLabel(label, count, opt) {
+  opt = opt || {};
   const data = computeDateRanking(label);
   if (!data || data.dayResults.length === 0) return null;
   const totalDays = data.dayResults.length;
@@ -1307,8 +1308,10 @@ function computeBestDatesForLabel(label, count) {
   rates.sort((a, b) => a.rate - b.rate);
   const weakCount = Math.max(1, Math.round(rates.length * 0.2)); // 하위 20%를 취약 학생으로 정의
   const weakNames = new Set(rates.slice(0, weakCount).map(r => r.name));
+  (opt.weak || []).forEach(n => { if (presentCount[n] !== undefined) weakNames.add(n); });
+  const skip = new Set(opt.skipDates || []);
 
-  const scored = data.dayResults.map(d => ({ ...d, weakPresent: d.present.filter(n => weakNames.has(n)).length }));
+  const scored = data.dayResults.filter(d => !skip.has(d.date)).map(d => ({ ...d, weakPresent: d.present.filter(n => weakNames.has(n)).length }));
   scored.sort((a, b) => b.weakPresent - a.weakPresent || b.rate - a.rate);
   const chosen = scored.slice(0, count).sort((a, b) => {
     const [am, ad] = a.date.split("/").map(Number), [bm, bd] = b.date.split("/").map(Number);
@@ -1631,7 +1634,15 @@ async function fillTemplateComplete(fileEntry, subjectName, label, targetStudent
   const blankCols = [];
   parsed.dates.forEach((d, i) => { if (!d) blankCols.push(parsed.sessionStartCol + i); });
   if (blankCols.length > 0) {
-    const best = computeBestDatesForLabel(label, blankCols.length);
+    const dRowXml = (getRowXml(sheetXml, parsed.headerIdx + 3) || {}).xml || "";
+    const skipDates = [];
+    for (let c = parsed.sessionStartCol; c < parsed.sessionEndCol; c++) {
+      if (blankCols.includes(c)) continue;
+      const m = new RegExp(`<c r="${colToLetterXml(c)}${parsed.headerIdx + 3}"[^>]*>[\\s\\S]*?<v>([\\d.]+)</v>`).exec(dRowXml);
+      const md = m ? presetDateToMD(m[1]) : null; if (md) skipDates.push(md);
+    }
+    const weak = targetStudents.filter(t => t.status === "확정 미달" || t.status === "위험").map(t => t.name);
+    const best = computeBestDatesForLabel(label, blankCols.length, { skipDates, weak });
     if (best && best.chosen.length > 0) {
       const dateRowNum = parsed.headerIdx + 3;
       best.chosen.forEach((d, i) => {
@@ -1734,6 +1745,21 @@ function presetDateToMD(raw) {
     });
   }
 
+  // 학급·지도교사 칸
+  const topRows = XLSX.utils.sheet_to_json(readWb.Sheets[sheetName], { header: 1, defval: "", raw: false }).slice(0, parsed.headerIdx);
+  const putTop = (r, c, v) => { const info = getRowXml(sheetXml, r + 1); if (!info) return; sheetXml = sheetXml.slice(0, info.index) + setCellValueXml(info.xml, colToLetterXml(c), r + 1, v, true) + sheetXml.slice(info.index + info.length); };
+  topRows.forEach((row, ri) => row.forEach((v, ci) => {
+    const t = String(v || "").trim();
+    if (/^\d학년\s*반$/.test(t) && label) {
+      const m = /^([1-3])(\d{2})$/.exec(label);
+      putTop(ri, ci, m ? `${m[1]}학년 ${Number(m[2])}반` : t.replace(/\s*반$/, ` ${String(label).replace(/반$/, "")}반`));
+    }
+    if (t === "지도교사") {
+      const tn = ((document.getElementById("csbTeacher") || {}).value || "").trim();
+      for (let k = ci + 1; k < row.length + 4; k++) if (!String(row[k] || "").trim() && k >= ci + 2) { if (tn) putTop(ri, k, tn); break; }
+    }
+  }));
+
   // 학생별 예방지도 시수 합 (보충지도 출석부 '예방지도 연계 시수'에 씀)
   [...alreadyFilled, ...newlyFilled].forEach(sr => {
     const rx = (getRowXml(sheetXml, sr.rowNum) || {}).xml || "";
@@ -1758,15 +1784,9 @@ function presetDateToMD(raw) {
   } catch (e) { /* 실패해도 나머지 채우기는 정상 진행 */ }
 
   const blob = await zip.generateAsync({ type: "blob" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
   const baseName = fileEntry.fileName.replace(/\.(xlsx|xls)$/i, "");
-  a.download = `채움_${baseName}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const secName = label ? csbLabelName(label) : "";
+  csbOffer(`예방지도 출석부${secName ? " " + secName : ""}`, `${sheetName}_예방지도_출석부${secName ? "_" + secName : ""}.xlsx`, blob);
 
   return { ok: true, filled: n, sheetName, session: sessionInfo, presetFilled };
 }
@@ -2116,6 +2136,7 @@ document.getElementById("computeBtn").addEventListener("click", () => {
       return (a.classLabel || "").localeCompare(b.classLabel || "", "ko") || Number(a.no) - Number(b.no);
     };
     (async () => {
+      csbOutFiles = []; csbRenderOut();
       const summaries = [];
       for (const pf of [...preventionFiles].sort((a, b) => (a.kind === "bc") - (b.kind === "bc"))) {
         if (pf.kind === "bc") {
@@ -2124,16 +2145,17 @@ document.getElementById("computeBtn").addEventListener("click", () => {
           continue;
         }
         const detected = detectTemplateRosterFile(pf);
-        const scoped = detected ? rows.filter(r => r.courseSection === detected.label) : rows;
-        if (scoped.length === 0) continue;
-        const targets = [...scoped].sort(sortByIdOrClass);
-        const res = await fillTemplateComplete(pf, subjectName, detected ? detected.label : "", targets);
-        if (!res.ok) { summaries.push(`[${pf.fileName}] 실패: ${res.msg}`); continue; }
-        let line = `[${detected ? detected.label : pf.fileName}] ${targets.length}명 채움`;
-        if (res.session) line += ` + 회차 ${res.session.filledDates}일`;
-        if (res.presetFilled) line += ` + 기존 회차 O/X`;
-        summaries.push(line);
-        await sleep(400);
+        const secs = detected ? [detected.label] : [...new Set(rows.map(r => r.courseSection).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "ko", { numeric: true }));
+        for (const sec of (secs.length ? secs : [""])) {
+          const scoped = sec ? rows.filter(r => r.courseSection === sec) : rows;
+          if (scoped.length === 0) continue;
+          const targets = [...scoped].sort(sortByIdOrClass);
+          const res = await fillTemplateComplete(pf, subjectName, sec, targets);
+          if (!res.ok) { summaries.push(`[${pf.fileName}] 실패: ${res.msg}`); continue; }
+          let line = `[${sec ? csbLabelName(sec) : pf.fileName}] ${targets.length}명`;
+          if (res.session) line += ` · 회차 ${res.session.filledDates}일`;
+          summaries.push(line);
+        }
       }
       if (summaries.length > 0) {
         const notice = document.createElement("div");
@@ -2904,6 +2926,7 @@ function csbRenderResult(rows) {
     cp.addEventListener("click", async () => { const n = await csbCopyForSheet(rows); cp.textContent = `복사됨 · ${n}명`; setTimeout(() => { cp.textContent = "구글시트용 명단 복사"; }, 2000); });
     acts.appendChild(cp);
   }
+  csbRenderOut();
 }
 (function () {
   const f = window.renderResult; if (typeof f !== "function") return;
@@ -3082,12 +3105,25 @@ async function csbBcFill(fileEntry, subjectName, rows) {
     zip.file("xl/workbook.xml", wx);
   } catch (e) {}
   const blob = await zip.generateAsync({ type: "blob" });
-  const url = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = url; a.download = `채움_${fileEntry.fileName.replace(/\.(xlsx|xls)$/i, "")}.xlsx`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  csbOffer("보충지도 출석부", `${sheetName}_보충지도_출석부.xlsx`, blob);
   const fail = targets.filter(t => t.status === "확정 미달").length;
   return { ok: true, filled: targets.length, fail, warn: targets.length - fail, sheetName };
+}
+// 만든 출석부: 결과 칸에 받기 버튼으로 둠
+let csbOutFiles = [];
+function csbOffer(title, fname, blob) {
+  csbOutFiles = csbOutFiles.filter(f => f.title !== title).concat({ title, fname, blob });
+  csbOutFiles.sort((a, b) => a.title.localeCompare(b.title, "ko", { numeric: true }));
+  csbRenderOut();
+}
+function csbRenderOut() {
+  const acts = document.getElementById("csbActs"); if (!acts) return;
+  acts.querySelectorAll(".csb-dl").forEach(b => b.remove());
+  csbOutFiles.forEach(f => {
+    const b = document.createElement("button"); b.className = "csb-dl"; b.textContent = f.title + " 받기";
+    b.addEventListener("click", () => { const u = URL.createObjectURL(f.blob), a = document.createElement("a"); a.href = u; a.download = f.fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); });
+    acts.prepend(b);
+  });
 }
 // 연구부 구글시트(과목명 · 담당교사 · 대상학생 학번, 이름 · 보충지도 기간 · 비고)에 붙여 넣을 한 줄 복사
 async function csbCopyForSheet(rows) {

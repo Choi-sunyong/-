@@ -3370,9 +3370,13 @@ function csbApplyNeis(rows, subjectName) {
     r.totalSessions = n.current; r.attended = n.attended; r.missed = n.current - n.attended;
     r.rate = n.current > 0 ? n.attended / n.current : 1;
     r.status = n.status;
-    const tm = /^(\d+)(?:\((\d+)\))?/.exec(String(n.total || "")), credit = tm ? Number(tm[2] || tm[1]) : 0;
+    const tm = /^(\d+)(?:\((\d+)\))?/.exec(String(n.total || "")), credit = tm ? Number(tm[2] || tm[1]) : 0, planned = tm ? Number(tm[1]) : 0;
     if (credit) {
-      r.totalPlanned = credit; r.projection = { remainingAllowance: credit - Math.ceil(credit * 2 / 3) - (n.current - n.attended) };
+      // 학기말까지 출석 가능한 최대 = 지금 출석 + 남은 수업(총 수업시수 − 현재 수업시수)
+      // 기준이 학점당시수(괄호 안)인지 실제 운영 수업(앞 숫자)인지에 따라 1회쯤 달라질 수 있어 둘 중 작은 쪽을 씀
+      const maxAtt = n.attended + Math.max(0, planned - n.current);
+      const allow = Math.min(maxAtt - Math.ceil(credit * 2 / 3), maxAtt - Math.ceil(planned * 2 / 3));
+      r.totalPlanned = credit; r.projection = { remainingAllowance: allow };
       if (r.projection.remainingAllowance < 0) r.status = "확정 미달";
     }
   });

@@ -3229,6 +3229,7 @@ function csbAutoLoad(force) {
     if (btn.dataset.csbGo === "1" || !csbIsMe()) return;
     e.stopImmediatePropagation(); e.preventDefault();
     await csbAutoLoad();
+    try { csbAliasSheets(); } catch (e2) {}
     btn.dataset.csbGo = "1"; try { btn.click(); } finally { btn.dataset.csbGo = ""; }
   }, true);
   const f = window.csbTtFill;
@@ -3266,6 +3267,24 @@ document.addEventListener("click", e => { if (e.target.closest && e.target.close
     CSB_KEEP_ZONES.forEach(z => { if (by[z] && window.__dzRaw && window.__dzRaw[z]) window.__dzRaw[z](by[z]); });
   } catch (e) {}
 })();
+
+// ===== 이름 다른 표기 맞추기: 명단 이름이 '최일리야 (TSKHE ILIYA ANDREEVICH)'처럼 괄호에 다른 표기가 있으면 괄호 앞·안 어느 쪽으로 적혀 있어도 같은 학생으로 봄 =====
+function csbNameKeys(n) {
+  const raw = String(n || "").normalize("NFC"), nm = t => t.replace(/\s+/g, "").toUpperCase();
+  const ks = [nm(raw), nm(raw.replace(/[(（\[].*?[)）\]]/g, "")), ...[...raw.matchAll(/[(（\[](.*?)[)）\]]/g)].map(m => nm(m[1]))];
+  return [...new Set(ks)].filter(k => k.length >= 2);
+}
+function csbAliasSheets() {
+  const names = new Set(), map = {};
+  rosterFiles.forEach(f => (f.names || []).forEach(n => names.add(n)));
+  names.forEach(n => csbNameKeys(n).forEach(k => { if (!(k in map)) map[k] = n; else if (map[k] !== n) map[k] = null; }));
+  sheets.forEach(sh => sh.students.forEach(st => {
+    if (names.has(st.name)) return;
+    const hit = csbNameKeys(st.name).map(k => map[k]).find(Boolean);
+    if (hit) st.name = hit;
+  }));
+}
+document.getElementById("computeBtn").addEventListener("click", () => { try { csbAliasSheets(); } catch (e) {} }, true);
 </script>
 </body>
 </html>

@@ -295,6 +295,7 @@
         <div id="errorBox"></div>
         <div class="frow" id="sheetDropzone"><div class="frow-h"><b>학급출결현황</b><span class="up">올리기</span></div><div class="need" id="needSheet"></div><div class="lst" id="fileList"><div class="empty-note"></div></div></div>
         <div class="frow" id="rosterDropzone" data-only="elective"><div class="frow-h"><b>수강생 명단</b><span class="up">올리기</span></div><div class="need" id="needRoster"></div><div class="lst" id="rosterList"><div class="empty-note"></div></div></div>
+        <div class="frow" id="neisDropzone"><div class="frow-h"><b>나이스 과목별출결현황</b><span class="up">올리기</span></div><div class="lst" id="neisList"><div class="empty-note"></div></div></div>
         <div class="frow" id="preventionDropzone"><div class="frow-h"><b>예방지도 출석부 양식</b><span class="up">올리기</span></div><div class="lst" id="preventionList"><div class="empty-note"></div></div></div>
         <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" multiple hidden>
         <input type="file" id="rosterFile" accept=".csv,.xlsx,.xls" multiple hidden>
@@ -323,8 +324,7 @@
           <span><span class="dot" style="background:#1e3a5f;"></span>수업</span>
           <span><span class="dot" style="background:#fbe4e4; border:1px solid #b3261e;"></span>수업 없음</span>
         </div>
-        <div hidden><div class="frow mini-frow" id="neisDropzone"><div class="frow-h"><span class="up">올리기</span></div><div class="lst" id="neisList"><div class="empty-note"></div></div></div>
-        <input type="file" id="neisFile" accept=".xlsx,.xls" multiple hidden></div>
+        <input type="file" id="neisFile" accept=".xlsx,.xls" multiple hidden>
         <div id="academicCalStatus" class="mini">향남고 2026 학사력</div>
         <a href="#" id="clearSettingsLink" class="mini danger">저장된 설정 지우기</a>
       </details>
@@ -826,7 +826,18 @@ document.querySelectorAll(".sem-btn").forEach(b => { b.classList.toggle("on", +b
 // ---------- 드래그 앤 드롭 공통 ----------
 function setupDropzone(zoneEl, inputEl, onFilesRaw) {
   (window.__dzRaw = window.__dzRaw || {})[zoneEl.id] = onFilesRaw;
-  const onFiles = fl => { try { csbKeepFiles(zoneEl.id, fl); } catch (e) {} return onFilesRaw(fl); };
+  const onFiles = async fl => {
+    let files = Array.from(fl || []);
+    // 나이스 과목별출결현황은 어느 칸에 올려도 나이스 칸으로
+    if (zoneEl.id !== "neisDropzone" && typeof sdtClassifyFile === "function" && window.__dzRaw && window.__dzRaw.neisDropzone) {
+      const neis = [];
+      for (const f of files) { try { if (await sdtClassifyFile(f) === "neisDropzone") neis.push(f); } catch (e) {} }
+      if (neis.length) { try { csbKeepFiles("neisDropzone", neis); } catch (e) {} window.__dzRaw.neisDropzone(neis); files = files.filter(f => !neis.includes(f)); }
+      if (!files.length) return;
+    }
+    try { csbKeepFiles(zoneEl.id, files); } catch (e) {}
+    return onFilesRaw(files);
+  };
   (window.__dz = window.__dz || {})[zoneEl.id] = onFiles;
   zoneEl.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".lst")) return; inputEl.click(); });
   ["dragenter","dragover"].forEach(evt => zoneEl.addEventListener(evt, (e) => {

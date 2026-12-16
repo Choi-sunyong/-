@@ -386,6 +386,7 @@ function loadSettings() {
 }
 function clearSettings() {
   try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  try { indexedDB.deleteDatabase("csb_files"); } catch (e) {}
 }
 
 // ---------- 시간표 (칸마다 반 이름 직접 입력 - 수강반 또는 홈룸반) ----------
@@ -823,7 +824,9 @@ function csbSetSem(n) {
 document.querySelectorAll(".sem-btn").forEach(b => { b.classList.toggle("on", +b.dataset.sem === CSB_SEM); b.addEventListener("click", () => csbSetSem(+b.dataset.sem)); });
 
 // ---------- 드래그 앤 드롭 공통 ----------
-function setupDropzone(zoneEl, inputEl, onFiles) {
+function setupDropzone(zoneEl, inputEl, onFilesRaw) {
+  (window.__dzRaw = window.__dzRaw || {})[zoneEl.id] = onFilesRaw;
+  const onFiles = fl => { try { csbKeepFiles(zoneEl.id, fl); } catch (e) {} return onFilesRaw(fl); };
   (window.__dz = window.__dz || {})[zoneEl.id] = onFiles;
   zoneEl.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".lst")) return; inputEl.click(); });
   ["dragenter","dragover"].forEach(evt => zoneEl.addEventListener(evt, (e) => {
@@ -1546,15 +1549,7 @@ async function fillPreventionTemplate(fileEntry, subjectName, targetStudents) {
 
   zip.file(sheetPath, sheetXml);
   const blob = await zip.generateAsync({ type: "blob" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const baseName = fileEntry.fileName.replace(/\.(xlsx|xls)$/i, "");
-  a.download = `채움_${baseName}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  csbOffer("예방지도 출석부 (2/3 미만·위험)", `${sheetName}_예방지도_출석부_위험학생.xlsx`, blob);
 
   return { ok: true, filled: n, overflow: 0, sheetName };
 }
@@ -2280,15 +2275,15 @@ function renderResult(subjectName, rows, notFound, skipped, unresolvedLabels, wi
       const sleep = ms => new Promise(r => setTimeout(r, ms));
       for (const pf of [...preventionFiles].sort((a, b) => (a.kind === "bc") - (b.kind === "bc"))) {
         const detected = detectTemplateRosterFile(pf);
-        const scoped = detected ? rows.filter(r => r.courseSection === detected.label) : rows;
-        if (scoped.length === 0) continue;
-        const targets = [...scoped].sort(sortByIdOrClass);
-        const res = await fillTemplateComplete(pf, liveSubjectName, detected ? detected.label : "", targets);
-        if (!res.ok) { summaries.push(`[${pf.fileName}] 실패: ${res.msg}`); continue; }
-        let line = `${detected ? `[${detected.label}] ` : ""}${targets.length}명 -> "${pf.fileName}"에 이름 채움`;
-        if (res.session) line += ` + 회차 ${res.session.filledDates}일 자동 채움`; if (res.presetFilled) line += ` + 기존 회차 O/X 대조 완료`;
-        summaries.push(line);
-        await sleep(400);
+        const secs = pf.kind === "bc" ? [""] : detected ? [detected.label] : [...new Set(rows.map(r => r.courseSection).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "ko", { numeric: true }));
+        for (const sec of (secs.length ? secs : [""])) {
+          const scoped = sec ? rows.filter(r => r.courseSection === sec) : rows;
+          if (scoped.length === 0) continue;
+          const targets = [...scoped].sort(sortByIdOrClass);
+          const res = await fillTemplateComplete(pf, liveSubjectName, sec, targets);
+          if (!res.ok) { summaries.push(`[${pf.fileName}] 실패: ${res.msg}`); continue; }
+          summaries.push(`${sec ? csbLabelName(sec) + " " : ""}${res.filled}명${res.session ? ` · 회차 ${res.session.filledDates}일` : ""}`);
+        }
       }
       if (summaries.length === 0) summaries.push("채울 수 있는 조합을 찾지 못했습니다.");
       alert(summaries.join("\n"));
@@ -3230,6 +3225,37 @@ function csbAutoLoad(force) {
   const f = window.csbTtFill;
   window.csbTtFill = function () { const r = f.apply(this, arguments); setTimeout(() => csbAutoLoad(), 0); return r; };
   csbTtFill = window.csbTtFill;
+})();
+
+// ===== 올린 파일 기억하기: 출결·예방/보충 출석부 양식·나이스 파일을 이 PC(IndexedDB)에 두고, 다시 열면 그대로 불러옴 =====
+const CSB_KEEP_ZONES = ["sheetDropzone", "preventionDropzone", "neisDropzone"];
+function csbKeepDb() {
+  return new Promise((res, rej) => { const q = indexedDB.open("csb_files", 1); q.onupgradeneeded = () => q.result.createObjectStore("f"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function csbKeepFiles(zone, fileList) {
+  if (!CSB_KEEP_ZONES.includes(zone)) return;
+  const files = Array.from(fileList || []); if (!files.length) return;
+  const db = await csbKeepDb(), tx = db.transaction("f", "readwrite");
+  files.forEach(f => tx.objectStore("f").put({ zone, name: f.name, blob: f, t: Date.now() }, zone + "|" + f.name));
+}
+async function csbKeepAll() {
+  const db = await csbKeepDb();
+  return new Promise(res => { const out = [], q = db.transaction("f").objectStore("f").openCursor(); q.onsuccess = () => { const c = q.result; if (c) { out.push({ key: c.key, ...c.value }); c.continue(); } else res(out); }; q.onerror = () => res(out); });
+}
+// 목록에서 지운 파일은 기억에서도 지움
+async function csbKeepSync() {
+  const stem = n => String(n || "").replace(/\.(xlsx|xls|csv)$/i, "");
+  const live = { sheetDropzone: sheets.map(x => stem(x.fileName)), preventionDropzone: preventionFiles.map(x => stem(x.fileName)), neisDropzone: neisFiles.map(x => stem(x.fileName)) };
+  const all = await csbKeepAll(), db = await csbKeepDb(), tx = db.transaction("f", "readwrite");
+  all.forEach(r => { if (!(live[r.zone] || []).some(n => n === stem(r.name) || n.startsWith(stem(r.name)))) tx.objectStore("f").delete(r.key); });
+}
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest(".group-del")) setTimeout(() => csbKeepSync().catch(() => {}), 300); }, true);
+(async function csbKeepRestore() {
+  try {
+    const all = await csbKeepAll(), by = {};
+    all.sort((a, b) => a.t - b.t).forEach(r => (by[r.zone] = by[r.zone] || []).push(new File([r.blob], r.name, { type: r.blob.type || "" })));
+    CSB_KEEP_ZONES.forEach(z => { if (by[z] && window.__dzRaw && window.__dzRaw[z]) window.__dzRaw[z](by[z]); });
+  } catch (e) {}
 })();
 </script>
 </body>

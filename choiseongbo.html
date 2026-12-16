@@ -1219,6 +1219,70 @@ function parsePreventionSheet(ws) {
   return { headerIdx, sessionStartCol, sessionEndCol, sessionCount, dates, hours, students };
 }
 
+// .xls(예전 엑셀) 출석부 양식 → xlsx 변환 (값·수식·병합·칸 너비·줄 높이·배경색 유지, 테두리·글꼴은 표 모양에 맞춰 다시 그림)
+async function csbXlsToXlsx(data) {
+  const wb = XLSX.read(data, { type: "array", cellStyles: true, cellFormula: true, cellNF: true, cellDates: false });
+  const esc = escapeXmlText, fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+  const reg = (arr, x) => { let i = arr.indexOf(x); if (i < 0) { arr.push(x); i = arr.length - 1; } return i; };
+  reg(fonts, '<font><sz val="10"/><name val="맑은 고딕"/></font>');
+  const styleOf = (sz, bold, rgb, bd, nf, wrap) => {
+    const f = reg(fonts, `<font>${bold ? "<b/>" : ""}<sz val="${sz}"/><name val="맑은 고딕"/></font>`);
+    const fi = rgb ? reg(fills, `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    const side = s => s ? `<${s[0]} style="${s[1]}"><color auto="1"/></${s[0]}>` : "";
+    const b = bd ? reg(borders, `<border>${["left", "right", "top", "bottom"].map((k, i) => bd[i] ? side([k, bd[i]]) : `<${k}/>`).join("")}<diagonal/></border>`) : 0;
+    return reg(xfs, `<xf numFmtId="${nf}" fontId="${f}" fillId="${fi}" borderId="${b}" xfId="0"${nf ? ' applyNumberFormat="1"' : ""} applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"${wrap ? ' wrapText="1"' : ""}/></xf>`);
+  };
+  const zip = new JSZip(), sheetsXml = [];
+  wb.SheetNames.forEach((sn, si) => {
+    const ws = wb.Sheets[sn], ref = XLSX.utils.decode_range(ws["!ref"] || "A1");
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
+    let h = findPreventionHeaderRow(rows);
+    let lastCol = ref.e.c, endRow = ref.e.r;
+    if (h >= 0) {
+      const hr = rows[h] || []; for (let c = hr.length - 1; c >= 0; c--) if (String(hr[c]).trim()) { lastCol = c; break; }
+      const e = rows.findIndex((r, i) => i > h && String(r[0] || "").trim() === "지도교사 확인"); if (e > 0) endRow = e;
+    }
+    const merges = ws["!merges"] || [], boxCols = new Set();
+    merges.forEach(m => { if (h >= 0 && m.e.r < h && m.s.r > 0) for (let c = m.s.c; c <= m.e.c; c++) boxCols.add(m.s.r + ":" + c); });
+    rows.forEach((r, ri) => { if (h >= 0 && ri > 0 && ri < h) r.forEach((v, c) => { if (/^(학급|지도교사)$/.test(String(v).trim())) for (let k = c; k <= c + 4; k++) boxCols.add(ri + ":" + k); }); });
+    let sd = "";
+    for (let r = 0; r <= ref.e.r; r++) {
+      const rh = (ws["!rows"] || [])[r];
+      let cells = "";
+      for (let c = 0; c <= Math.max(ref.e.c, lastCol); c++) {
+        const addr = XLSX.utils.encode_cell({ r, c }), cell = ws[addr];
+        const inTable = h >= 0 && r >= h && r <= endRow && c <= lastCol, inBox = boxCols.has(r + ":" + c);
+        const isHead = h >= 0 && r >= h && r < h + 4, isDateRow = h >= 0 && r === h + 2;
+        let st = 0;
+        if (inTable || inBox || r === 0 || (h < 0 && cell)) {
+          const bd = inTable || inBox || h < 0 ? [c === 0 && inTable ? "medium" : "thin", c === lastCol && inTable ? "medium" : "thin", (r === h || r === endRow) && inTable ? "medium" : "thin", (r === endRow || r === h + 3) && inTable ? "medium" : "thin"] : null;
+          const rgb = cell && cell.s && cell.s.patternType === "solid" && cell.s.fgColor && cell.s.fgColor.rgb && !/^(FFFFFF|000000)$/.test(cell.s.fgColor.rgb) ? cell.s.fgColor.rgb.slice(-6) : "";
+          const sz = r === 0 ? 13 : inBox ? 11 : isHead ? (r === h + 1 ? 8 : 10) : 9;
+          st = styleOf(sz, r === 0 || (isHead && c >= 4) || (inBox && /^(학급|지도교사)$/.test(String(cell && cell.v || "").trim())), rgb, r === 0 ? null : bd, isDateRow && cell && cell.t === "n" ? 164 : 0, isHead || (inTable && c >= 4));
+        }
+        if (!cell || (cell.v === undefined && !cell.f)) { if (st) cells += `<c r="${addr}" s="${st}"/>`; continue; }
+        const s = st ? ` s="${st}"` : "";
+        if (cell.f) cells += `<c r="${addr}"${s}><f>${esc(cell.f)}</f>${cell.t === "n" && Number.isFinite(cell.v) ? `<v>${cell.v}</v>` : ""}</c>`;
+        else if (cell.t === "n") cells += `<c r="${addr}"${s}><v>${cell.v}</v></c>`;
+        else if (cell.t === "b") cells += `<c r="${addr}"${s} t="b"><v>${cell.v ? 1 : 0}</v></c>`;
+        else cells += `<c r="${addr}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(String(cell.v).replace(/\r\n/g, "\n"))}</t></is></c>`;
+      }
+      sd += `<row r="${r + 1}"${rh && rh.hpt ? ` ht="${rh.hpt}" customHeight="1"` : ""}>${cells}</row>`;
+    }
+    const cols = (ws["!cols"] || []).map((c, i) => c && c.width ? `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>` : "").join("");
+    const mc = merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${XLSX.utils.encode_range(m)}"/>`).join("")}</mergeCells>` : "";
+    zip.file(`xl/worksheets/sheet${si + 1}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${XLSX.utils.encode_cell({ r: ref.e.r, c: Math.max(ref.e.c, lastCol) })}"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${sd}</sheetData>${mc}<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/></worksheet>`);
+    sheetsXml.push(sn);
+  });
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheetsXml.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetsXml.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`);
+  zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetsXml.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheetsXml.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="mm&quot;월&quot; dd&quot;일&quot;"/></numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  return await zip.generateAsync({ type: "uint8array" });
+}
+
+let csbLinked = {}; // 학생 이름 → 예방지도 시수 합 (예방지도 출석부를 채울 때 모임)
 function colToLetterXml(c) {
   let s = ""; c++;
   while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - m - 1) / 26); }
@@ -1670,6 +1734,14 @@ function presetDateToMD(raw) {
     });
   }
 
+  // 학생별 예방지도 시수 합 (보충지도 출석부 '예방지도 연계 시수'에 씀)
+  [...alreadyFilled, ...newlyFilled].forEach(sr => {
+    const rx = (getRowXml(sheetXml, sr.rowNum) || {}).xml || "";
+    let sum = 0;
+    for (let c = parsed.sessionStartCol; c < parsed.sessionEndCol; c++) { const v = parseFloat(getCellRawXmlValue(rx, colToLetterXml(c) + sr.rowNum)); if (Number.isFinite(v)) sum += v; }
+    csbLinked[sr.name] = Math.round(sum * 10) / 10;
+  });
+
   zip.file(sheetPath, sheetXml);
 
   // 워크북을 열 때 모든 수식(합계 등)을 강제로 재계산하도록 설정 - 안 하면 예전 캐시 값(0)이 그대로 보임
@@ -1749,19 +1821,20 @@ setupDropzone(document.getElementById("preventionDropzone"), document.getElement
   const errors = [];
   files.forEach(file => {
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
-        const data = new Uint8Array(evt.target.result);
-        const isXlsx = /\.xlsx$/i.test(file.name);
+        let data = new Uint8Array(evt.target.result), fname = file.name;
+        if (/\.xls$/i.test(fname)) { data = await csbXlsToXlsx(data); fname = fname.replace(/\.xls$/i, ".xlsx"); }
+        const isXlsx = /\.xlsx$/i.test(fname);
         const workbook = XLSX.read(data, { type: "array", cellDates: false });
         const matchingTabs = workbook.SheetNames.filter(sn => parsePreventionSheet(workbook.Sheets[sn]));
         const bcTabs = matchingTabs.length ? [] : workbook.SheetNames.filter(sn => csbBcParse(workbook.Sheets[sn]));
         if (bcTabs.length) {
-          preventionFiles.push({ fileName: file.name, rawData: data, isXlsx, workbook, kind: "bc" });
+          preventionFiles.push({ fileName: fname, rawData: data, isXlsx, workbook, kind: "bc" });
         } else if (matchingTabs.length === 0) {
           errors.push(`"${file.name}"은 예방지도 출석부 양식처럼 보이지 않습니다 (학년/반/번호/이름 헤더 구조를 못 찾음). 수강생 명단 파일을 잘못 올리신 건 아닌지 확인해 주세요.`);
         } else {
-          preventionFiles.push({ fileName: file.name, rawData: data, isXlsx, workbook });
+          preventionFiles.push({ fileName: fname, rawData: data, isXlsx, workbook });
         }
       } catch (err) {
         errors.push(`"${file.name}": ${err.message}`);
@@ -2044,10 +2117,10 @@ document.getElementById("computeBtn").addEventListener("click", () => {
     };
     (async () => {
       const summaries = [];
-      for (const pf of preventionFiles) {
+      for (const pf of [...preventionFiles].sort((a, b) => (a.kind === "bc") - (b.kind === "bc"))) {
         if (pf.kind === "bc") {
           const res = await csbBcFill(pf, subjectName, rows);
-          summaries.push(res.ok ? `보충지도 출석부 ${res.filled}명 채움` : `보충지도 출석부 실패 · ${res.msg}`);
+          summaries.push(res.ok ? `보충지도 출석부 확정 ${res.fail}명 · 예상 ${res.warn}명` : `보충지도 출석부 실패 · ${res.msg}`);
           continue;
         }
         const detected = detectTemplateRosterFile(pf);
@@ -2183,7 +2256,7 @@ function renderResult(subjectName, rows, notFound, skipped, unresolvedLabels, wi
       const liveSubjectName = document.getElementById("subjectName").value.trim() || "과목";
       const summaries = [];
       const sleep = ms => new Promise(r => setTimeout(r, ms));
-      for (const pf of preventionFiles) {
+      for (const pf of [...preventionFiles].sort((a, b) => (a.kind === "bc") - (b.kind === "bc"))) {
         const detected = detectTemplateRosterFile(pf);
         const scoped = detected ? rows.filter(r => r.courseSection === detected.label) : rows;
         if (scoped.length === 0) continue;
@@ -2826,6 +2899,11 @@ function csbRenderResult(rows) {
   src.querySelectorAll(".error-box").forEach(e => warns.appendChild(e));
   src.querySelectorAll(".result-note").forEach(e => warns.appendChild(e));
   src.querySelectorAll("button").forEach(btn => { if (/채우기/.test(btn.textContent)) { btn.removeAttribute("style"); btn.className = ""; acts.appendChild(btn); } });
+  if (fail.length + warn.length) {
+    const cp = document.createElement("button"); cp.textContent = "구글시트용 명단 복사";
+    cp.addEventListener("click", async () => { const n = await csbCopyForSheet(rows); cp.textContent = `복사됨 · ${n}명`; setTimeout(() => { cp.textContent = "구글시트용 명단 복사"; }, 2000); });
+    acts.appendChild(cp);
+  }
 }
 (function () {
   const f = window.renderResult; if (typeof f !== "function") return;
@@ -2938,7 +3016,7 @@ async function csbTtLoad(name) {
   if (saved) { el.value = saved; csbTtLoad(saved); }
 })();
 
-// ---------- 보충지도 출석부 (순번/학번/이름): 출석 2/3 미만 학생만 넣음 ----------
+// ---------- 보충지도 출석부 (순번/학번/이름): 2/3 미만 확정 + 예상(위험) 학생을 넣고, 예방지도 연계 시수·합계·이수여부까지 채움 ----------
 function csbBcParse(ws) {
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
   const h = rows.findIndex(r => String(r[0] || "").trim() === "순번" && String(r[1] || "").trim() === "학번" && String(r[2] || "").trim() === "이름");
@@ -2948,7 +3026,18 @@ function csbBcParse(ws) {
     if (!/^\d+$/.test(String(rows[r][0] || "").trim())) { if (slots.length) break; continue; }
     slots.push({ rowIdx: r, id: String(rows[r][1] || "").trim(), name: String(rows[r][2] || "").trim() });
   }
-  return slots.length ? { headerIdx: h, slots } : null;
+  const hr = rows[h].map(v => String(v || "").replace(/\s+/g, ""));
+  const sumCol = hr.findIndex(v => /^합계/.test(v)), passCol = hr.findIndex(v => /^이수여부/.test(v));
+  const linkCol = hr.findIndex(v => /연계시수/.test(v));
+  let need = null;
+  const pr = rows.findIndex(r => String(r[0] || "").replace(/\s+/g, "") === "보충지도계획");
+  if (pr >= 0) { const tc = rows[pr].findIndex(v => String(v || "").trim() === "총합"); const n = tc >= 0 ? Number(String((rows[pr + 1] || [])[tc] || "").trim()) : NaN; if (Number.isFinite(n) && n > 0) need = n; }
+  return slots.length ? { headerIdx: h, slots, sumCol, passCol, linkCol, need } : null;
+}
+function csbSetFormulaXml(rowXml, colLetter, rowNum, formula, isStr) {
+  const tmp = setCellValueXml(rowXml, colLetter, rowNum, 0, false);
+  const addr = colLetter + rowNum;
+  return tmp.replace(new RegExp(`<c r="${addr}"([^>]*?) t="n"><v>0</v></c>`), `<c r="${addr}"$1${isStr ? ' t="str"' : ""}><f>${escapeXmlText(formula)}</f></c>`);
 }
 async function csbBcFill(fileEntry, subjectName, rows) {
   if (!fileEntry.isXlsx) return { ok: false, msg: ".xls는 xlsx로 저장해서 올려 주세요" };
@@ -2958,7 +3047,7 @@ async function csbBcFill(fileEntry, subjectName, rows) {
   const parsed = csbBcParse(wb.Sheets[sheetName]);
   if (!parsed) return { ok: false, msg: `"${sheetName}" 탭 구조를 못 찾음` };
   const have = new Set(parsed.slots.filter(s => s.name).map(s => s.name));
-  const targets = (rows || []).filter(r => r.status === "확정 미달" && !have.has(r.name))
+  const targets = (rows || []).filter(r => (r.status === "확정 미달" || r.status === "위험") && !have.has(r.name))
     .sort((a, b) => String(a.studentId || "").localeCompare(String(b.studentId || "")) || a.name.localeCompare(b.name, "ko"));
   const blanks = parsed.slots.filter(s => !s.name);
   if (targets.length > blanks.length) return { ok: false, msg: `빈 줄 ${blanks.length}개, 대상 ${targets.length}명` };
@@ -2966,21 +3055,52 @@ async function csbBcFill(fileEntry, subjectName, rows) {
   const path = await getSheetXmlPath(zip, sheetName);
   if (!path) return { ok: false, msg: `"${sheetName}" 탭을 못 읽음` };
   let xml = await zip.file(path).async("string");
-  targets.forEach((t, i) => {
-    const rn = blanks[i].rowIdx + 1, info = getRowXml(xml, rn); if (!info) return;
+  const L = colToLetterXml, link = parsed.linkCol >= 0 ? L(parsed.linkCol) : "D";
+  const filledRows = parsed.slots.filter(s => s.name).map(s => ({ rn: s.rowIdx + 1, name: s.name, isNew: false }));
+  targets.forEach((t, i) => filledRows.push({ rn: blanks[i].rowIdx + 1, name: t.name, id: String(t.studentId || "").trim(), isNew: true }));
+  filledRows.forEach(fr => {
+    const rn = fr.rn, info = getRowXml(xml, rn); if (!info) return;
     let rx = info.xml;
-    const id = String(t.studentId || "").trim();
-    if (id) rx = setCellValueXml(rx, "B", rn, /^\d+$/.test(id) ? Number(id) : id, !/^\d+$/.test(id));
-    rx = setCellValueXml(rx, "C", rn, t.name, true);
+    if (fr.isNew) {
+      if (fr.id) rx = setCellValueXml(rx, "B", rn, /^\d+$/.test(fr.id) ? Number(fr.id) : fr.id, !/^\d+$/.test(fr.id));
+      rx = setCellValueXml(rx, "C", rn, fr.name, true);
+    }
+    if (Number.isFinite(csbLinked[fr.name])) rx = setCellValueXml(rx, link, rn, csbLinked[fr.name], false);
+    if (parsed.sumCol > 5) {
+      const sum = L(parsed.sumCol) + rn;
+      rx = csbSetFormulaXml(rx, L(parsed.sumCol), rn, `${link}${rn}+COUNTIF(F${rn}:${L(parsed.sumCol - 1)}${rn},"o")`, false);
+      if (parsed.passCol > parsed.sumCol && parsed.need) rx = csbSetFormulaXml(rx, L(parsed.passCol), rn, `IF(${sum}>=${parsed.need},"이수","미이수")`, true);
+    }
     xml = xml.slice(0, info.index) + rx + xml.slice(info.index + info.length);
   });
   zip.file(path, xml);
+  try {
+    let wx = await zip.file("xl/workbook.xml").async("string");
+    if (/fullCalcOnLoad=/.test(wx)) wx = wx.replace(/fullCalcOnLoad="[^"]*"/, 'fullCalcOnLoad="1"');
+    else if (/<calcPr\b[^>]*\/>/.test(wx)) wx = wx.replace(/<calcPr\b([^>]*)\/>/, '<calcPr$1 fullCalcOnLoad="1"/>');
+    else wx = wx.replace("</workbook>", '<calcPr fullCalcOnLoad="1"/></workbook>');
+    zip.file("xl/workbook.xml", wx);
+  } catch (e) {}
   const blob = await zip.generateAsync({ type: "blob" });
   const url = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = url; a.download = `채움_${fileEntry.fileName.replace(/\.(xlsx|xls)$/i, "")}.xlsx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  return { ok: true, filled: targets.length, sheetName };
+  const fail = targets.filter(t => t.status === "확정 미달").length;
+  return { ok: true, filled: targets.length, fail, warn: targets.length - fail, sheetName };
+}
+// 연구부 구글시트(과목명 · 담당교사 · 대상학생 학번, 이름 · 보충지도 기간 · 비고)에 붙여 넣을 한 줄 복사
+async function csbCopyForSheet(rows) {
+  const subj = (document.getElementById("subjectName") || {}).value || "";
+  const teacher = ((document.getElementById("csbTeacher") || {}).value || "").trim();
+  const sid = r => String(r.studentId || "").trim();
+  const by = st => rows.filter(r => r.status === st).sort((a, b) => sid(a).localeCompare(sid(b)) || a.name.localeCompare(b.name, "ko"));
+  const fail = by("확정 미달"), warn = by("위험");
+  const fmt = r => (sid(r) ? sid(r) + " " : "") + r.name;
+  const text = [subj.trim(), teacher, [...fail, ...warn].map(fmt).join(", "), "", warn.length ? "예상: " + warn.map(fmt).join(", ") : ""].join("\t");
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  return fail.length + warn.length;
 }
 // ===== 최순용(싯다르타 로그인 상태): 수강생 명단은 싯다르타 교과 반에서, 학급출결현황은 연결된 구글 시트에서 바로 가져옴 =====
 const CSB_ME = "최순용";

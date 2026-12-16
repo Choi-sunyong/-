@@ -888,8 +888,11 @@ function parseSheet(rows, fileName) {
   // '번호' 칸이 비어 있거나 '성명'이 요일 줄이 아니라 날짜 줄에 있는 반(예: 2-3)
   if (headerIdx === -1) {
     const cl = (r, c) => String(((rows[r] || [])[c]) || "").trim(), isDow = t => /^[월화수목금토일]$/.test(t), isNum = t => /^\d+$/.test(t);
+    const isNm = t => t === "성명" || t === "이름";
+    // '성명'이 셋째 칸에 있으면(앞에 칸이 하나 더 있는 반) 한 칸씩 당겨서 읽음
+    if (!rows.some((r, i) => i < 15 && isNm(cl(i, 1))) && rows.some((r, i) => i < 15 && isNm(cl(i, 2)))) rows = rows.map(r => (r || []).slice(1));
     for (let i = 0; i < rows.length; i++) {
-      if (cl(i, 1) !== "성명" || !(cl(i, 0) === "번호" || cl(i, 0) === "")) continue;
+      if (!isNm(cl(i, 1))) continue;
       if (isDow(cl(i, 2)) && isNum(cl(i + 1, 2))) { headerIdx = i; break; }
       if (isNum(cl(i, 2)) && i > 0 && isDow(cl(i - 1, 2))) { headerIdx = i - 1; break; }
     }
@@ -1146,7 +1149,7 @@ setupDropzone(document.getElementById("sheetDropzone"), document.getElementById(
               const sheet = parseSheet(rows, `${file.name} - ${sheetName}`);
               sheets.push(sheet);
               anyParsed = true;
-            } catch (err) { /* 요약 탭 등은 조용히 건너뜀 */ }
+            } catch (err) { if (/\d\s*-\s*\d+/.test(sheetName)) addError(errorBox, `${sheetName}: ${err.message}`); /* 요약 탭 등은 조용히 건너뜀 */ }
           });
           if (!anyParsed) addError(errorBox, `${file.name}: 출결 형식으로 인식되는 탭이 없음`);
         } catch (err) {
@@ -3149,6 +3152,8 @@ function csbMeToken() {
   try { const t = JSON.parse(localStorage.getItem("sb-uxycuvpzsyfvsbwnrexv-auth-token") || "null"); return t && t.access_token || ""; } catch (e) { return ""; }
 }
 function csbIsMe() { return ((document.getElementById("csbTeacher") || {}).value || "").trim() === CSB_ME && !!csbMeToken(); }
+// 싯다르타에 로그인돼 있으면 선생님 이름이 달라도 2학년부 출결 시트는 바로 불러옴(수강생 명단은 최순용만)
+function csbCanAuto() { const P = window.parent; return !!csbMeToken() && !!P && P !== window && typeof P.attGasCfg === "function"; }
 function csbAutoBusy(id, on) {
   const up = document.querySelector("#" + id + " .up"); if (!up) return;
   if (!up.dataset.t) up.dataset.t = up.textContent;
@@ -3209,13 +3214,13 @@ async function csbAutoSheets() {
   if (fails.length) { const eb = document.createElement("div"); eb.className = "error-box"; eb.textContent = `못 불러옴 ${fails.length}`; eb.title = fails.join("\n"); document.getElementById("errorBox").appendChild(eb); }
 }
 function csbAutoLoad(force) {
-  if (!csbIsMe()) return Promise.resolve();
+  if (!csbCanAuto()) return Promise.resolve();
   const key = (document.getElementById("subjectName") || {}).value + "|" + csbLabels().join(",") + "|" + CSB_SEM;
   if (csbAutoP && csbAutoKey === key && !force) return csbAutoP;
   csbAutoKey = key;
   csbAutoBusy("rosterDropzone", true); csbAutoBusy("sheetDropzone", true);
   csbAutoP = (async () => {
-    try { if ((document.body.dataset.kind || "common") === "elective") await csbAutoRoster(); } catch (e) { addError(document.getElementById("errorBox"), e.message || String(e)); }
+    try { if ((document.body.dataset.kind || "common") === "elective" && csbIsMe()) await csbAutoRoster(); } catch (e) { addError(document.getElementById("errorBox"), e.message || String(e)); }
     csbAutoBusy("rosterDropzone", false);
     try { await csbAutoSheets(); } catch (e) { addError(document.getElementById("errorBox"), e.message || String(e)); }
     csbAutoBusy("sheetDropzone", false);
@@ -3226,7 +3231,7 @@ function csbAutoLoad(force) {
 (function () {
   const btn = document.getElementById("computeBtn");
   btn.addEventListener("click", async e => {
-    if (btn.dataset.csbGo === "1" || !csbIsMe()) return;
+    if (btn.dataset.csbGo === "1" || !csbCanAuto()) return;
     e.stopImmediatePropagation(); e.preventDefault();
     await csbAutoLoad();
     try { csbAliasSheets(); } catch (e2) {}

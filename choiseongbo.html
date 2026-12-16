@@ -2131,6 +2131,7 @@ document.getElementById("computeBtn").addEventListener("click", () => {
     });
   });
 
+  try { csbApplyNeis(rows, subjectName); } catch (e) { console.error(e); }
   renderResult(subjectName, rows, notFound, skipped, unresolvedLabels, [...withdrawnAuto]);
   triggerRanking();
 
@@ -3327,6 +3328,25 @@ function csbAliasSheets() {
   }));
 }
 document.getElementById("computeBtn").addEventListener("click", () => { try { csbAliasSheets(); } catch (e) {} }, true);
+
+// ===== 나이스 과목별출결현황을 올렸으면: 그 학생의 수업시수·출석시수·이수기준(마이너스면 위험)을 나이스 숫자로 씀 =====
+function csbApplyNeis(rows, subjectName) {
+  const all = (typeof neisFiles !== "undefined" ? neisFiles : []).flatMap(nf => nf.students || []);
+  if (!all.length) return;
+  const subs = [...new Set(all.map(s => s.subject).filter(Boolean))];
+  const sn = String(subjectName || "").replace(/\s/g, "");
+  const subOk = s => subs.length <= 1 || !s.subject || (sn && (s.subject.replace(/\s/g, "").includes(sn) || sn.includes(s.subject.replace(/\s/g, ""))));
+  rows.forEach(r => {
+    const id = String(r.studentId || ""), m = /^(\d)(\d{2})(\d{2})$/.exec(id);
+    const hits = all.filter(s => subOk(s) && (m ? Number(s.grade) === Number(m[1]) && Number(s.ban) === Number(m[2]) && Number(s.no) === Number(m[3]) : s.name === r.name));
+    if (hits.length !== 1) return;
+    const n = hits[0];
+    r.neis = n;
+    r.totalSessions = n.current; r.attended = n.attended; r.missed = n.current - n.attended;
+    r.rate = n.current > 0 ? n.attended / n.current : 1;
+    r.status = n.status;
+  });
+}
 </script>
 </body>
 </html>

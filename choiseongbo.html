@@ -3175,6 +3175,13 @@ async function csbAutoRoster() {
   });
   renderRosterList();
 }
+async function csbGradeSheets() {
+  try {
+    const tok = csbMeToken(); if (!tok) return {};
+    const r = await fetch(CSB_SB_URL + "/rest/v1/app_kv?select=value&key=eq.csb_grade_sheets", { headers: { apikey: CSB_SB_KEY, Authorization: "Bearer " + tok } });
+    const d = r.ok ? await r.json() : []; return (d[0] && d[0].value) || {};
+  } catch (e) { return {}; }
+}
 async function csbAutoSheets() {
   const P = window.parent;
   if (!P || P === window || typeof P.attGasCfg !== "function" || typeof P.attGasLoad !== "function") return;
@@ -3192,12 +3199,27 @@ async function csbAutoSheets() {
   const tabOf = gb => /\d\s*-\s*\d+/.test(cfg.tab || "") ? String(cfg.tab).replace(/\d\s*-\s*\d+/, gb) : gb;
   const got = [], fails = [];
   document.querySelectorAll("#errorBox .error-box[title]").forEach(e => e.remove());
+  // 다른 학년 출결 시트(달마다 따로인 스프레드시트): 싯다르타 설정 app_kv 'csb_grade_sheets' = { "1": { "8": 시트ID, ... } }
+  const gradeSids = await csbGradeSheets();
+  const cm = typeof P.cmCfg === "function" ? P.cmCfg() : {};
+  const gUrl = cm.url && cm.key ? cm.url : cfg.url, gKey = cm.url && cm.key ? cm.key : cfg.key;
+  const tabCache = {};
+  const gradeTab = async (sid, gb) => {
+    if (!tabCache[sid]) tabCache[sid] = fetch(gUrl, { method: "POST", body: JSON.stringify({ key: gKey, sid, action: "tabs" }) }).then(r => r.json()).then(d => d.tabs || []).catch(() => []);
+    const [g, b] = gb.split("-"), tabs = await tabCache[sid];
+    return tabs.find(t => new RegExp(`^\\s*${g}\\s*-\\s*${b}\\s*$`).test(t)) || tabs.find(t => new RegExp(`${g}\\s*학년\\s*${b}\\s*반`).test(t)) || tabs.find(t => new RegExp(`(^|\\D)${b}\\s*반`).test(t)) || gb;
+  };
   let i = 0;
   const run = async () => {
     while (i < jobs.length) {
       const j = jobs[i++];
       try {
-        const rows = await P.attGasLoad(Object.assign({}, cfg, { tab: tabOf(j.gb) }), j.m);
+        const gs = gradeSids[j.gb.split("-")[0]];
+        let rows;
+        if (gs) {
+          const sid = gs[String(j.m)]; if (!sid) throw new Error("시트 없음");
+          rows = await P.attGasLoad({ url: gUrl, key: gKey, sid, tab: await gradeTab(sid, j.gb), fromCm: true }, j.m);
+        } else rows = await P.attGasLoad(Object.assign({}, cfg, { tab: tabOf(j.gb) }), j.m);
         const sh = parseSheet((rows || []).map(r => (r || []).map(c => c == null ? "" : String(c))), `(${j.m}월) ${j.gb}`);
         const top = rows.slice(0, 6).map(r => r.join(" ")).join(" "), tm = /\((\d{1,2})\s*월\)/.exec(top);
         if (tm && Number(tm[1]) !== j.m) throw new Error("월 다름");

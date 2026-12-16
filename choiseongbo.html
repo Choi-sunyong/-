@@ -3274,13 +3274,20 @@ function csbNameKeys(n) {
   const ks = [nm(raw), nm(raw.replace(/[(（\[].*?[)）\]]/g, "")), ...[...raw.matchAll(/[(（\[](.*?)[)）\]]/g)].map(m => nm(m[1]))];
   return [...new Set(ks)].filter(k => k.length >= 2);
 }
+// 싯다르타 이름 → 출결 시트·나이스에 적힌 로마자 이름
+const CSB_NAME_ALIAS = { "최일리야": "TSKHE ILIYA ANDREEVICH", "김안겔리나": "KIM ANGELINA", "김키릴": "KIM KIRILL OLEGOVICH" };
 function csbAliasSheets() {
   const names = new Set(), map = {};
   rosterFiles.forEach(f => (f.names || []).forEach(n => names.add(n)));
-  names.forEach(n => csbNameKeys(n).forEach(k => { if (!(k in map)) map[k] = n; else if (map[k] !== n) map[k] = null; }));
+  const keysOf = n => csbNameKeys(n).concat(CSB_NAME_ALIAS[n] ? csbNameKeys(CSB_NAME_ALIAS[n]) : []);
+  names.forEach(n => keysOf(n).forEach(k => { if (!(k in map)) map[k] = n; else if (map[k] !== n) map[k] = null; }));
+  const latin = Object.keys(map).filter(k => map[k] && /^[A-Z]{6,}$/.test(k));
   sheets.forEach(sh => sh.students.forEach(st => {
     if (names.has(st.name)) return;
-    const hit = csbNameKeys(st.name).map(k => map[k]).find(Boolean);
+    const ks = csbNameKeys(st.name);
+    let hit = ks.map(k => map[k]).find(Boolean);
+    // 로마자 이름은 앞부분만 적혀 있어도(예: TSKHE ILIYA) 맞춤
+    if (!hit) { const k2 = latin.find(k => ks.some(x => x.length >= 6 && /^[A-Z]+$/.test(x) && (k.startsWith(x) || x.startsWith(k)))); if (k2) hit = map[k2]; }
     if (hit) st.name = hit;
   }));
 }

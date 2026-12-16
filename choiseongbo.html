@@ -3218,7 +3218,14 @@ async function csbAutoSheets() {
         let rows;
         if (gs) {
           const sid = gs[String(j.m)]; if (!sid) throw new Error("시트 없음");
-          rows = await P.attGasLoad({ url: gUrl, key: gKey, sid, tab: await gradeTab(sid, j.gb), fromCm: true }, j.m);
+          const tab = await gradeTab(sid, j.gb);
+          try { rows = await P.attGasLoad({ url: gUrl, key: gKey, sid, tab, fromCm: true }, j.m); }
+          catch (e1) {
+            // 연결 스크립트가 머리칸을 못 찾는 모양(번호 칸 없음 등)이면 시트 값을 그대로 받아 계산기가 직접 읽음
+            const ak = localStorage.getItem("gsheetApiKey") || "";
+            if (!ak || typeof P.fetchGSheetValues !== "function") throw e1;
+            try { rows = await P.fetchGSheetValues(ak, sid, tab); } catch (e2) { throw e1; }
+          }
         } else rows = await P.attGasLoad(Object.assign({}, cfg, { tab: tabOf(j.gb) }), j.m);
         const sh = parseSheet((rows || []).map(r => (r || []).map(c => c == null ? "" : String(c))), `(${j.m}월) ${j.gb}`);
         const top = rows.slice(0, 6).map(r => r.join(" ")).join(" "), tm = /\((\d{1,2})\s*월\)/.exec(top);

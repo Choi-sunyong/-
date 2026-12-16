@@ -2907,6 +2907,12 @@ function csbNeedsRender() {
 })();
 // ===== 결과: 오른쪽 한 화면 — 2/3 미만 · 위험 · 전원 출석한 날 + 학생 표 =====
 function csbLabelName(l) { return /^\d{3}$/.test(l) ? l[0] + "-" + Number(l.slice(1)) : (/반$/.test(l) ? l : l + "반"); }
+// 학기 끝까지 몇 번 더 빠져도 2/3를 지키는지 (0이면 한 번만 더 빠져도 최성보 대상, 음수면 이미 대상 확정)
+function csbAllowText(r) {
+  const a = r.projection && Number.isFinite(r.projection.remainingAllowance) ? r.projection.remainingAllowance : null;
+  if (a === null) return "";
+  return a < 0 ? `<b style="color:#b3261e">${-a}회 초과</b>` : `${a}회`;
+}
 function csbRenderResult(rows) {
   const esc = escapeXmlText, id = r => formatStudentTag(r);
   const fail = rows.filter(r => r.status === "확정 미달"), warn = rows.filter(r => r.status === "위험");
@@ -2928,11 +2934,11 @@ function csbRenderResult(rows) {
   // 학생 표
   const sorted = [...rows].sort((a, b) => ((a.rate || 0) - (b.rate || 0)) || id(a).localeCompare(id(b), "ko", { numeric: true }));
   const multi = new Set(rows.map(r => r.courseSection).filter(Boolean)).size > 1;
-  document.getElementById("csbTbl").innerHTML = rows.length ? `<table><thead><tr>${multi ? "<th>반</th>" : ""}<th>학번</th><th>이름</th><th>출석</th><th>출석률</th></tr></thead><tbody>${sorted.map(r => {
+  document.getElementById("csbTbl").innerHTML = rows.length ? `<table><thead><tr>${multi ? "<th>반</th>" : ""}<th>학번</th><th>이름</th><th>출석</th><th>출석률</th><th>여유</th></tr></thead><tbody>${sorted.map(r => {
     const cls = r.status === "확정 미달" ? "fail" : r.status === "위험" ? "warn" : "";
     const pct = Math.round((r.rate || 0) * 1000) / 10;
     const sid = id(r).replace(/^.* · /, "").replace(new RegExp("\\s*" + r.name + "$"), "");
-    return `<tr class="${cls}" title="${esc((r.missedDetail || []).join("\n"))}">${multi ? `<td>${esc(r.courseSection || "")}</td>` : ""}<td>${esc(sid)}</td><td><b>${esc(r.name)}</b></td><td>${r.attended}/${r.totalSessions}</td><td><span class="bar"><i style="width:${Math.min(100, pct)}%"></i></span>${pct}%</td></tr>`;
+    return `<tr class="${cls}" title="${esc((r.missedDetail || []).join("\n"))}">${multi ? `<td>${esc(r.courseSection || "")}</td>` : ""}<td>${esc(sid)}</td><td><b>${esc(r.name)}</b></td><td>${r.attended}/${r.totalSessions}</td><td><span class="bar"><i style="width:${Math.min(100, pct)}%"></i></span>${pct}%</td><td>${csbAllowText(r)}</td></tr>`;
   }).join("")}</tbody></table>` : `<div class="empty-big">학생 없음</div>`;
   // 원래 결과 화면의 경고·출석부 채우기 버튼을 오른쪽으로 옮김
   const src = document.getElementById("resultArea");
@@ -3358,6 +3364,8 @@ function csbApplyNeis(rows, subjectName) {
     r.totalSessions = n.current; r.attended = n.attended; r.missed = n.current - n.attended;
     r.rate = n.current > 0 ? n.attended / n.current : 1;
     r.status = n.status;
+    const tm = /^(\d+)(?:\((\d+)\))?/.exec(String(n.total || "")), credit = tm ? Number(tm[2] || tm[1]) : 0;
+    if (credit) { r.totalPlanned = credit; r.projection = { remainingAllowance: credit - Math.ceil(credit * 2 / 3) - (n.current - n.attended) }; }
   });
 }
 </script>

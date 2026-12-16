@@ -2132,8 +2132,9 @@ document.getElementById("computeBtn").addEventListener("click", () => {
 
     // 위험(예상): 나이스 '이수기준 충족 여부'처럼, 지금까지 출석이 학기 전체 수업의 2/3에 아직 못 미치면(마이너스) 예상 대상
     const needAttend = totalPlanned ? Math.ceil(totalPlanned * 2 / 3) : 0;
-    const status = rate < 2/3 ? "확정 미달" :
-      ((projection && (projection.status === "확정" || projection.status === "경고")) || (needAttend && attended < needAttend) ? "위험" : "정상");
+    // 남은 수업을 다 나와도 2/3를 못 채우면(여유가 마이너스) 최성보 대상 확정
+    const status = rate < 2/3 || (projection && projection.status === "확정") ? "확정 미달" :
+      ((projection && projection.status === "경고") || (needAttend && attended < needAttend) ? "위험" : "정상");
 
     rows.push({
       name, courseSection, classLabel: info.classLabel || "", no: info.no || "",
@@ -3365,7 +3366,10 @@ function csbApplyNeis(rows, subjectName) {
     r.rate = n.current > 0 ? n.attended / n.current : 1;
     r.status = n.status;
     const tm = /^(\d+)(?:\((\d+)\))?/.exec(String(n.total || "")), credit = tm ? Number(tm[2] || tm[1]) : 0;
-    if (credit) { r.totalPlanned = credit; r.projection = { remainingAllowance: credit - Math.ceil(credit * 2 / 3) - (n.current - n.attended) }; }
+    if (credit) {
+      r.totalPlanned = credit; r.projection = { remainingAllowance: credit - Math.ceil(credit * 2 / 3) - (n.current - n.attended) };
+      if (r.projection.remainingAllowance < 0) r.status = "확정 미달";
+    }
   });
 }
 </script>

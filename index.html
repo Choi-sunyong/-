@@ -16700,7 +16700,7 @@ const sdCheckedTyped=new Set();
 async function sdCheckTyped(v,repaint){
   v=String(v||'').trim();if(!v||sdCheckedTyped.has(v))return;sdCheckedTyped.add(v);if(sdCheckedTyped.size>200)sdCheckedTyped.clear();
   const e0=sdSpellErr;const blocks=await sdSpellFetch(v);let n=sdSpellErr!==e0?1:0;if(sdSpellErr)sdCheckedTyped.delete(v);
-  (blocks||[]).forEach(b=>{if(b.origin&&b.revised&&b.origin!==b.revised&&sdSpellHints[b.origin]!==b.revised){sdSpellHints[b.origin]=b.revised;n++;}});
+  (blocks||[]).forEach(b=>{if(sdSpellSkip(b))return;if(b.origin&&b.revised&&b.origin!==b.revised&&sdSpellHints[b.origin]!==b.revised){sdSpellHints[b.origin]=b.revised;n++;}});
   if(n)repaint();
 }
 function sdHlAttach(id){
@@ -18427,7 +18427,7 @@ async function sdSpellFetch(text){
 // 받은 교정을 글에 넣음. 검사한 뒤에 글이 조금 바뀌었어도, 원래 표현이 남아 있는 곳만 고침
 // 선생님이 아니라고 한 제안은 빼고 보여 줌: '에 대한', '에 관한'은 번역투가 아님. 보조용언 띄어쓰기('토론해 본')는 원칙이라 붙이라는 제안도 뺌
 function sdSpellSkip(b){const o=String(b?.origin||'').trim(),r=String(b?.revised||'').trim();
-  if(/^(에 ?(대한|관한|대해|관해|대하여|관하여))$/.test(o))return true;
+  if(/^(에\s?(대한|관한|대해|관해|대하여|관하여))$/.test(o))return true;
   if(o.replace(/\s/g,'')===r.replace(/\s/g,'')&&/[어아여해]\s(본|보|볼|봄|봤|보았|준|주|줄|줌|둔|두|놓|놨|낸|내)/.test(o)&&!/[어아여해]\s/.test(r))return true;
   return false;}
 function sdSpellApply(text,blocks,hintsOut){
@@ -19237,10 +19237,11 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
     r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
       method:'POST',
       headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
-      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192}})
+      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192,...(window.sdGemNoThink?{}:{thinkingConfig:{thinkingLevel:'low'}})}}) // 생기부 글은 지시 따르기라 깊은 생각이 필요 없음: 낮추면 훨씬 빠름(2026-12-17)
     });
     if(r.ok)break;
     const e=await r.json().catch(()=>({}));const msg=e?.error?.message||'';
+    if(r.status===400&&/thinking/i.test(msg)&&!window.sdGemNoThink){window.sdGemNoThink=true;k--;continue;} // 생각 수준을 못 받는 모델이면 빼고 다시
     const busy=[429,500,503].includes(r.status)||/high demand|overloaded|unavailable|try again/i.test(msg);
     if(busy&&k<1){await new Promise(z=>setTimeout(z,1200+Math.random()*800));continue;}
     // 두 번째도 바쁘면 기다리지 않고 Claude로 바로 넘김(오래 걸리던 문제, 2026-12-17)

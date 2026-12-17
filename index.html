@@ -21533,8 +21533,7 @@ function openExportModal(){
     <div class="ex-row" id="exportSubjectWrap" style="display:none;"><span class="ex-lb">과목</span><div id="exportSubjectBtns" class="ex-seg"></div></div>
     <div class="ex-foot">
       <button class="ct2-btn" onclick="closeModal()">닫기</button>
-      <button class="ct2-btn" onclick="runExport()">${recIc('down',15)}텍스트 받기</button>
-      <button class="ct2-btn primary" onclick="openNeisExcelUpload()">${recIc('down',15)}나이스 엑셀 받기</button>
+      <button class="ct2-btn primary" onclick="neisExcelExport()">${recIc('down',15)}나이스 엑셀 받기</button>
     </div>
   </div>`;
   (document.getElementById('app')||document.body).appendChild(d);
@@ -21643,82 +21642,89 @@ async function neisXlsxPatch(buf,fills){
   zip.file(path,xml);
   return await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
 }
+// 나이스 특기사항 양식은 반마다 처음 한 번만 고르면 기억해 두고, 다음부터는 바로 채워서 받음 (2026-12-17)
+function neisExcelExport(){
+  let t=null;try{t=JSON.parse(localStorage.getItem('sdtNeisTpl:'+exportNeisClass)||'null');}catch(e){}
+  if(t&&t.b64){const bin=atob(t.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);neisFillTpl(u.buffer,t.name,false);return;}
+  openNeisExcelUpload();
+}
 function openNeisExcelUpload(){
   const inp=document.createElement('input');
   inp.type='file';inp.accept='.xlsx';
   inp.onchange=e=>{
     const file=e.target.files[0];if(!file)return;
     const reader=new FileReader();
-    reader.onload=async evt=>{
-      try{
-        const wb=XLSX.read(evt.target.result,{type:'array'});
-        const sheetName=wb.SheetNames[0];
-        const ws=wb.Sheets[sheetName];
-        const range=XLSX.utils.decode_range(ws['!ref']);
-        let colName=-1,colContent=-1,neisColArea=-1,neisColClub=-1,neisColGr=-1,neisColBan=-1,neisColNo=-1;
-        for(let c=range.s.c;c<=range.e.c;c++){
-          const cell=ws[XLSX.utils.encode_cell({r:range.s.r,c})];
-          const v=cell?String(cell.v||''):'';const vn=v.replace(/\s/g,'');
-          if(v.includes('성명'))colName=c;
-          if(v.includes('세부능력')||vn.includes('세부능력및특기사항')||vn==='특기사항')colContent=c;
-          if(vn==='영역구분')neisColArea=c;
-          if(vn.includes('부서명'))neisColClub=c;
-          if(vn==='학년')neisColGr=c;if(vn==='반')neisColBan=c;if(vn==='번호')neisColNo=c;
-        }
-        // 창체 특기사항 파일(영역 구분 = 동아리활동_특기사항 등)이면 그 탭·그 동아리 반으로 맞춤 (2026-12-08)
-        const neisCv=(r,c)=>{if(c<0)return '';const x=ws[XLSX.utils.encode_cell({r,c})];return x?String(x.v||'').trim():'';};
-        const neisArea=neisCv(range.s.r+1,neisColArea);
-        if(neisArea){const t=neisArea.includes('동아리')?'dongari':neisArea.includes('자율')?'jayul':neisArea.includes('진로')?'jinro':null;if(t)exportTab=t;}
-        const neisClub=neisCv(range.s.r+1,neisColClub);
-        if(neisClub&&classes.some(c=>c.name===neisClub))exportNeisClass=neisClub;
-        if(colName<0||colContent<0){
-          alert('엑셀에서 "성명" 또는 "특기사항" 열을 찾지 못했어요. 나이스에서 받은 원본 엑셀 파일 그대로 올려주세요.');
-          return;
-        }
-        if(!exportNeisClass){alert('업로드할 파일이 어느 반인지 선택해주세요.');return;}
-        const targetClass=classes.find(c=>c.name===exportNeisClass);
-        if(!targetClass){alert('선택한 반을 찾을 수 없어요.');return;}
-        const nameMap={};
-        const altMap={};const neisNoMap={};
-        targetClass.students.forEach(s=>{
-          const txt=getExportText(s,exportTab);
-          if(!txt)return;
-          nameMap[s.name]=txt;if(s.number)neisNoMap[String(s.number)]=txt;
-          const alt=buildAltRomanName(s.name);
-          if(alt)altMap[alt]=txt;
-        });
-        let filled=0;const missing=[];const neisFills={};
-        for(let r=range.s.r+1;r<=range.e.r;r++){
-          const nameCell=ws[XLSX.utils.encode_cell({r,c:colName})];
-          const name=nameCell?String(nameCell.v||'').trim():'';
-          if(!name)continue;
-          const neisNo=neisColGr>=0&&neisColBan>=0&&neisColNo>=0?String(+neisCv(r,neisColGr)*10000+(+neisCv(r,neisColBan))*100+(+neisCv(r,neisColNo))):'';
-          let txt=(neisNo&&neisNoMap[neisNo])||nameMap[name];
-          if(!txt){
-            const norm=name.replace(/\s+/g,'').toLowerCase();
-            txt=altMap[norm];
-          }
-          const addr=XLSX.utils.encode_cell({r,c:colContent});
-          if(txt){neisFills[addr]=txt;filled++;}
-          else missing.push(name);
-        }
-        const out=await neisXlsxPatch(evt.target.result,neisFills);
-        const sizeKB=Math.round(out.byteLength/1024);
-        const sizeWarn=sizeKB>=48?`\n\n파일 크기가 ${sizeKB}KB로 나이스 업로드 제한(50KB)에 근접했어요. 업로드가 안 되면 반을 나눠서 다시 시도해주세요.`:'';
-        const blob=new Blob([out],{type:'application/octet-stream'});
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(blob);
-        a.download=file.name.replace(/\.xlsx$/i,'')+'_작성완료.xlsx';
-        a.click();
-        alert(`${filled}명 채웠습니다.${missing.length?`\n\n못 찾은 학생(${missing.length}명): ${missing.join(', ')}`:''}\n\n다운로드된 파일을 나이스 "엑셀업로드" 버튼으로 그대로 올리시면 됩니다.${sizeWarn}`);
-        closeModal();
-      }catch(err){
-        alert('엑셀 파일을 처리하는 중 오류가 났어요: '+err.message);
-      }
-    };
+    reader.onload=evt=>neisFillTpl(evt.target.result,file.name,true);
     reader.readAsArrayBuffer(file);
   };
   inp.click();
+}
+async function neisFillTpl(buf,fname,isNew){
+  try{
+    const wb=XLSX.read(buf,{type:'array'});
+    const sheetName=wb.SheetNames[0];
+    const ws=wb.Sheets[sheetName];
+    const range=XLSX.utils.decode_range(ws['!ref']);
+    let colName=-1,colContent=-1,neisColArea=-1,neisColClub=-1,neisColGr=-1,neisColBan=-1,neisColNo=-1;
+    for(let c=range.s.c;c<=range.e.c;c++){
+      const cell=ws[XLSX.utils.encode_cell({r:range.s.r,c})];
+      const v=cell?String(cell.v||''):'';const vn=v.replace(/\s/g,'');
+      if(v.includes('성명'))colName=c;
+      if(v.includes('세부능력')||vn.includes('세부능력및특기사항')||vn==='특기사항')colContent=c;
+      if(vn==='영역구분')neisColArea=c;
+      if(vn.includes('부서명'))neisColClub=c;
+      if(vn==='학년')neisColGr=c;if(vn==='반')neisColBan=c;if(vn==='번호')neisColNo=c;
+    }
+    // 창체 특기사항 파일(영역 구분 = 동아리활동_특기사항 등)이면 그 탭·그 동아리 반으로 맞춤 (2026-12-08)
+    const neisCv=(r,c)=>{if(c<0)return '';const x=ws[XLSX.utils.encode_cell({r,c})];return x?String(x.v||'').trim():'';};
+    const neisArea=neisCv(range.s.r+1,neisColArea);
+    if(neisArea){const t=neisArea.includes('동아리')?'dongari':neisArea.includes('자율')?'jayul':neisArea.includes('진로')?'jinro':null;if(t)exportTab=t;}
+    const neisClub=neisCv(range.s.r+1,neisColClub);
+    if(neisClub&&classes.some(c=>c.name===neisClub))exportNeisClass=neisClub;
+    if(colName<0||colContent<0){
+      ttpToast('성명·특기사항 열이 없는 파일이에요',true);
+      return;
+    }
+    if(!exportNeisClass){ttpToast('반을 골라 주세요',true);return;}
+    const targetClass=classes.find(c=>c.name===exportNeisClass);
+    if(isNew&&targetClass){try{let bin='';const u8=new Uint8Array(buf);for(let i=0;i<u8.length;i+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));localStorage.setItem('sdtNeisTpl:'+exportNeisClass,JSON.stringify({name:fname,b64:btoa(bin)}));}catch(e){}}
+    if(!targetClass){ttpToast('반을 찾지 못했어요',true);return;}
+    const nameMap={};
+    const altMap={};const neisNoMap={};
+    targetClass.students.forEach(s=>{
+      const txt=getExportText(s,exportTab);
+      if(!txt)return;
+      nameMap[s.name]=txt;if(s.number)neisNoMap[String(s.number)]=txt;
+      const alt=buildAltRomanName(s.name);
+      if(alt)altMap[alt]=txt;
+    });
+    let filled=0;const missing=[];const neisFills={};
+    for(let r=range.s.r+1;r<=range.e.r;r++){
+      const nameCell=ws[XLSX.utils.encode_cell({r,c:colName})];
+      const name=nameCell?String(nameCell.v||'').trim():'';
+      if(!name)continue;
+      const neisNo=neisColGr>=0&&neisColBan>=0&&neisColNo>=0?String(+neisCv(r,neisColGr)*10000+(+neisCv(r,neisColBan))*100+(+neisCv(r,neisColNo))):'';
+      let txt=(neisNo&&neisNoMap[neisNo])||nameMap[name];
+      if(!txt){
+        const norm=name.replace(/\s+/g,'').toLowerCase();
+        txt=altMap[norm];
+      }
+      const addr=XLSX.utils.encode_cell({r,c:colContent});
+      if(txt){neisFills[addr]=txt;filled++;}
+      else missing.push(name);
+    }
+    const out=await neisXlsxPatch(buf,neisFills);
+    const sizeKB=Math.round(out.byteLength/1024);
+    const blob=new Blob([out],{type:'application/octet-stream'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=fname.replace(/\.xlsx$/i,'')+'_작성완료.xlsx';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    closeModal();
+    ttpToast(`${filled}명${missing.length?` · 못 찾음 ${missing.join(', ')}`:''}${sizeKB>=48?` · ${sizeKB}KB`:''}`,true);
+  }catch(err){
+    ttpToast('엑셀 오류: '+err.message,true);
+  }
 }
 
 function openBulkUpload(){

@@ -18294,8 +18294,8 @@ function showToast(msg){
 // 생성 결과가 목표 바이트를 넘으면 맞춤: 바이트는 프로그램이 직접 세서 정확한 초과량을 알려 주고 AI에게 최대 두 번 줄이게 함,
 // 그래도 넘으면 문장 단위로 뒤에서부터 잘라 목표 이내를 보장
 // Gemini가 한도(하루 사용량)·혼잡에 걸리면 Claude로 이어서 씀 (2026-12-17)
-async function sdAiCall(prompt,genEng,model){
-  if(genEng==='gemini'){try{return await callGeminiAPI({prompt});}
+async function sdAiCall(prompt,genEng,model,think){
+  if(genEng==='gemini'){try{return await callGeminiAPI({prompt,think});}
     catch(e){if(/quota|exceeded|rate.?limit|RESOURCE_EXHAUSTED|429|503|UNAVAILABLE|overload|high demand/i.test(String(e?.message||e))){try{ttpToast('Gemini 한도가 차서 Claude로 이어서 할게요',true);}catch(x){}return await callClaudeAPI({apiKey,prompt,model});}throw e;}}
   return await callClaudeAPI({apiKey,prompt,model});
 }
@@ -18391,7 +18391,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
 [부각] 위 [생기부 작성 기준], 검토 기준 파일, 이 선생님이 고쳐 온 방식에 비추어, 최종 글에서 평가자에게 이 학생의 강점으로 읽힐 구절을 모두 고르고(보통 3~6개), 구절마다 해당하는 기준을 짧게 붙일 것. 기준의 예: 성취와 학업 역량, 비판적 사고력, 탐구의 깊이, 자기주도성, 학업 열정과 노력, 이 학생만의 관점과 해석, 문제 해결, 성장과 변화, 협업과 소통, 리더십, 배려와 공동체, 성실과 책임, 진로 연계, 발전 가능성, 그 밖에 기준 문서에 있는 것. 학생이 주장하거나 조사한 내용 자체, 활동 이름, 맡은 역할만 적은 평범한 서술은 고르지 말 것. 구절은 최종 글에 있는 그대로 한 글자도 바꾸지 않고 옮길 것(각 8~45자)
 다른 말 없이 JSON 하나만 출력: {"문제":["찾아서 고친 문제를 짧게(20자 안팎)", ...], "최종":"고친 생기부 문장 전체", "부각":[{"구절":"최종 글에서 그대로 옮긴 구절","기준":"해당 기준","근거":"이 구절의 바탕이 된 메모 부분을 메모에 적힌 그대로 한 글자도 바꾸지 않고 짧게(10~40자)"}, ...]}`:`
 다른 말 없이 JSON 하나만 출력: {"문제":["찾은 문제를 짧게", ...], "최종":"고친 생기부 문장 전체"}`}`;
-    const d=await sdAiCall(prompt,genEng);
+    const d=await sdAiCall(prompt,genEng,undefined,o.lite?'high':undefined);
     const m=String(d.result||'').match(/\{[\s\S]*\}/);
     const no={text:draft,problems:[],hi:[],failed:1};
     if(!m)return o.info?no:draft;
@@ -19027,9 +19027,10 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
     const finalPrompt=prompt+(commonPptxText?`\n\n${commonPptxText}\n(위 공통자료 PPTX 텍스트는 실제 슬라이드 내용 그대로이므로 정확하게 신뢰하고 활용할 것)`:'');
     const genArgs={prompt:finalPrompt,fileOld:(!verifiedContent&&files.old&&files.old.base64)?{base64:files.old.base64,mediaType:files.old.type}:null,fileRefs:allRefs,fileExample:files.example?.base64?{base64:files.example.base64,mediaType:files.example.type}:null};
     const sdRun=async(p,q)=>{
-      const d=genEng==='gemini'?await callGeminiAPI({...genArgs,prompt:p}):await callClaudeAPI({apiKey,...genArgs,prompt:p});
+      const d=genEng==='gemini'?await callGeminiAPI({...genArgs,prompt:p,think:isSetech?'high':undefined}):await callClaudeAPI({apiKey,...genArgs,prompt:p});
       if(sdTk&&sdGenCanceled.has(sdTk))return null;
       let text=sdLeadBody(postProcess(d.result||''),sdLead);
+      const sdDraft=text,sdWho=d.usage&&'promptTokenCount' in d.usage?'gemini':'claude'; // 다듬기 전 초안과 실제로 쓴 AI(Gemini가 바쁘면 Claude로 넘어감)를 남김
       if(q){text=await sdTriFitCard(text,tBody,genEng,data.memo);return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit:''};} // 카드 초안: 분량만 맞추고, 검토는 고른 한 장만
       if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
       if(!q&&btn)btn.innerHTML='<span class="spin"></span> 다듬는 중...';
@@ -19042,7 +19043,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         if(!q&&btn)btn.innerHTML='<span class="spin"></span> 금지어 고치는 중...';
         try{text=(await sdAutoFix(text,genEng)).text;if(bytes(text)>tBody)text=sdFitCut(text,tBody);}catch(e){}
         text=sdForbSwap(text);} // AI가 못 고친 '탐구함'은 바로 바꿈
-      return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit};
+      return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit,draft:sdDraft,who:sdWho};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
       rv:{genEng,tab:tabType,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType),label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo,tabType),bt:t,tBody,lead:sdLead},
@@ -19058,7 +19059,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         localStorage.setItem('genCount',prevCount+1);
         localStorage.setItem('lastCost',cost.toFixed(6));
       }
-      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer(tabType)},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
+      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer(tabType),who:R.who||'',draft:R.draft||''},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
       sdRvShow(ra,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(ra),1200);
       pushTabVersion(tabType,label,text,feedback?`피드백: ${feedback.substring(0,15)}`:'자동생성');
       updTabBC();renderTabChecklist(tabType,label);
@@ -19302,7 +19303,7 @@ async function onMultiRefPick(fileList){
 }
 
 // Claude API 직접 호출 (Vercel 프록시 대신 — 용량 제한 없음)
-async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
+async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample,think}){
   if(!(geminiApiKey||aiSub()))throw new Error('Gemini API 키가 설정되어 있지 않아요. 설정에서 먼저 입력해주세요.');
   const parts=[];
   if(fileOld?.base64)parts.push({inlineData:{mimeType:fileOld.mediaType||'application/pdf',data:fileOld.base64}});
@@ -19320,7 +19321,7 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
     r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
       method:'POST',
       headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
-      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192,...(window.sdGemNoThink?{}:{thinkingConfig:{thinkingLevel:'low'}})}}) // 생기부 글은 지시 따르기라 깊은 생각이 필요 없음: 낮추면 훨씬 빠름(2026-12-17)
+      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:think?32768:8192,...(window.sdGemNoThink?{}:{thinkingConfig:{thinkingLevel:think||'low'}})}}) // think: 교과 세특은 'high'(낮추면 지시를 덜 따르고 말을 줄여 씀, 2026-12-17 밤). 그 밖의 글은 지시 따르기라 깊은 생각이 필요 없음: 낮추면 훨씬 빠름(2026-12-17)
     });
     if(r.ok)break;
     const e=await r.json().catch(()=>({}));const msg=e?.error?.message||'';
@@ -19706,7 +19707,7 @@ ${SD_SETECH_EX}
 세특 본문만 출력한다.`;
 }
 // 지시문 판 번호: 생성 결과(triPick.ver)와 수정량 기록에 같이 남김. 예전 지시문으로 되돌리려면 localStorage 'sdSetechPrompt'를 'old'로
-const SD_PROMPT_VER={setech:'세특-2026-12-17g'};
+const SD_PROMPT_VER={setech:'세특-2026-12-17h'};
 function sdPromptVer(tab){return tab==='setech'&&localStorage.getItem('sdSetechPrompt')!=='old'?SD_PROMPT_VER.setech:'예전';}
 function sdCoreRules({tabType,subject,tBody,posK,negK,memo,curId,orders}){
   if(tabType==='setech'&&localStorage.getItem('sdSetechPrompt')!=='old')return sdSetechRules({tBody,memo,orders});

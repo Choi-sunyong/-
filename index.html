@@ -1990,7 +1990,7 @@ body.wsf-dragging .ws-card.wsf:not(.drag),body.wsf-dragging .ws-fd:not(.add):not
 .ag-fx p[data-d],.ag-m p.ag-fxl{cursor:pointer;border-radius:6px;padding:2px 4px;margin:0 -4px 3px;}.ag-fx p[data-d]:hover,.ag-m p.ag-fxl:hover{background:#F6EDE6;}
 .ag-m p.ag-fxl{margin:0 -4px 3px;}
 .ag-fxdoc{white-space:normal;font-size:13px;line-height:1.8;color:#1a1a2e;word-break:keep-all;background:#fff;border:1px solid #EEE2D8;border-radius:10px;padding:10px 12px;margin:2px 0 8px;max-height:320px;overflow:auto;cursor:default;}
-.ag-fg{white-space:normal;padding:6px 8px;margin:6px -8px 0;border-radius:8px;cursor:pointer;font-size:12.5px;line-height:1.5;}.ag-fg:hover{background:#F6EDE6;}.ag-fg b{color:#b4532f;margin-right:6px;}.ag-fg span{color:#9a8f86;font-size:11.5px;}.ag-fg i{display:block;font-style:normal;color:#3d2f26;}.ag-fg.done{color:#a8998d;text-decoration:line-through;}.ag-fg.done b,.ag-fg.done i{color:#a8998d;}.ag-fg i.by{color:#9a8f86;}.ag-fg i.n{display:flex;gap:4px;}.ag-fg i.n em{font-style:normal;flex:none;min-width:14px;color:#9a8f86;}.ag-fg i.n span{flex:1;min-width:0;}.ag-fg.ok{cursor:default;}.ag-fg.ok:hover{background:none;}.ag-fg.ok b{color:#3d2f26;}
+.ag-fg{white-space:normal;padding:6px 8px;margin:6px -8px 0;border-radius:8px;cursor:pointer;font-size:12.5px;line-height:1.5;}.ag-fg:hover{background:#F6EDE6;}.ag-fg b{color:#b4532f;margin-right:6px;}.ag-fg span{color:#9a8f86;font-size:11.5px;}.ag-fg i{display:block;font-style:normal;color:#3d2f26;}.ag-fg.done{color:#a8998d;text-decoration:line-through;}.ag-fg.done b,.ag-fg.done i{color:#a8998d;}.ag-fg i.by{color:#9a8f86;}.ag-fg i.n{display:flex;gap:4px;}.ag-fg i.n em{font-style:normal;flex:none;min-width:14px;color:#9a8f86;}.ag-fg i.n span{flex:1;min-width:0;}.ag-fg i.n.done span,.ag-fg i.n.done em{text-decoration:line-through;color:#a8998d;}.ag-fg.ok{cursor:default;}.ag-fg.ok:hover{background:none;}.ag-fg.ok b{color:#3d2f26;}
 .sd-agdiff{margin:0 0 10px;}.sd-agdiff-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:13px;color:#3d2f26;}.sd-agdiff-hd .ct2-btn{height:30px;padding:0 12px;font-size:12.5px;}
 .sd-agdiff .ag-fxdoc{max-height:none;margin:0;}
 .ag-fxhd{font-weight:700;font-size:12.5px;color:#3d2f26;margin-bottom:4px;}.ag-fxhd span{font-weight:400;color:#9a8f86;margin-left:4px;}
@@ -7498,6 +7498,8 @@ async function agMemoPut(v){agMemo=String(v||'').slice(0,6000);try{localStorage.
 async function agSetToggle(v){const el=document.getElementById('agSet');if(!el)return;const on=v==null?!el.classList.contains('on'):v;if(on){await agMemoLoad();document.getElementById('agSetTxt').value=agMemo;}el.classList.toggle('on',on);if(on)setTimeout(()=>document.getElementById('agSetTxt')?.focus(),30);}
 async function agSetSave(){await agMemoPut(document.getElementById('agSetTxt').value.trim());agSetToggle(false);agLog.push({r:'x',t:'지침을 저장했어요.'});agSave();agRender();}
 // 아난다 창: 머리(제목 줄)를 잡고 끌어 옮김. 닫았다 다시 열면 원래 자리(오른쪽 아래)로 (2026-12-17)
+// 결과 칸을 고치는 동안 아난다 목록의 항목 취소선을 바로 바꿈
+document.addEventListener('input',e=>{const id=e.target?.id;if(id!=='resArea'&&id!=='tabResArea'||!agOpen||agBusy)return;clearTimeout(window.__agLiveT);window.__agLiveT=setTimeout(()=>{const box=document.getElementById('agLogBox');const y=box?.scrollTop;try{agRender();}catch(x){}if(box&&y!=null)box.scrollTop=y;},350);},true);
 function agDragInit(pn){const hd=pn.querySelector('.ag-hd');if(!hd)return;
   hd.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('button'))return;e.preventDefault();
     const r=pn.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const tr=pn.style.transition;pn.style.transition='none';hd.setPointerCapture(e.pointerId);
@@ -7570,12 +7572,21 @@ function agGoStu(el){const n=el.dataset.n;let q=[];try{q=JSON.parse(el.dataset.q
   jumpToStudent(hit.st.id,hit.c.name);}
 // 고친 내용·검토 결과를 학생별로 묶어 짧게: 이름은 한 번, 긴 말은 줄임, '문제 없음'은 한 줄로 모음, 마감한 학생은 취소선
 function agShort(x){return String(x).replace(/'([^'\n]{13,})'/g,(m,q)=>`'${q.slice(0,6)}…${q.slice(-5)}'`);}
+// 그 학생 그 항목의 지금 글(보고 있는 학생이면 입력 중인 결과 칸 글)
+function agFxCurText(doc,name){const st=allStudents().find(y=>y.id===doc.sid)||allStudents().find(y=>y.name===name);if(!st)return null;
+  const cur=typeof getStu==='function'?getStu():null;if(cur&&cur.id===st.id&&(!doc.tk||doc.tk===selTab)){const ta=document.getElementById(selTab==='haengdong'?'resArea':'tabResArea');if(ta)return ta.value;}
+  try{if(doc.tk==='haengdong')return st.result||'';if(doc.tk==='setech')return(JSON.parse(st.setech||'{}')[doc.sub]||{}).result||'';if(doc.tk)return(JSON.parse(st.changye||'{}')[doc.tk]||{}).result||'';}catch(e){}
+  return sdStuAllText(st);}
+// 항목 하나가 끝났는지: 새로 넣은 말을 선생님이 다시 고쳤거나, 지운 말을 되살렸거나(검토 항목은 걸린 말이 사라졌으면)
+function agFxItemDone(raw,cur){if(cur==null)return false;const q=[...String(raw).matchAll(/'([^'\n]+)'/g)].map(m=>m[1]);
+  if(q.length>=2){const[a,b]=q;if(b!=='(뺌)'&&!cur.includes(b))return true;if(a&&cur.includes(a)&&!(b&&b!=='(뺌)'&&a.includes(b)))return true;return false;}
+  return false;}
 function agFxGroups(lines){const g=[],ok=[];const by={};
   (lines||[]).forEach(l=>{const t=typeof l==='string'?l:l.t,m=String(t).match(/^(.+?)(?: \(([^)]*)\))?: (.*)$/);if(!m){g.push({raw:t});return;}
     if(/^(문제 없음|쓴 글 없음)$/.test(m[3])){if(m[3]==='문제 없음'&&!ok.includes(m[1]))ok.push(m[1]);return;}
     const k=m[1]+'|'+(m[2]||'');if(!by[k]){by[k]={n:m[1],tab:m[2]||'',items:[],d:typeof l==='string'?'':l.d};g.push(by[k]);}by[k].items.push(m[3]);if(!by[k].d&&l.d)by[k].d=l.d;});
   return g.map(x=>{if(x.raw)return `<p>${escHtml(x.raw)}</p>`;const doc=agFxDocs[x.d]||{};const st=allStudents().find(y=>y.id===doc.sid)||allStudents().find(y=>y.name===x.n);const done=st?.status==='done';
-    return `<div class="ag-fg${done?' done':''}"${x.d?` data-d="${escHtml(x.d)}" onclick="agFxGo(this)"`:''}><b>${escHtml(x.n)}</b>${x.tab?`<span>${escHtml(x.tab)}</span>`:''}${(()=>{const bt=x.items.filter(t=>/^분량 /.test(t)),it=x.items.filter(t=>!/^분량 /.test(t)).map(agShort).sort((a,b)=>a.length-b.length);return it.map((t,k)=>`<i class="n">${it.length>1?`<em>${k+1}.</em>`:''}<span>${escHtml(t)}</span></i>`).join('')+bt.map(t=>`<i class="by">${escHtml(t)}</i>`).join('');})()}</div>`;}).join('') /* 한 학생 안: 짧은 것부터 1. 2. 3., 분량은 맨 끝 */
+    return `<div class="ag-fg${done?' done':''}"${x.d?` data-d="${escHtml(x.d)}" onclick="agFxGo(this)"`:''}><b>${escHtml(x.n)}</b>${x.tab?`<span>${escHtml(x.tab)}</span>`:''}${(()=>{const cur=agFxCurText(doc,x.n);const bt=x.items.filter(t=>/^분량 /.test(t)),it=x.items.filter(t=>!/^분량 /.test(t)).map(t=>({t:agShort(t),d:agFxItemDone(t,cur)})).sort((a,b)=>a.t.length-b.t.length);return it.map((o,k)=>`<i class="n${o.d?' done':''}">${it.length>1?`<em>${k+1}.</em>`:''}<span>${escHtml(o.t)}</span></i>`).join('')+bt.map(t=>`<i class="by">${escHtml(t)}</i>`).join('');})()}</div>`;}).join('') /* 한 학생 안: 짧은 것부터 1. 2. 3., 분량은 맨 끝 */
     +(ok.length?`<div class="ag-fg ok"><b>문제 없음</b><i>${escHtml(ok.join(', '))}</i></div>`:'');}
 function agFxLine(l,i,cls=''){if(typeof l==='string')return `<p>${escHtml(l)}</p>`;
   return `<p data-d="${escHtml(l.d)}" class="${cls}" onclick="agFxGo(this)">${escHtml(l.t)}</p>`;}

@@ -3001,7 +3001,7 @@ function renderRunBarHtml(bar,context){
   const posStyle=`grid-row:${bar.row+1};grid-column:${bar.colStart} / span ${bar.colSpan};align-self:start;margin-top:${36+bar.lane*CAL_PILL_SLOT_H}px;margin-left:7px;margin-right:7px;min-height:19px;border-radius:0 5px 5px 0;position:relative;z-index:3;cursor:pointer;`;
   const dbl=` ondblclick="event.stopPropagation();openItemFromPill('${context}','${dateDash}','${it.id}','${safeTitle}','${timeStr}')"`; // 더블클릭하면 수정
   // 제목이 앞에서부터 보이고, 공간이 부족하면 끝(시간 포함)이 잘리도록 제목+시간을 한 덩어리로 묶음
-  const label=`<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${it.title}${timeStr?` <span style="font-weight:800;opacity:.9;">${timeStr}</span>`:''}</span>`;
+  const label=`<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${it.done?'text-decoration:line-through;opacity:.55;':''}">${it.title}${timeStr?` <span style="font-weight:800;opacity:.9;">${timeStr}</span>`:''}</span>`;
   if(it.type==='todo'){
     const raw=it.color||getTodoColor('todo');
     const accent=computeAccentColor(raw);
@@ -3024,7 +3024,7 @@ function renderCalPillsHtml(items,dateDash,context){
     const timeStr=it.start_time?it.start_time.slice(0,5)+(it.end_time?' ~ '+it.end_time.slice(0,5):''):'';
     const dbl=` ondblclick="event.stopPropagation();openItemFromPill('${context}','${dateDash}','${it.id}','${safeTitle}','${timeStr}')"`; // 더블클릭하면 수정
     // 제목이 앞에서부터 보이고, 공간이 부족하면 끝(시간 포함)이 잘리도록 제목+시간을 한 덩어리로 묶음
-    const label=`<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${it.title}${timeStr?` <span style="font-size:10px;font-weight:700;opacity:.9;">${timeStr}</span>`:''}</span>`;
+    const label=`<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${it.done?'text-decoration:line-through;opacity:.55;':''}">${it.title}${timeStr?` <span style="font-size:10px;font-weight:700;opacity:.9;">${timeStr}</span>`:''}</span>`;
     // 제목이 잘려서 안 보일 수 있으니, 마우스 올리면 전체 제목+시간이 브라우저 기본 툴팁으로 뜨게 함
     const tooltipAttr=` title="${(it.title||'').replace(/"/g,'&quot;')}${timeStr?' ('+timeStr+')':''}"`;
     if(it.type==='todo'){
@@ -7677,7 +7677,7 @@ async function agRun(a){
   if(a.type==='list_events'){
     const{data,error}=await sb.from('personal_events').select('id,title,kind,event_date,start_time,end_time,done,color').eq('user_id',user.id).gte('event_date',a.from).lte('event_date',a.to).order('event_date').limit(200);
     if(error)throw new Error(error.message);
-    return JSON.stringify((data||[]).filter(x=>x.kind!=='dday').map(x=>({id:x.id,date:x.event_date,title:x.title,kind:x.kind,start:x.start_time||undefined,end:x.end_time||undefined,color:x.color||undefined,done:x.kind==='todo'?!!x.done:undefined})));
+    return JSON.stringify((data||[]).filter(x=>x.kind!=='dday').map(x=>({id:x.id,date:x.event_date,title:x.title,kind:x.kind,start:x.start_time||undefined,end:x.end_time||undefined,color:x.color||undefined,done:!!x.done})));
   }
   if(a.type==='update_event'){
     const row={};if(a.title)row.title=a.title;if(/^#[0-9a-f]{6}$/i.test(a.color||''))row.color=a.color;if(a.date)row.event_date=a.date;if('start' in a)row.start_time=T(a.start);if('end' in a)row.end_time=T(a.end);if('done' in a)row.done=!!a.done;
@@ -9915,6 +9915,7 @@ async function toggleTodoDone(id,done,dateStr){
   await sb.from('personal_events').update({done}).eq('id',id);
   if(document.getElementById('calDayModal'))loadCalDayItems(dateStr);
   loadTodayTodos();
+  loadCalendarMonth(); // 달력 칸에도 바로 취소선
   loadTasksWidget();
   refreshScheduleScreenIfMounted();
 }
@@ -9969,7 +9970,7 @@ async function renderDashDayDetail(dateStr){
     const badge={bg:hexToRgba(raw,0.32),c:computeAccentColor(raw)};
     const timeSuffix=r.start_time?` <b style="color:${badge.c};">(${r.start_time.slice(0,5)}${r.end_time?' ~ '+r.end_time.slice(0,5):''})</b>`:'';
     rows.push(`<div id="dashRow_${r.id}" style="display:flex;align-items:center;gap:6px;background:${badge.bg};border-radius:8px;padding:7px 9px;font-size:11.5px;border-left:3px solid ${badge.c};flex-shrink:0;">
-      ${r.kind==='todo'?`<input type="checkbox" class="todo-check" ${r.done?'checked':''} onchange="toggleTodoDone('${r.id}',this.checked,'${dateStr}')"/>`:''}
+      <input type="checkbox" class="todo-check" ${r.done?'checked':''} onchange="toggleTodoDone('${r.id}',this.checked,'${dateStr}')"/>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1a1a2e;${r.done?'text-decoration:line-through;opacity:.5;':''}">${r.title}${timeSuffix}</span>
       <span onclick="editItemPrompt('${r.id}','${dateStr}','${r.title.replace(/'/g,"\\'")}','dash','${r.start_time?r.start_time.slice(0,5)+(r.end_time?' ~ '+r.end_time.slice(0,5):''):''}')" style="cursor:pointer;color:rgba(0,0,0,.25);font-size:11px;flex-shrink:0;" title="수정" onmouseover="this.style.color='#378ADD'" onmouseout="this.style.color='rgba(0,0,0,.25)'">✎</span>
       <span onclick="deletePersonalEventChoice('${r.id}','${dateStr}')" style="cursor:pointer;color:rgba(0,0,0,.25);font-size:12px;flex-shrink:0;" title="삭제" onmouseover="this.style.color='#dc2626'" onmouseout="this.style.color='rgba(0,0,0,.25)'">×</span>

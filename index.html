@@ -15040,7 +15040,7 @@ function sdSaveBt(tabType,v){
 }
 function renderTabBody(tabType,label,data,s){
   const bt=data.byteTarget||parseInt(localStorage.getItem('byteTarget')||'1000');
-  const b=bytes(data.result||'');
+  const b=bytes(data.result||'')+(data.result?sdNeisEx(tabType):0);
   const bpct=Math.min(100,Math.round(b/bt*100));
   const L=String(label).replace(/'/g,"\\'");
   return sdStudentHtml({s,tabType,label,sub:tabType==='setech'?(selSubject||getDefaultSubject()):null,memo:data.memo,memoId:'tabMemo',
@@ -16164,7 +16164,7 @@ function initTabEvents(tabType,label){
 function updTabBC(){
   const t=parseInt(document.getElementById('tabByteTarget')?.value||'1000');
   const ra=document.getElementById('tabResArea');
-  const b=bytes(ra?.value||'');
+  const b=bytes(ra?.value||'')+(ra?.value?sdNeisEx(selTab):0);
   const pct=Math.min(100,Math.round(b/t*100));
   const el=document.getElementById('tabByteInfo'),fill=document.getElementById('tabByteFill');
   const n=document.getElementById('tabByteInfoN');if(n)n.textContent=b;if(el)el.classList.toggle('ov',b>t);
@@ -16458,6 +16458,10 @@ var sdHiKind={},sdHiSrc={}; // 부각 구절 → 해당 기준, 바탕이 된 �
 function sdHiLoad(tab){try{const d=getTabData(tab),k=d.hiK||{};Object.assign(sdHiKind,k);Object.assign(sdHiSrc,d.hiS||{});sdHiSet=new Set((d.hi||[]).filter(x=>k[x]||SD_HI_OK.test(x)));}catch(e){sdHiSet=null;}}
 // 경기도교육청: 생기부에 영어를 쓰지 않음 — 자주 나오는 말은 바꿀 말을 함께 보여 줌
 const SD_EN_KO={LED:'발광다이오드',SNS:'누리소통망',PPT:'발표 자료',PPTX:'발표 자료',AI:'인공지능',IT:'정보 기술',CEO:'최고 경영자',TV:'텔레비전',PD:'프로듀서',UCC:'손수 제작물',VR:'가상 현실',AR:'증강 현실',IOT:'사물 인터넷',CF:'광고',POP:'판매 시점 광고',PAPS:'학생건강체력평가',UN:'국제 연합',OECD:'경제 협력 개발 기구',DNA:'디엔에이',PC:'개인용 컴퓨터',APP:'앱',GPS:'위성 위치 확인 시스템',UX:'사용자 경험',UI:'사용자 환경',ESG:'환경, 사회, 지배 구조',MBTI:'성격 유형 검사',NGO:'비정부 기구'};
+// 지역명(국내 시도·시군, 나라·해외 도시)은 생기부에 쓰지 않음 — 일반 낱말과 겹치는 말(경기, 세종, 인도, 화성, 용인, 파리 등)은 뺌 (2026-12-17)
+const SD_REGION_RE=/(서울|부산(?!물)|대구(?![를을])|인천|광주|(?<!세계\s?)대전(?!쟁)|울산|세종시|경기도|강원|충청|충[남북]|전라|전[남북](?=[도\s,.])|경상[남북]?도|경[남북](?=[도\s,.])|제주|수원|평택|오산시|성남|김포|청주|천안|김해|창원|포항|여수|일본|중국(?!어)|미국|영국|프랑스|독일|러시아|베트남|태국|캐나다|호주|싱가포르|인도네시아|이탈리아|스페인|대만|홍콩|몽골|필리핀|도쿄|오사카|뉴욕|런던|베이징|상하이|하와이|괌)/g;
+// 나이스는 동아리활동 특기사항을 우리 계산보다 31바이트 더 세어 1500바이트 한도에 넣음(2026-12-17 세 학생 모두 +31 확인) — 분량 맞출 때 그만큼 빼고, 보이는 숫자는 나이스 숫자로
+function sdNeisEx(tab){return tab==='dongari'?31:0;}
 function sdHlRanges(text){
   const out=[];if(!text)return out;
   const add=(st,en,c)=>{if(en>st)out.push([st,en,c]);};
@@ -16471,6 +16475,7 @@ function sdHlRanges(text){
   {const re=/(\S)( +)(에서는|에서도|에서|에게|으로서|으로써|으로|로서|로써|께서|처럼|이라고|라고|에는|를|을|은|는|와|과|의)(?=[\s.,]|$)/g;let m;while((m=re.exec(text))){const st=m.index+1,w=text.slice(Math.max(0,m.index-6),m.index+1).replace(/^\S*\s/,'');lh(m[2]+m[3],{type:'띄어쓰기',t:w+'␣'+m[3],s:w+m[3]});add(st,st+m[2].length+m[3].length,'r');}} // "활동 에서"처럼 조사를 띄어 씀
   {const re=/(^|[.!?]\s+)([^.!?\s]{1,4}\.)(?=\s|$)/g;let m;while((m=re.exec(text))){const st=m.index+m[1].length;lh(m[2],{type:'내용 없는 문장',t:m[2]});add(st,st+m[2].length,'r');}} // "적음."처럼 한 낱말짜리 문장
   {const re=/[ㄱ-ㅎㅏ-ㅣ]+|[\u2E80-\u2FDF\u3400-\u9FFF\uF900-\uFAFF]+|[!@#$%^&*;~`|\\<>{}\[\]=+_]+|[.,]{2,}|,\.|[A-Za-z][A-Za-z0-9]*/g;let m;while((m=re.exec(text))){const en=/^[A-Za-z]/.test(m[0]);lh(m[0],en?{type:'영어',t:m[0],s:SD_EN_KO[m[0].toUpperCase()]||'한글로'}:{type:'이상한 글자',t:m[0]});add(m.index,m.index+m[0].length,'r');}} // 낱자(ㅜㅐ), 한자, 엉뚱한 기호, 영어(경기도교육청: 영어 쓰지 않음)
+  {const re=new RegExp(SD_REGION_RE.source,'g');let m;while((m=re.exec(text))){lh(m[0],{type:'지역명',t:m[0]});add(m.index,m.index+m[0].length,'r');}} // 지역명
   Object.keys(sdBimunHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}}); // 비문 의심
   Object.keys(sdSpellHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'y');i+=w.length;}}); // 맞춤법 제안(바른)
   (sdHiSet?[...sdHiSet]:[]).forEach(w=>{let i=0;while(w&&(i=text.indexOf(w,i))>-1){add(i,i+w.length,'g');i+=w.length;}}); // 최종 검토가 고른 이 생기부에서 부각되는 구절
@@ -16902,7 +16907,7 @@ function bulkRecordTableHtml(clsName,target,c){
     const memo=getMemoFor(s,target.tabType,target.subject);
     const result=getResultFor(s,target.tabType,target.subject);
     const bt=getByteTargetFor(s,target.tabType,target.subject)||globalBt;
-    const curBytes=bytes(result);
+    const curBytes=bytes(result)+(result?sdNeisEx(target.tabType):0);
     const h=allHistory.filter(k=>k.studentId===s.id);
     const career=getCareerInfo(s);
     const nextCareerId=i<students.length-1?`careerInp_${students[i+1].id}`:'';
@@ -16939,7 +16944,8 @@ function bulkUpdByte(studentId){
   const el=document.getElementById(`bulkByte_${studentId}`);
   const btInp=document.getElementById(`bulkBt_${studentId}`);
   if(!ta||!el)return;
-  const b=bytes(ta.value);
+  const sdC=classes.find(c=>c.students.some(st=>st.id===studentId)),sdTg=sdC&&getClassRecordTarget(sdC.name);
+  const b=bytes(ta.value)+(ta.value&&sdTg?sdNeisEx(sdTg.tabType):0);
   const bt=parseInt(btInp?.value||localStorage.getItem('byteTarget')||'1000');
   const n=document.getElementById(`bulkByteN_${studentId}`);if(n)n.textContent=b;
   el.classList.toggle('ov',b>bt);
@@ -18421,7 +18427,8 @@ async function sdAutoFix(text,genEng){
       if(h.type==='영어')is.push(`영어 '${h.t}' → '${h.s}'처럼 한글로`);
       else if(h.type==='이상한 글자')is.push(`'${h.t}' → 생기부에 쓰지 않는 글자이니 빼거나 알맞게`);
       else if(h.type==='띄어쓰기')is.push(`띄어쓰기 '${String(h.t).replace(/␣/g,' ')}' → '${h.s}'`);
-      else if(h.type==='내용 없는 문장')is.push('내용 없는 짧은 문장 → 앞 문장에 합치거나 뺌');});
+      else if(h.type==='내용 없는 문장')is.push('내용 없는 짧은 문장 → 앞 문장에 합치거나 뺌');
+      else if(h.type==='지역명')is.push(`지역명 '${h.t}' → 쓰지 말 것. 국내 지명은 빼거나 '공항'처럼 일반 명사로, 나라·해외 도시는 '해외', '이웃 나라'처럼 일반화`);});
     hints.forEach(([a,b])=>{if(x.includes(a))is.push(`'${a}' → 맞춤법 검사기 제안: ${b} (제안대로 고치되, 이미 맞는 표현이면 그대로 둠)`);});
     return{문장:x,고칠점:[...new Set(is)]};}).filter(b=>b.고칠점.length);
   if(!bad.length)return{text:t,notes};
@@ -18482,9 +18489,9 @@ function sdTriOpen(o){
   const C={};let cur=0,picked=false,closed=false,resolve;const done=new Promise(r=>resolve=r);
   const card=n=>el.querySelector(`.sdtri-c[data-n="${n}"]`);
   const ta=el.querySelector('#sdTriEdTa');
-  const paint=n=>{const c=card(n),x=C[n];if(!c||!x)return;c.querySelector('.sdtri-tx').innerHTML=sdTriParaHtml(x.edit);const b=bytes(x.edit),by=c.querySelector('.sdtri-by');by.textContent=`${b} / ${o.bt}`;by.classList.toggle('ov',b>o.bt);c.querySelector('.sdtri-tg').textContent=x.edit!==x.base?'고침':'';};
+  const paint=n=>{const c=card(n),x=C[n];if(!c||!x)return;c.querySelector('.sdtri-tx').innerHTML=sdTriParaHtml(x.edit);const ex=sdNeisEx(o.tab),b=bytes(x.edit)+ex,by=c.querySelector('.sdtri-by');by.textContent=`${b} / ${o.bt+ex}`;by.classList.toggle('ov',b>o.bt+ex);c.querySelector('.sdtri-tg').textContent=x.edit!==x.base?'고침':'';};
   const save=()=>{const x=C[cur];if(!x)return;if(o.ra){o.ra.value=x.edit;o.ra.dispatchEvent(new Event('input',{bubbles:true}));}};
-  const eby=()=>{const b=bytes(ta.value),e=el.querySelector('.sdtri-eby');e.textContent=`${b} / ${o.bt}`;e.classList.toggle('ov',b>o.bt);};
+  const eby=()=>{const ex=sdNeisEx(o.tab),b=bytes(ta.value)+ex,e=el.querySelector('.sdtri-eby');e.textContent=`${b} / ${o.bt+ex}`;e.classList.toggle('ov',b>o.bt+ex);};
   const side=()=>{const x=C[cur];if(!x)return;el.querySelector('.sdtri-diff').innerHTML=x.edit===x.base?'<span class="sdtri-none">없음</span>':sdDiffHtml(x.base,x.edit);
     el.querySelector('.sdtri-learn').innerHTML=x.learnBusy&&!x.learn?.length?'<span class="sdtri-none">배우는 중...</span>':(x.learn||[]).length?x.learn.map(t=>`<div class="sdtri-li">${escHtml(t)}</div>`).join(''):'<span class="sdtri-none">없음</span>';
     const rv=el.querySelector('.sdtri-rv');
@@ -18627,7 +18634,7 @@ async function generateTab(tabType,label,feedback='',tri=0){
   const career=getCareerInfo(s);
   const command=document.getElementById('tabCommand')?.value||data.command||'';
   const example=data.example||'';
-  const t=parseInt(document.getElementById('tabByteTarget')?.value||'1000');
+  const t=parseInt(document.getElementById('tabByteTarget')?.value||'1000')-sdNeisEx(tabType);
   const posK=(data.keywords||[]).filter(k=>k.type==='pos');
   const negK=(data.keywords||[]).filter(k=>k.type==='neg');
   const files=getAnalyzedFiles();
@@ -18677,6 +18684,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
       let preFit='';
       if(bytes(text)>tBody){if(!q&&btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
+      if(new RegExp(SD_REGION_RE.source).test(text)){try{text=(await sdAutoFix(text,genEng)).text;}catch(e){}} // 지역명이 남으면 고침
       return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
@@ -19500,6 +19508,7 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
       if(!q&&ra)ra.value=text;
       let preFit='';
       if(bytes(text)>t){if(!q&&ra)ra.value=text;const gb=document.getElementById('genBtn');if(!q&&gb)gb.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=text;text=await sdFitBytes(text,t,genEng);if(text===preFit)preFit='';}
+      if(new RegExp(SD_REGION_RE.source).test(text)){try{text=(await sdAutoFix(text,genEng)).text;}catch(e){}} // 지역명이 남으면 고침
       return{text,cost:data.cost||0,preFit};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label:'행동특성 및 종합의견',bt:t,ra,tab:'haengdong',

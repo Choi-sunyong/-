@@ -1974,6 +1974,8 @@ body.wsf-dragging .ws-card.wsf:not(.drag),body.wsf-dragging .ws-fd:not(.add):not
 .ag-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #F0ECE7;font-weight:700;font-size:14px;color:#3d2f26;}
 .ag-hd{cursor:move;user-select:none;touch-action:none;}
 .ag-stu{color:#b4532f;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;}.ag-stu:hover{color:#8f3e20;}
+.ag-stu.done{text-decoration:line-through;color:#a8998d;font-weight:600;}
+.ag-m s.ag-done{color:#a8998d;text-decoration-color:#a8998d;}.ag-m s.ag-done .ag-stu{color:#a8998d;}
 .ag-m mark.ag-q{background:#FFF08A;color:inherit;border-radius:3px;padding:0 1px;}
 .ag-hd button{border:0;background:none;color:#9a8f86;cursor:pointer;font-size:12px;font-family:inherit;padding:4px 6px;border-radius:6px;}
 .ag-hd button:hover{background:#f6f2ee;}
@@ -7514,13 +7516,19 @@ function agFxOpen(el){const k=el.dataset.k;const nx=el.nextElementSibling;
   agFxOpenKey=k;el.classList.add('on');el.insertAdjacentHTML('afterend',agFxDocHtml(el.dataset.d));}
 // 아난다 답의 학생 이름을 누르면 그 학생 화면으로, 같은 줄에 따옴표로 짚은 말은 그 학생 글에 형광펜 (2026-12-17)
 var sdAgMarks=[],sdAgFix=null; // sdAgFix: 아난다 답에서 학생을 눌러 왔을 때 {id, note} — 학생 화면의 버튼이 '고치기'로 바뀜
+// 학생 글 전체(행특·세특·창체)
+function sdStuAllText(st){let t=st.result||'';try{Object.values(JSON.parse(st.setech||'{}')).forEach(v=>{if(v?.result)t+='\n'+v.result;});}catch(e){}try{Object.values(JSON.parse(st.changye||'{}')).forEach(v=>{if(v?.result)t+='\n'+v.result;});}catch(e){}return t;}
+// 줄에서 짚은 말(바꿀 말 'B'로, 'B'가 더 자연스러워요 는 뺌)이 그 학생 글에 하나도 안 남았으면 고친 것으로 봄
+function agLineDone(line,name){const ps=[...line.matchAll(/'([^'\n]{2,60})'(?!\s*(?:으로|로|가 더|이 더|처럼 바꾸|으로 바꾸))/g)].map(m=>m[1]);if(!ps.length)return false;
+  const sts=allStudents().filter(x=>String(x.name||'').trim()===name);if(!sts.length)return false;
+  return sts.every(st=>{const t=sdStuAllText(st);return ps.every(w=>!sdAgFind(t,w).length);});}
 function agLinkify(txt){const names=[...new Set(allStudents().map(x=>String(x.name||'').trim()).filter(n=>n.length>=2))].sort((a,b)=>b.length-a.length);
-  return String(txt).split('\n').map(line=>{let h=escHtml(line);const qs=[...line.matchAll(/['‘]([^'’\n]{2,60})['’]/g)].map(m=>m[1]);
-    h=h.replace(/'([^'\n]{2,60})'/g,`<mark class="ag-q">'$1'</mark>`);
-    if(names.length){const re=new RegExp('('+names.map(n=>escHtml(n).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![가-힣])','g');
-      h=h.split(/(<[^>]+>)/).map(seg=>seg.startsWith('<')?seg:seg.replace(re,n=>`<span class="ag-stu" data-n="${n}" data-q="${escHtml(JSON.stringify(qs)).replace(/"/g,'&quot;')}" data-l="${escHtml(line.replace(/^[-\s]+/,'')).replace(/"/g,'&quot;')}" onclick="agGoStu(this)">${n}</span>`)).join('');}
-    return h;}).join('\n');}
-// 아난다가 따옴표로 짚은 말을 글에서 찾음: 그대로 → 괄호 뺀 것 → '...'로 나뉜 조각 → 앞뒤 어절을 덜어 낸 8자 이상
+  const re=names.length?new RegExp('('+names.map(n=>escHtml(n).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![가-힣])','g'):null;
+  return String(txt).split('\n').map(line=>{const qs=[...line.matchAll(/['‘]([^'’\n]{2,60})['’]/g)].map(m=>m[1]);
+    const inLine=re?[...new Set((line.replace(/'[^'\n]*'/g,'').match(re)||[]))]:[];const dn={};inLine.forEach(n=>dn[n]=agLineDone(line,n));const all=inLine.length&&inLine.every(n=>dn[n]);
+    let h=escHtml(line);if(!all)h=h.replace(/'([^'\n]{2,60})'/g,`<mark class="ag-q">'$1'</mark>`);
+    if(re)h=h.split(/(<[^>]+>)/).map(seg=>seg.startsWith('<')?seg:seg.replace(re,n=>`<span class="ag-stu${dn[n]?' done':''}" data-n="${n}" data-q="${escHtml(JSON.stringify(qs)).replace(/"/g,'&quot;')}" data-l="${escHtml(line.replace(/^[-\s]+/,'')).replace(/"/g,'&quot;')}" onclick="agGoStu(this)">${n}</span>`)).join('');
+    return all?`<s class="ag-done">${h}</s>`:h;}).join('\n');}
 function sdAgFind(text,w){w=String(w||'').trim();if(!w||!text)return[];if(text.includes(w))return[w];
   const w2=w.replace(/\s*\([^)]*\)/g,'').replace(/\s+/g,' ').trim();if(w2.length>=2&&text.includes(w2))return[w2];
   const parts=w.split(/\s*(?:\.\.\.|…)\s*/).map(x=>x.trim()).filter(x=>x.length>=2);if(parts.length>1){const f=parts.filter(x=>text.includes(x));if(f.length)return f;}
@@ -7546,6 +7554,7 @@ async function sdAgFixRun(resId,fbId,btn,tab){
   if(fb)fb.value='';btn.textContent='재생성';btn.setAttribute('onclick',btn.dataset.fb||'');
   const ex=sdNeisEx(tab),bt=parseInt(document.getElementById(tab==='haengdong'?'byteTarget':'tabByteTarget')?.value||'1500'),nb=bytes(r.text)+ex;
   ttpToast(`${r.done.length}곳 고쳤어요${nb>bt?` · ${nb}/${bt}바이트 넘음`:''}`,true);
+  setTimeout(()=>{try{agRender();}catch(e){}},1500);
 }
 function agGoStu(el){const n=el.dataset.n;let q=[];try{q=JSON.parse(el.dataset.q||'[]');}catch(e){}
   const pool=classes.flatMap(c=>(c.students||[]).map(st=>({st,c})));

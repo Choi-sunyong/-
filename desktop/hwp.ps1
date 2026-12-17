@@ -601,10 +601,42 @@ function Goe-Read($known) {
   return $out
 }
 
+# Claude 구독 로그인(2026-12-17): 검은 창 없이 'claude auth login'을 숨겨 실행 → 브라우저만 열리고, 거기서 승인하면 스스로 끝남
+# 계정 1은 원래 폴더, 2·3은 ~/.claude-sdt2 … (desktop/main.js의 aiProfDir과 같게)
+function Ai-LoginStart([int]$n) {
+  if ($script:aiLg -and -not $script:aiLg.p.HasExited) { try { & taskkill.exe /PID $script:aiLg.p.Id /T /F 2>&1 | Out-Null } catch {} }
+  $hm = [Environment]::GetFolderPath('UserProfile')
+  $si = New-Object System.Diagnostics.ProcessStartInfo
+  $si.FileName = 'cmd.exe'; $si.Arguments = '/d /c claude auth login --claudeai'; $si.WorkingDirectory = $hm
+  $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+  # 표준 입력을 따로 줌: 안 그러면 싯다르타가 이 도우미에 보내는 명령을 로그인 프로그램이 가로챔
+  $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
+  $sep = [IO.Path]::PathSeparator
+  $si.EnvironmentVariables['PATH'] = (@($env:PATH, (Join-Path $hm '.local\bin'), (Join-Path "$env:APPDATA" 'npm'), (Join-Path $hm '.claude\local'), (Join-Path $hm 'AppData\Local\Programs\claude')) -join $sep)
+  $si.EnvironmentVariables['NO_COLOR'] = '1'
+  $dir = $null
+  if ($n -gt 1) { $dir = Join-Path $hm ('.claude-sdt' + $n); [void][IO.Directory]::CreateDirectory($dir); $si.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = $dir }
+  $p = [System.Diagnostics.Process]::Start($si)
+  $script:aiLg = @{ p = $p; n = $n; dir = $dir; so = $p.StandardOutput.ReadToEndAsync(); se = $p.StandardError.ReadToEndAsync() }
+}
+function Ai-LoginState {
+  $g = $script:aiLg
+  if (-not $g) { return @{ state = 'none' } }
+  if (-not $g.p.HasExited) { return @{ state = 'wait' } }
+  if ($g.p.ExitCode -ne 0) { $e = ''; try { $e = ("$($g.se.Result)" + "$($g.so.Result)") -replace 'https?://\S+', '' } catch {}; return @{ state = 'fail'; error = $e.Trim() } }
+  # 어느 계정으로 로그인됐는지(브라우저에 다른 계정이 열려 있으면 그 계정으로 됨)
+  $mail = ''
+  try { $cf = if ($g.dir) { Join-Path $g.dir '.claude.json' } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.claude.json' }
+    $mail = "$(([IO.File]::ReadAllText($cf) | ConvertFrom-Json).oauthAccount.emailAddress)" } catch {}
+  return @{ state = 'ok'; email = $mail }
+}
 function Run-Cmd($m) {
   # 창 위치만 다루는 명령은 한글 프로그램을 새로 띄우지 않음
-  if (@('place', 'embed', 'embedChild', 'embHide', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon') -notcontains $m.cmd) { $h = Get-Hwp }
+  if (@('place', 'embed', 'embedChild', 'embHide', 'unembed', 'away', 'goeSend', 'goeRead', 'ocr', 'appIcon', 'aiLogin', 'aiLoginState', 'aiLoginStop') -notcontains $m.cmd) { $h = Get-Hwp }
     switch ($m.cmd) {
+    'aiLogin' { Ai-LoginStart ([int]$m.n); Reply $m.id $true @{ opened = $true } $null }
+    'aiLoginState' { Reply $m.id $true (Ai-LoginState) $null }
+    'aiLoginStop' { if ($script:aiLg -and -not $script:aiLg.p.HasExited) { try { & taskkill.exe /PID $script:aiLg.p.Id /T /F 2>&1 | Out-Null } catch {} }; $script:aiLg = $null; Reply $m.id $true @{} $null }
     'ocr' { Reply $m.id $true (Ocr-Image "$($m.b64)") $null }
     'goeRead' { Reply $m.id $true @{ wins = @(Goe-Read @($m.known)) } $null }
     'appIcon' {

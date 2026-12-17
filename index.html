@@ -7530,13 +7530,13 @@ async function sdAgFixRun(resId,fbId,btn,tab){
 
 [고칠 점]: ${note}
 [글]: ${old}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const d=await sdAiCall(prompt,genEng,'sonnet');
     let t=postProcess(String(d.result||'').trim());if(!t||t.length<old.length*0.6)throw new Error('고친 글을 받지 못함');
     const bt=parseInt(document.getElementById(tab==='haengdong'?'byteTarget':'tabByteTarget')?.value||'1500')-sdNeisEx(tab);if(bytes(t)>bt)t=await sdFitBytes(t,bt,genEng);
     const tmp=document.createElement('div');tmp.innerHTML=sdDiffHtml(old,t,1);sdAgMarks=[...tmp.querySelectorAll('ins')].map(x=>x.textContent).filter(x=>x.length>=2);
     sdAgFix=null;ta.value=t;ta.dispatchEvent(new Event('input',{bubbles:true}));
     if(fb)fb.value='';btn.textContent='재생성';btn.disabled=false;btn.setAttribute('onclick',btn.dataset.fb||'');ttpToast(sdAgMarks.length?`고쳤어요 · ${sdAgMarks.length}곳`:'바꿀 곳이 없었어요',true);
-  }catch(e){btn.disabled=false;btn.textContent=lbl;ttpToast('고치지 못했어요: '+(e.message||e),true);}
+  }catch(e){btn.disabled=false;btn.textContent=lbl;ttpToast('고치지 못했어요: '+String(e.message||e).slice(0,80),true);}
 }
 function agGoStu(el){const n=el.dataset.n;let q=[];try{q=JSON.parse(el.dataset.q||'[]');}catch(e){}
   const pool=classes.flatMap(c=>(c.students||[]).map(st=>({st,c})));
@@ -18189,13 +18189,19 @@ function showToast(msg){
 
 // 생성 결과가 목표 바이트를 넘으면 맞춤: 바이트는 프로그램이 직접 세서 정확한 초과량을 알려 주고 AI에게 최대 두 번 줄이게 함,
 // 그래도 넘으면 문장 단위로 뒤에서부터 잘라 목표 이내를 보장
+// Gemini가 한도(하루 사용량)·혼잡에 걸리면 Claude로 이어서 씀 (2026-12-17)
+async function sdAiCall(prompt,genEng,model){
+  if(genEng==='gemini'){try{return await callGeminiAPI({prompt});}
+    catch(e){if(/quota|exceeded|rate.?limit|RESOURCE_EXHAUSTED|429|503|UNAVAILABLE|overload|high demand/i.test(String(e?.message||e))){try{ttpToast('Gemini 한도가 차서 Claude로 이어서 할게요',true);}catch(x){}return await callClaudeAPI({apiKey,prompt,model});}throw e;}}
+  return await callClaudeAPI({apiKey,prompt,model});
+}
 async function sdFitBytes(text,bt,genEng){
   if(!text||bytes(text)<=bt)return text;
   for(let i=0;i<2&&bytes(text)>bt;i++){
     try{
       const cur=bytes(text),cut=cur-bt+Math.round(bt*0.03);
       const prompt=`아래 학교생활기록부 문장은 지금 ${cur}바이트다. ${bt}바이트 이하가 되도록 약 ${cut}바이트(한글 약 ${Math.ceil(cut/3)}자)를 줄여라. 바이트는 프로그램이 따로 세니 직접 세지 말고, 도구나 명령도 쓰지 말 것. 핵심 활동과 역량은 남기고 덜 중요한 수식어와 부연을 덜어 낼 것. 줄인 뒤에도 무엇을 했는지(대상, 만든 것, 결론) 알 수 있게 남길 것. 새로운 내용을 덧붙이지 말고, 문체와 종결 어미(~함, ~음, ~임)와 활동 제목 표기는 그대로 유지할 것. 줄인 생기부 문장만 출력하고 설명, 바이트 수, 머리말은 절대 쓰지 말 것.\n\n${text}`;
-      const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+      const d=await sdAiCall(prompt,genEng);
       const short=postProcess(String(d.result||'').trim());
       if(short&&bytes(short)<bytes(text))text=short;else break;
     }catch(e){console.warn('바이트 줄이기 실패',e);break;}
@@ -18218,7 +18224,7 @@ async function sdTriFitCard(text,bt,genEng,memo){
 
 [메모]: ${String(memo||'').slice(0,8000)}
 [문장]: ${text}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    const d=await sdAiCall(prompt,genEng);
     let long=postProcess(String(d.result||'').trim());
     if(long&&bytes(long)>cur){if(bytes(long)>bt)long=await sdFitBytes(long,bt,genEng);if(bytes(long)>cur)return long;}
   }catch(e){console.warn('바이트 늘리기 실패',e);}
@@ -18253,7 +18259,7 @@ ${o.info&&bytes(draft)>o.bt?`- 초안이 ${bytes(draft)}바이트로 ${o.bt}바�
 [부각] 위 [생기부 작성 기준], 검토 기준 파일, 이 선생님이 고쳐 온 방식에 비추어, 최종 글에서 평가자에게 이 학생의 강점으로 읽힐 구절을 모두 고르고(보통 3~6개), 구절마다 해당하는 기준을 짧게 붙일 것. 기준의 예: 성취와 학업 역량, 비판적 사고력, 탐구의 깊이, 자기주도성, 학업 열정과 노력, 이 학생만의 관점과 해석, 문제 해결, 성장과 변화, 협업과 소통, 리더십, 배려와 공동체, 성실과 책임, 진로 연계, 발전 가능성, 그 밖에 기준 문서에 있는 것. 학생이 주장하거나 조사한 내용 자체, 활동 이름, 맡은 역할만 적은 평범한 서술은 고르지 말 것. 구절은 최종 글에 있는 그대로 한 글자도 바꾸지 않고 옮길 것(각 8~45자)
 다른 말 없이 JSON 하나만 출력: {"문제":["찾아서 고친 문제를 짧게(20자 안팎)", ...], "최종":"고친 생기부 문장 전체", "부각":[{"구절":"최종 글에서 그대로 옮긴 구절","기준":"해당 기준","근거":"이 구절의 바탕이 된 메모 부분을 메모에 적힌 그대로 한 글자도 바꾸지 않고 짧게(10~40자)"}, ...]}`:`
 다른 말 없이 JSON 하나만 출력: {"문제":["찾은 문제를 짧게", ...], "최종":"고친 생기부 문장 전체"}`}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+    const d=await sdAiCall(prompt,genEng);
     const m=String(d.result||'').match(/\{[\s\S]*\}/);
     const no={text:draft,problems:[],hi:[],failed:1};
     if(!m)return o.info?no:draft;
@@ -18282,7 +18288,7 @@ async function sdFixSpots(text,genEng){
   if(!bad.length)return text;
   try{
     const prompt=`아래 학교생활기록부 문장들을 각 "고칠점"대로만 고쳐라. 고칠점과 관계없는 내용과 표현은 그대로 두고, 새로운 내용을 덧붙이지 말 것. 기관명은 "항공 관련 박물관"처럼 일반화할 것. 학생 내면 단정은 교사 관찰자 시점("~라고 밝힘", "~라고 서술함", "~를 소감으로 남김", "~하는 모습을 보임")으로 바꾸되, 여러 문장이 같은 마무리 표현으로 끝나지 않게 고르게 쓸 것. 모든 문장은 "~함/음/됨/임" 같은 명사형 어미와 마침표로 끝낼 것. 다른 말 없이 JSON 배열 ["고친 문장1", "고친 문장2", ...] 하나만 출력(순서와 개수는 입력과 같게).\n\n${JSON.stringify(bad)}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const d=await sdAiCall(prompt,genEng,'sonnet');
     const m=String(d.result||'').match(/\[[\s\S]*\]/);
     const arr=m?JSON.parse(m[0]):[];
     bad.forEach((b,i)=>{
@@ -18310,7 +18316,7 @@ async function sdBimun(text,genEng,lead){
 다른 말 없이 JSON 하나만: {"비문":[{"문장":"","종류":"","이유":"","수정":""}]} (없으면 빈 배열)
 
 ${text}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const d=await sdAiCall(prompt,genEng,'sonnet');
     const m=String(d.result||'').match(/\{[\s\S]*\}/);if(!m)return text;
     const list=(JSON.parse(m[0])['비문']||[]).filter(x=>x&&x['문장']);
     list.forEach(x=>{
@@ -18561,7 +18567,7 @@ ${JSON.stringify(j.bad)}`;
     agFxDocs[did]={n:j.st.name,tab:j.it.sub?`${TL[j.it.tab]||j.it.tab} ${j.it.sub}`:(TL[j.it.tab]||j.it.tab),a:j.it.text,b:j.it.text,ex:sdNeisEx(j.it.tab)};
     try{
       let t=j.it.text;const ch=[];
-      const arr=j.bad.length?await(async()=>{const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+      const arr=j.bad.length?await(async()=>{const d=await sdAiCall(prompt,genEng,'sonnet');
         const m=String(d.result||'').match(/\[[\s\S]*\]/);return m?JSON.parse(m[0]):[];})():[];
       j.bad.forEach((b,i)=>{let fx=postProcess(String(arr[i]||'').trim());if(!fx)return;if(/\.$/.test(b.문장)&&!fx.endsWith('.'))fx+='.';
         if(fx.length>b.문장.length*1.4+30||fx.length<b.문장.length*0.5)return;
@@ -18604,7 +18610,7 @@ async function sdAutoFix(text,genEng){
 다른 말 없이 JSON 배열 하나만 출력: 문장 순서대로 고친 문장 ["...", ...]
 
 ${JSON.stringify(bad)}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const d=await sdAiCall(prompt,genEng,'sonnet');
     const m=String(d.result||'').match(/\[[\s\S]*\]/);const arr=m?JSON.parse(m[0]):[];
     bad.forEach((b,i)=>{let fx=postProcess(String(arr[i]||'').trim());if(!fx)return;if(!fx.endsWith('.'))fx+='.';
       if(fx.length>b.문장.length*1.4+30||fx.length<b.문장.length*0.5)return;
@@ -18718,7 +18724,7 @@ async function sdTriLearnPeek(a,b,genEng){
 
 [초안]: ${a}
 [수정본]: ${b}`;
-    const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt,model:'sonnet'});
+    const d=await sdAiCall(prompt,genEng,'sonnet');
     const m=String(d.result||'').match(/\[[\s\S]*\]/);return m?JSON.parse(m[0]).map(x=>String(x).replace(/·/g,', ').trim()).filter(Boolean).slice(0,5):[];
   }catch(e){console.warn('배운 것 보기 실패',e);return[];}
 }
@@ -18754,7 +18760,7 @@ ${byTab[tab].map((j,i)=>`예 ${i+1}\n초안: ${j.p.text}\n최종: ${j.fin}`).joi
 - 맞춤법이나 띄어쓰기만 고친 것은 취향으로 적지 말 것
 다른 말 없이 JSON 하나만: {"목록":[{"내용":"","기존":[번호],"확인":true}]} (새로 생긴 줄은 "기존":[] , "확인":true)`;
       try{
-        const d=genEng==='gemini'?await callGeminiAPI({prompt}):await callClaudeAPI({apiKey,prompt});
+        const d=await sdAiCall(prompt,genEng);
         const m=String(d.result||'').match(/\{[\s\S]*\}/);if(!m)continue;
         const list=(JSON.parse(m[0])['목록']||[]).filter(x=>x&&String(x['내용']||'').trim());
         const used=new Set(),now=Date.now();

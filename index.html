@@ -16304,6 +16304,7 @@ async function sdWsLinkLoad(tabType){
       // 글로 옮길 답이 없는 학습지(게임 등)도 빼지 않음 — '학습지' 보기로 학생 화면 그대로 볼 수 있게
       rows=(subs||[]).map(sub=>{const w=ws.find(x=>x.id===sub.worksheet_id);return w&&w.kind!=='padlet'&&!wsIsPurchase(w)?{w,sub,text:sdWsAnswerText(w,sub)}:null;})
         .filter(Boolean).sort((a,b)=>String(b.sub.updated_at||'').localeCompare(String(a.sub.updated_at||'')));
+      await sdMdApply(rows,s);
       sdWsCache[sid]={t:Date.now(),rows};
     }
     if(getStu()?.id!==sid||!document.getElementById('sdWsLink'))return;
@@ -19731,6 +19732,25 @@ function bkWriteIn(ta,text,sid){
 
 // 일괄 생성 전에 학생마다 제출한 학습지를 메모에 넣음(학생 화면 '온라인 학습지'와 같은 기준, 이미 든 건 건너뜀, 낸 순서대로)
 // 이 학생이 낸 학습지(담임·동아리 탭이면 교과 외, 세특이면 교과) — 학생 화면 '온라인 학습지'와 같은 기준
+// 친구 미담 칸(라벨 '미담 · …')은 쓴 학생 메모에서 빼고, 칭찬받은 학생 메모에 붙임(같은 학습지에서 이름이 같은 학생, 쓴 학생 이름은 밝히지 않음)
+function sdMdParse(text){const out=[];String(text||'').split('\n').forEach(l=>{const m=/^([^:\n]{1,40}?) · ([^:\n]{1,40}?): ?(.*)$/.exec(l);if(m)out.push({sec:m[1],lab:m[2],line:l,val:m[3]});else if(out.length){out[out.length-1].line+='\n'+l;out[out.length-1].val+='\n'+l;}else out.push({sec:'',lab:'',line:l,val:l});});return out;}
+async function sdMdApply(rows,s){
+  const nm=v=>String(v||'').replace(/\s+/g,'');const me=nm(s?.name);
+  const has=x=>sdMdParse(x.text).some(e=>e.sec==='미담');
+  const tgt=rows.filter(has);if(!tgt.length)return rows;
+  let others=[];
+  try{const{data}=await sb.from('worksheet_submissions').select('worksheet_id,student_id,answers').in('worksheet_id',[...new Set(tgt.map(x=>x.w.id))]);others=data||[];}catch(e){}
+  tgt.forEach(x=>{
+    const keep=sdMdParse(x.text).filter(e=>e.sec!=='미담').map(e=>e.line);
+    if(me)others.filter(o=>o.worksheet_id===x.w.id&&o.student_id!==s.id).forEach(o=>{
+      const es=sdMdParse(sdWsAnswerText(x.w,o)).filter(e=>e.sec==='미담');const who=es.find(e=>/이름/.test(e.lab));
+      if(!who||nm(who.val)!==me)return;
+      es.filter(e=>e!==who&&e.val.trim()).forEach(e=>keep.push(`미담 · 친구가 전한 칭찬: ${e.val.trim()}`));
+    });
+    x.text=keep.join('\n').trim();
+  });
+  return rows;
+}
 async function bgWsRows(s,tab){
   const sid=s.id;const c0=sdWsCache[sid];let rows=c0&&Date.now()-c0.t<60000?c0.rows:null;
   if(!rows){
@@ -19741,6 +19761,7 @@ async function bgWsRows(s,tab){
     await Promise.all(ws.filter(w=>/data-sdt-src=/.test(String(w.custom_html||'').slice(0,600))).map(w=>wsResolveSrc(w).catch(()=>{})));
     rows=(subs||[]).map(sub=>{const w=ws.find(x=>x.id===sub.worksheet_id);return w&&w.kind!=='padlet'&&!wsIsPurchase(w)?{w,sub,text:sdWsAnswerText(w,sub)}:null;})
       .filter(Boolean).sort((a,b)=>String(b.sub.updated_at||'').localeCompare(String(a.sub.updated_at||'')));
+    await sdMdApply(rows,s);
     sdWsCache[sid]={t:Date.now(),rows};
   }
   const hid=await sdWsHiddenGet();

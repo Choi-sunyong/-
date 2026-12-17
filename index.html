@@ -19227,12 +19227,21 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
   if(fileExample?.base64)parts.push({inlineData:{mimeType:fileExample.mediaType||'application/pdf',data:fileExample.base64}});
   parts.push({text:prompt});
   const model='gemini-3.5-flash';
-  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
-    method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
-    body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192}})
-  });
-  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(translateApiError(e?.error?.message)||`Gemini API ${r.status}`);}
+  // 사용자가 몰려 503·429가 나면 잠깐 쉬었다 다시 보냄(세 장을 한꺼번에 만들 때 자주 걸림, 2026-12-17)
+  let r;
+  for(let k=0;;k++){
+    r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':geminiApiKey,...(geminiApiKey?{'x-sdt-direct':'1'}:{})},
+      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:8192}})
+    });
+    if(r.ok)break;
+    const e=await r.json().catch(()=>({}));const msg=e?.error?.message||'';
+    const busy=[429,500,503].includes(r.status)||/high demand|overloaded|unavailable|try again/i.test(msg);
+    if(busy&&k<4){await new Promise(z=>setTimeout(z,(2000*2**k)+Math.random()*1500));continue;}
+    if(busy)throw new Error('Gemini 사용자가 많아 응답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+    throw new Error(translateApiError(msg)||`Gemini API ${r.status}`);
+  }
   const data=await r.json();
   if(data?.candidates?.[0]?.finishReason==='MAX_TOKENS')throw new Error('Gemini 응답이 너무 길어서 중간에 잘렸어요(출력 토큰 한도 초과). 목표 바이트를 줄이거나 Claude 엔진으로 다시 시도해보세요.');
   const result=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');

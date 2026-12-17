@@ -2422,18 +2422,22 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:t
     const q=from0(t);if(t!=='students')return q;
     const up0=q.update.bind(q);
     q.update=function(vals,...rest){
-      if(!vals||typeof vals.setech!=='string')return up0(vals,...rest);
+      if(!vals||(typeof vals.setech!=='string'&&typeof vals.changye!=='string'))return up0(vals,...rest);
       const flt=[];
       const b={eq(k,v){flt.push([k,v]);return b;},
         then(res,rej){return (async()=>{
           let v=vals;
           try{const id=(flt.find(f=>f[0]==='id')||[])[1];
-            if(id!=null){const{data}=await from0('students').select('setech').eq('id',id).maybeSingle();
-              const srv=JSON.parse(data?.setech||'{}'),loc=JSON.parse(vals.setech||'{}');let fixed=false;
-              Object.keys(srv).forEach(sub=>{const a=srv[sub]&&srv[sub].attitude;if(!a)return;
-                if(loc[sub]&&!('attitude' in loc[sub])){loc[sub].attitude=a;fixed=true;}});
-              if(fixed){v={...vals,setech:JSON.stringify(loc)};
-                try{const st=(typeof allStudents==='function'?allStudents():[]).find(x=>x.id===id);if(st)st.setech=v.setech;}catch(e){}}}
+            // (2026-12-17 확대) 수우미양가만이 아니라, 서버에는 있는데 이쪽 화면에는 없는 칸(성취도, 학습 기록, 아난다·다른 기기가 넣은 칸 등)을
+            // 과목·탭 안에서 모두 살려서 저장함. 이쪽에서 지운 칸은 null이나 ''로 남겨 두므로 되살아나지 않음.
+            if(id!=null){const cols=['setech','changye'].filter(c=>typeof vals[c]==='string');
+              const{data}=await from0('students').select(cols.join(',')).eq('id',id).maybeSingle();
+              const nv={...vals};let any=false;
+              cols.forEach(c=>{let srv={},loc={};try{srv=JSON.parse(data?.[c]||'{}');loc=JSON.parse(vals[c]||'{}');}catch(e){return;}let fixed=false;
+                Object.keys(srv).forEach(sub=>{const so=srv[sub],lo=loc[sub];if(!so||typeof so!=='object'||Array.isArray(so)||!lo||typeof lo!=='object'||Array.isArray(lo))return;
+                  Object.keys(so).forEach(k=>{if(!(k in lo)&&so[k]!=null&&so[k]!==''){lo[k]=so[k];fixed=true;}});});
+                if(fixed){nv[c]=JSON.stringify(loc);any=true;}});
+              if(any){v=nv;try{const st=(typeof allStudents==='function'?allStudents():[]).find(x=>x.id===id);if(st)cols.forEach(c=>{st[c]=v[c];});}catch(e){}}}
           }catch(e){}
           let r=up0(v,...rest);flt.forEach(([k,x])=>{r=r.eq(k,x);});return r;
         })().then(res,rej);}};
@@ -15252,7 +15256,7 @@ function getCareerInfo(s){
 }
 function careerPromptLine(career){
   if(!career.clarity||!career.goal)return'';
-  return`[진로 관련 역량 참고 — 진로희망 직업명·직종명을 문장에 직접 쓰지 말 것. 대신 해당 진로와 연결되는 관심 분야나 역량(예: 금융 분야에 대한 관심, 사회적 문제에 대한 탐구 역량 등)으로만 자연스럽게 녹여 서술할 것]: ${career.goal}\n`;
+  return`[진로 관련 역량 참고 — 진로희망 직업명·직종명을 문장에 직접 쓰지 말 것. 대신 해당 진로와 연결되는 관심 분야나 역량(예: 금융 분야에 대한 관심, 사회적 문제에 대한 탐구 역량 등)으로만 자연스럽게 녹여 서술할 것. 단, 과목 활동과 실제로 이어지는 경우에만 쓰고 억지로 연결하지 말 것]: ${career.goal}\n`;
 }
 async function saveCareerField(field,v,rerender){
   const s=getStu();if(!s)return;
@@ -15297,8 +15301,8 @@ function computeSetechGrade(label,studentId){
 }
 
 const SETECH_GRADE_PHRASE={
-  1:'이 학생은 수업 내용을 깊이 이해하고 탁월한 학업 성취를 보이므로, 지적 탐구력과 높은 이해도가 자연스럽게 드러나도록 서술하세요. 단, "1등급", "최상위", "또래 대비" 같은 직접적인 등급·순위 표현은 절대 쓰지 마세요.',
-  2:'이 학생은 수업 내용을 충실히 이해하고 우수한 학업 성취를 보이므로, 성실한 학습 태도와 이해력이 자연스럽게 드러나도록 서술하세요. 단, 등급·순위 표현은 절대 쓰지 마세요.',
+  1:'이 학생은 수업 내용을 깊이 이해하고 높은 학업 성취를 보임. 자료를 분석하고 비교하고 논증한 장면으로 이해의 깊이와 탐구력이 드러나게 쓸 것. 성취를 꾸밈말로 직접 평가하지 말고, 등급, 순위, 점수, 최상위, 또래 대비 같은 표현은 절대 쓰지 말 것.',
+  2:'이 학생은 수업 내용을 충실히 이해하고 좋은 학업 성취를 보임. 활동 장면으로 이해력과 꾸준한 노력이 드러나게 쓸 것. 등급, 순위, 점수 표현은 절대 쓰지 말 것.',
   3:null,
   4:null,
   5:null
@@ -15332,7 +15336,7 @@ async function clearExamScore(studentId,label){
   const st=allStudents().find(x=>x.id===studentId);if(!st)return;
   openTypedResetConfirm(`"${st.name}" 학생의 "${label}" 시험 점수`,async()=>{
     let setech={};try{setech=JSON.parse(st.setech||'{}');}catch(e){}
-    if(setech[label]){delete setech[label].examScores;delete setech[label].absScore;st.setech=JSON.stringify(setech);
+    if(setech[label]){setech[label].examScores=null;setech[label].absScore=null;st.setech=JSON.stringify(setech);
       await sb.from('students').update({setech:st.setech}).eq('id',st.id);}
     renderSb();renderMain();
   });
@@ -15876,7 +15880,7 @@ async function runScoreDelete(){
   for(const s of allStudents()){
     let setech={};try{setech=JSON.parse(s.setech||'{}');}catch(e){}
     let changed=false;
-    toDelete.forEach(sub=>{if(setech[sub]?.examScores!=null){delete setech[sub].examScores;changed=true;}});
+    toDelete.forEach(sub=>{if(setech[sub]?.examScores!=null){setech[sub].examScores=null;changed=true;}});
     if(changed){s.setech=JSON.stringify(setech);await sb.from('students').update({setech:s.setech}).eq('id',s.id);deleted++;}
   }
   showToast(`${toDelete.join(', ')} 성적 ${deleted}명 삭제 완료`);
@@ -18291,7 +18295,7 @@ async function sdFitBytes(text,bt,genEng){
   for(let i=0;i<2&&bytes(text)>bt;i++){
     try{
       const cur=bytes(text),cut=cur-bt+Math.round(bt*0.03);
-      const prompt=`아래 학교생활기록부 문장은 지금 ${cur}바이트다. ${bt}바이트 이하가 되도록 약 ${cut}바이트(한글 약 ${Math.ceil(cut/3)}자)를 줄여라. 바이트는 프로그램이 따로 세니 직접 세지 말고, 도구나 명령도 쓰지 말 것. 핵심 활동과 역량은 남기고 덜 중요한 수식어와 부연을 덜어 낼 것. 줄인 뒤에도 무엇을 했는지(대상, 만든 것, 결론) 알 수 있게 남길 것. 새로운 내용을 덧붙이지 말고, 문체와 종결 어미(~함, ~음, ~임)와 활동 제목 표기는 그대로 유지할 것. 줄인 생기부 문장만 출력하고 설명, 바이트 수, 머리말은 절대 쓰지 말 것.\n\n${text}`;
+      const prompt=`아래 학교생활기록부 문장은 지금 ${cur}바이트다. ${bt}바이트 이하가 되도록 약 ${cut}바이트(한글 약 ${Math.ceil(cut/3)}자)를 줄여라. 바이트는 프로그램이 따로 세니 직접 세지 말고, 도구나 명령도 쓰지 말 것. 핵심 활동과 역량은 남기고, 겹치는 표현과 덜 중요한 수식어와 부연부터 덜어 낼 것. 활동을 통째로 빼거나 한 줄 요약으로 만들지 말고, 활동마다 무엇을 주장하거나 만들었는지와 근거 한 가지는 남길 것. 줄인 뒤에도 무엇을 했는지(대상, 만든 것, 결론) 알 수 있게 남길 것. 새로운 내용을 덧붙이지 말고, 문체와 종결 어미(~함, ~음, ~임)와 활동 제목 표기는 그대로 유지할 것. 줄인 생기부 문장만 출력하고 설명, 바이트 수, 머리말은 절대 쓰지 말 것.\n\n${text}`;
       const d=await sdAiCall(prompt,genEng);
       const short=postProcess(String(d.result||'').trim());
       if(short&&bytes(short)<bytes(text))text=short;else break;
@@ -18332,7 +18336,13 @@ ${o.att?`${o.att.trim()} (초안에 이 태도가 알맞게 반영됐는지 확�
 ${o.kws?`[키워드]: ${o.kws}\n`:''}
 [초안]: ${draft}
 
-[찾을 문제]
+${o.lite?`[찾을 문제]
+1. 비문과 이해 안 되는 문장: 주어와 서술어가 맞지 않음, 앞뒤 논리 비약, 무엇을 가리키는지 모를 말. 너무 긴 문장은 둘로 나눌 것
+2. 반복: 같은 내용을 두 번 쓴 곳, 같은 표현이 가까이에서 되풀이된 곳
+3. 메모에 없는 내용을 지어낸 곳(지어낸 부분은 뺄 것)
+4. 메모의 [모둠 정보]에 다른 모둠원의 역할이나 몫으로 적힌 일을 이 학생이 한 일처럼 쓴 곳(빼거나 이 학생이 실제로 한 일로 바로잡을 것)
+${(()=>{const f=checkForbidden(draft);return f.length?`5. 반드시 고칠 표현(빼거나 일반화): ${f.join(', ')}\n`:'';})()}6. 맞춤법과 띄어쓰기
+`:`[찾을 문제]
 1. 비문과 이해 안 되는 문장: 주어와 서술어가 맞지 않음, 앞뒤 논리 비약, 서로 다른 종류를 나란히 놓음, 내용 없이 끝나는 문장, 처음 읽는 사람이 다시 읽어야 할 만큼 정보를 몰아넣거나 무엇을 가리키는지 모를 말("이를", "해당")을 쓴 문장. 너무 긴 문장은 둘로 나눌 것
 2. 반복: 같은 활동·같은 내용을 두 번 쓴 곳, 같은 동사나 평가어("꼽음", "밝힘", "의미 있었다" 등)가 가까이에서 되풀이된 곳, 한 단어가 한 구절 안에서 겹친 곳
 3. 상충: "가장 ~했다"는 평가가 서로 다른 활동에 두 번 붙는 등 앞뒤가 부딪치는 서술
@@ -18341,8 +18351,8 @@ ${o.kws?`[키워드]: ${o.kws}\n`:''}
 ${(()=>{const f=checkForbidden(draft);return f.length?`6. 반드시 고칠 표현(빼거나 일반화, 기관명은 "항공 관련 박물관"처럼): ${f.join(', ')}\n`:'';})()}7. 맞춤법과 띄어쓰기(예: "상호의존적" → "상호 의존적")
 8. 학생 본인 입장의 서술: 학생의 생각, 느낌, 깨달음, 다짐을 교사가 사실처럼 단정한 문장("지식과 자신감을 얻음", "진로 확신을 굳힘", "의미를 둠", "성장으로 여김", "깨달았으며", "혼자가 편하다고 여겼으나" 등). 교사가 관찰한 행동과 학생이 학습지나 발표에서 밝힌 내용을 구분해, 학생 진술은 "~라고 밝힘", "~라고 서술함", "~를 소감으로 남김", 행동은 "~하는 모습을 보임"처럼 교사 관찰자 시점으로 바꿀 것. 같은 마무리 표현이 반복되지 않게 고르게 쓸 것
 ${o.titleRule?`9. 학습지 제목 표기: ${o.titleRule}\n`:''}
-[고칠 때 지킬 것]
-- 문제가 없는 문장은 그대로 둘 것. 메모에 없는 새 내용을 덧붙이지 말 것
+`}[고칠 때 지킬 것]
+${o.lite?'- 문장 순서, 구성, 문체, 끝맺음은 바꾸지 말 것. 위 문제가 있는 곳만 고칠 것\n':''}- 문제가 없는 문장은 그대로 둘 것. 메모에 없는 새 내용을 덧붙이지 말 것
 - 분량은 초안과 비슷하게(${o.bt}바이트 이내) 유지
 - 모든 문장은 "~함", "~음", "~됨", "~임" 같은 명사형 어미와 마침표로 끝낼 것. 중간점(·), 한자, 진로 직업명은 쓰지 말 것
 ${o.lead?`- 글 맨 앞의 "${o.lead}"는 글자 하나 바꾸지 말고 그대로 두고, 그 뒤에 자연스럽게 이어지게 할 것\n`:''}
@@ -18843,7 +18853,7 @@ document.addEventListener('input',e=>{const id=e.target?.id;if(id!=='resArea'&&i
   clearTimeout(sdLiveLearnT);sdLiveLearnT=setTimeout(()=>{const s=typeof getStu==='function'?getStu():null;if(s)sdTasteLearn(s);},10000);});
 async function sdTasteLearn(s){
   try{
-    await sdTasteGet();
+    sdTasteData=null;await sdTasteGet(); // 다른 화면·기기에서 바뀐 취향 목록을 덮어쓰지 않게 서버 최신본부터
     const jobs=[];
     const scan=(json,isSet)=>{let d={};try{d=JSON.parse(json||'{}');}catch(e){}Object.keys(d).forEach(k=>{const p=d[k]?.triPick;if(!p||(p.learned&&!p.learnedFor))return;const tab=isSet?'setech':k;const fin=String(getResultFor(s,tab,isSet?k:null)||'').trim();if(p.learnedFor===fin)return;jobs.push({tab,sub:isSet?k:null,p,fin});});};
     scan(s.setech,true);scan(s.changye,false);
@@ -18939,11 +18949,11 @@ async function generateTab(tabType,label,feedback='',tri=0){
   const verifiedContent=(data.verifiedContent||'').trim();
   const pptxBlock=extractedTextBlock(files);
   prompt+=`
-${sdLead?`[문두 — 매우 중요]: 결과 맨 앞에는 프로그램이 "${sdLead}"를 자동으로 붙인다. 너는 그 바로 뒤에 자연스럽게 이어지는 부분만 출력할 것. 문두를 다시 쓰지 말고, 문두와 겹치는 말(동아리나 반 이름, '~동아리에서', '~시간에' 등)로 시작하지 말 것.${isSetech?'':` 단, 학습지 제목을 밝혀 "'제목' 활동에서"로 시작하는 것은 괜찮음.`} 예: 문두가 "항공 동아리 '코리아윙즈' 활동에서"이면 "항공산업의 미래를 주제로 ~"처럼 바로 내용으로 시작할 것\n`:''}${command?`[최우선 작성 지시 — 아래 지시사항을 가장 먼저 따를 것. 기본 조건보다 우선함]:\n${command}\n`:''}
+${sdLead?`[문두 — 매우 중요]: 결과 맨 앞에는 프로그램이 "${sdLead}"를 자동으로 붙인다. 너는 그 바로 뒤에 자연스럽게 이어지는 부분만 출력할 것. 문두를 다시 쓰지 말고, 문두와 겹치는 말(동아리나 반 이름, '~동아리에서', '~시간에' 등)로 시작하지 말 것.${isSetech?'':` 단, 학습지 제목을 밝혀 "'제목' 활동에서"로 시작하는 것은 괜찮음.`} 예: 문두가 "항공 동아리 '코리아윙즈' 활동에서"이면 "항공산업의 미래를 주제로 ~"처럼 바로 내용으로 시작할 것\n`:''}${command?(isSetech?`[학생별 중점 사항 — 우선순위의 사실과 금지를 지키는 범위에서 가장 먼저 반영할 것]:\n${command}\n`:`[최우선 작성 지시 — 아래 지시사항을 가장 먼저 따를 것. 기본 조건보다 우선함]:\n${command}\n`):''}
 ${commonGuide?`[공통 추가 명령어 — 위 최우선 지시 다음으로 따를 것]:\n${commonGuide}\n`:''}
 [긍정 키워드]: ${formatKwList(posK)}
 [부정 키워드]: ${formatKwList(negK)}
-[활동 메모]: ${data.memo||'없음'}
+[활동 메모]: ${sdSplitGroupMemo(data.memo,s.name)||'없음'}
 ${isSetech?setechScorePromptLine(s,label)+recAttPromptLine(s,label)+recLeaderPromptLine(s,label):recRolePromptLine(s,tabType)+recAttPromptLine(s,'@'+tabType)}${careerPromptLine(career)}${sdtExBlock(commonExample)}
 ${verifiedContent?`[검증된 첨부파일 내용 - 선생님이 직접 확인한 내용이므로 그대로 신뢰하고 활용할 것]:\n${verifiedContent}\n`:''}
 ${pptxBlock?`${pptxBlock}\n(위 PPTX 추출 텍스트는 슬라이드에 실제로 적힌 내용 그대로이므로 정확하게 신뢰하고 활용할 것)\n`:''}
@@ -18968,7 +18978,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       if(q){text=await sdTriFitCard(text,tBody,genEng,data.memo);return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit:''};} // 카드 초안: 분량만 맞추고, 검토는 고른 한 장만
       if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
       if(!q&&btn)btn.innerHTML='<span class="spin"></span> 다듬는 중...';
-      {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo,tabType),bt:t,lead:sdLead,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType)},genEng);text=sdLeadBody(sdFixLead(r,sdLead)??sdLeadJoin(text,sdLead),sdLead);}
+      {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:sdSplitGroupMemo(data.memo,s.name),kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo,tabType),bt:t,lead:sdLead,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType),lite:isSetech},genEng);text=sdLeadBody(sdFixLead(r,sdLead)??sdLeadJoin(text,sdLead),sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return null;
       if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
       let preFit='';
@@ -19573,6 +19583,27 @@ function sdFinalExamples(tabType,subject,curId,n=3){
     if(r.length>=150&&!out.includes(r))out.push(r);
     if(out.length>=n)return out;}}
   return out;
+}
+// 모둠 정보 분리(2026-12-17): 학습지 메모에는 모둠원 네 명의 이름·역할·제작 계획이 다 들어 있어서, 생성할 때 다른 모둠원이 한 일을
+// 이 학생의 일로 쓰는 실수가 났음(예: 서기 학생에게 '핵심 문구와 구성을 완성함'). 그 줄들을 메모에서 떼어 따로 표시해 넘김.
+function sdSplitGroupMemo(memo,name){
+  memo=String(memo||'');if(!/모둠원\s*\d+\s*(이름|역할)\s*:|제작 계획\s*:/.test(memo))return memo;
+  const full=String(name||'').replace(/\s/g,''),given=full.length>=3?full.slice(1):full;
+  const isMe=n=>{n=String(n||'').replace(/\s/g,'');return !!n&&(n===full||n===given||full.endsWith(n));};
+  const roster={},others=[],keep=[];let inPlan=false;
+  String(memo).split('\n').forEach(line=>{
+    const t=line.trim();let m;
+    if((m=t.match(/^모둠원\s*(\d+)\s*이름\s*:\s*(.+)$/))){(roster[m[1]]=roster[m[1]]||{}).n=m[2].trim();inPlan=false;return;}
+    if((m=t.match(/^모둠원\s*(\d+)\s*역할\s*:\s*(.+)$/))){(roster[m[1]]=roster[m[1]]||{}).r=m[2].trim();inPlan=false;return;}
+    let body=t;if((m=t.match(/^제작 계획\s*:\s*(.*)$/))){inPlan=true;body=m[1];if(!body)return;}
+    if(inPlan){const pm=body.match(/^([가-힣]{2,4})\s*:\s*(.+)$/);
+      if(pm){if(isMe(pm[1]))keep.push(`제작 계획 중 이 학생 몫: ${pm[2]}`);else others.push(`${pm[1]}: ${pm[2]}`);return;}
+      if(!body){return;}inPlan=false;}
+    keep.push(line);});
+  const ro=Object.values(roster).filter(x=>x.n);
+  const me=ro.find(x=>isMe(x.n));
+  const lines=[...(me?[`이 학생: ${me.n}${me.r?`(${me.r})`:''}`]:[]),...ro.filter(x=>x!==me).map(x=>`다른 모둠원: ${x.n}${x.r?`(${x.r})`:''}`),...others.map(x=>`다른 모둠원 몫: ${x}`)];
+  return keep.join('\n')+(lines.length?`\n\n[모둠 정보 — 아래 다른 모둠원의 역할과 몫은 이 학생이 한 일이 아니다. 이 학생의 일로 쓰지 말 것]\n${lines.join('\n')}`:'');
 }
 // ===== 교과 세특 지시문(2026-12-17 개편): 우선순위 + 구성 + 쓰는 법 + 쓰지 않는 것 + 다른 과목 예시 =====
 function sdSetechRules({tBody,memo}){

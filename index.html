@@ -21533,7 +21533,8 @@ function openExportModal(){
     <div class="ex-row" id="exportSubjectWrap" style="display:none;"><span class="ex-lb">과목</span><div id="exportSubjectBtns" class="ex-seg"></div></div>
     <div class="ex-foot">
       <button class="ct2-btn" onclick="closeModal()">닫기</button>
-      <button class="ct2-btn primary" onclick="runExport()">${recIc('down',15)}텍스트 받기</button>
+      <button class="ct2-btn" onclick="runExport()">${recIc('down',15)}텍스트 받기</button>
+      <button class="ct2-btn primary" onclick="openNeisExcelUpload()">${recIc('down',15)}나이스 엑셀 받기</button>
     </div>
   </div>`;
   (document.getElementById('app')||document.body).appendChild(d);
@@ -21618,13 +21619,37 @@ function buildAltRomanName(name){
   if(!roman||!eng)return null;
   return (roman+eng).replace(/\s+/g,'').toLowerCase();
 }
+// 나이스 양식은 다시 저장하지 않고 원본 시트 XML의 특기사항 칸만 끼워 넣음 — 머리글(줄바꿈 등)·서식이 그대로 남아야 업로드됨 (2026-12-17)
+async function neisXlsxPatch(buf,fills){
+  const zip=await JSZip.loadAsync(buf);
+  let path='xl/worksheets/sheet1.xml';
+  try{
+    const wbx=await zip.file('xl/workbook.xml').async('string');
+    const rid=(wbx.match(/<sheet\b[^>]*\br:id="([^"]+)"/)||[])[1];
+    const rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
+    const rel=rid&&(rels.match(new RegExp('<Relationship\\b[^>]*Id="'+rid+'"[^>]*>'))||[])[0];
+    const tg=rel&&(rel.match(/Target="([^"]+)"/)||[])[1];
+    if(tg)path=tg.startsWith('/')?tg.slice(1):'xl/'+tg.replace(/^\.\//,'');
+  }catch(e){}
+  let xml=await zip.file(path).async('string');
+  const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r/g,'&#xd;');
+  for(const [addr,txt] of Object.entries(fills)){
+    const row=addr.replace(/^[A-Z]+/,'');
+    const cell=`<c r="${addr}"${(xml.match(new RegExp('<c r="'+addr+'"[^>]*?\\s(s="\\d+")'))||[])[1]?' '+xml.match(new RegExp('<c r="'+addr+'"[^>]*?\\s(s="\\d+")'))[1]:''} t="inlineStr"><is><t xml:space="preserve">${esc(txt)}</t></is></c>`;
+    const reCell=new RegExp('<c r="'+addr+'"(?:[^>]*/>|[^>]*>[\\s\\S]*?</c>)');
+    if(reCell.test(xml))xml=xml.replace(reCell,()=>cell);
+    else xml=xml.replace(new RegExp('(<row\\b[^>]*\\br="'+row+'"[^>]*>[\\s\\S]*?)(</row>)'),(m,a,b)=>a+cell+b);
+  }
+  zip.file(path,xml);
+  return await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
+}
 function openNeisExcelUpload(){
   const inp=document.createElement('input');
   inp.type='file';inp.accept='.xlsx';
   inp.onchange=e=>{
     const file=e.target.files[0];if(!file)return;
     const reader=new FileReader();
-    reader.onload=evt=>{
+    reader.onload=async evt=>{
       try{
         const wb=XLSX.read(evt.target.result,{type:'array'});
         const sheetName=wb.SheetNames[0];
@@ -21662,7 +21687,7 @@ function openNeisExcelUpload(){
           const alt=buildAltRomanName(s.name);
           if(alt)altMap[alt]=txt;
         });
-        let filled=0;const missing=[];
+        let filled=0;const missing=[];const neisFills={};
         for(let r=range.s.r+1;r<=range.e.r;r++){
           const nameCell=ws[XLSX.utils.encode_cell({r,c:colName})];
           const name=nameCell?String(nameCell.v||'').trim():'';
@@ -21674,10 +21699,10 @@ function openNeisExcelUpload(){
             txt=altMap[norm];
           }
           const addr=XLSX.utils.encode_cell({r,c:colContent});
-          if(txt){ws[addr]={t:'s',v:txt};filled++;}
+          if(txt){neisFills[addr]=txt;filled++;}
           else missing.push(name);
         }
-        const out=XLSX.write(wb,{bookType:'xlsx',type:'array',compression:true});
+        const out=await neisXlsxPatch(evt.target.result,neisFills);
         const sizeKB=Math.round(out.byteLength/1024);
         const sizeWarn=sizeKB>=48?`\n\n파일 크기가 ${sizeKB}KB로 나이스 업로드 제한(50KB)에 근접했어요. 업로드가 안 되면 반을 나눠서 다시 시도해주세요.`:'';
         const blob=new Blob([out],{type:'application/octet-stream'});

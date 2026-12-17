@@ -1981,6 +1981,7 @@ body.wsf-dragging .ws-card.wsf:not(.drag),body.wsf-dragging .ws-fd:not(.add):not
 .ag-m.x{align-self:flex-start;font-size:12px;color:#8a7f76;background:none;padding:0 4px;}
 .ag-m.ag-st{align-self:stretch;max-width:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;animation:none;}
 .ag-m.ag-st>span{flex:1;}.ag-m.ag-st>b{color:#c9643f;font-size:12px;}
+.ag-fx{flex-basis:100%;max-height:220px;overflow:auto;margin-top:4px;font-size:12px;line-height:1.5;color:#3d2f26;}.ag-fx p{margin:0 0 5px;}
 .ag-pg{flex-basis:100%;height:6px;border-radius:3px;background:#F0E4DA;overflow:hidden;position:relative;}
 .ag-pg i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#e8946b,#c9643f);transition:width .3s ease;}
 .ag-pg.run i{position:absolute;animation:agPgRun 1.2s ease-in-out infinite;}
@@ -7483,7 +7484,7 @@ async function agSetToggle(v){const el=document.getElementById('agSet');if(!el)r
 async function agSetSave(){await agMemoPut(document.getElementById('agSetTxt').value.trim());agSetToggle(false);agLog.push({r:'x',t:'지침을 저장했어요.'});agSave();agRender();}
 function agToggle(v){agOpen=v==null?!agOpen:v;const pn=document.getElementById('agPanel');if(!pn)return;pn.classList.toggle('on',agOpen);document.getElementById('agBtn')?.classList.toggle('open',agOpen);if(agOpen)agMemoLoad();if(agOpen){agRender();setTimeout(()=>document.getElementById('agInput')?.focus(),50);}}
 function agClear(){agLog=[];agSave();agRender();}
-let agPending=null,agStatusTxt='',agStatusPct=null;
+let agPending=null,agStatusTxt='',agStatusPct=null,agStatusLines=[];
 function agStatus(t,pct){agStatusTxt=t;agStatusPct=pct==null?null:Math.max(0,Math.min(100,Math.round(pct)));agRender();}
 async function agApply(ok){
   const p=agPending;if(!p)return;agPending=null;
@@ -7497,7 +7498,7 @@ function agRender(){
   const box=document.getElementById('agLogBox');if(!box)return;
   box.innerHTML=agLog.length?agLog.map((m,i)=>`<div class="ag-m ${m.r}" style="${i<agLog.length-2?'animation:none':''}">${escHtml(m.t)}</div>`).join(''):'<div class="ag-m x">예) 다음 주 화요일 3시에 학년 협의회 추가해 · 10월 일정 보여줘 · 디데이를 수능으로 바꿔</div>';
   if(agPending)box.insertAdjacentHTML('beforeend',`<div class="ag-m a ag-upd"><b>고친 내용</b>\n${escHtml(String(agPending.text||'').trim())}\n\n<span style="color:#8a7f76;font-size:12px;">${agPending.files.map(f=>escHtml(f.path)+(f.isNew?' (새 파일)':f.deleted?' (삭제)':'')).join(' · ')}</span><div style="display:flex;gap:6px;margin-top:10px;"><button onclick="agApply(true)" style="flex:1;border:0;background:#c9643f;color:#fff;border-radius:9px;padding:8px;font-weight:700;cursor:pointer;font-family:inherit;">반영</button><button onclick="agApply(false)" style="flex:1;border:1px solid #E7E2DC;background:#fff;border-radius:9px;padding:8px;cursor:pointer;font-family:inherit;">버리기</button></div></div>`);
-  if(agBusy)box.insertAdjacentHTML('beforeend',`<div class="ag-m x ag-st"><span>${escHtml(agStatusTxt||'생각하는 중...')}</span>${agStatusPct==null?'':`<b>${agStatusPct}%</b>`}<div class="ag-pg${agStatusPct==null?' run':''}"><i style="width:${agStatusPct==null?30:agStatusPct}%"></i></div></div>`);
+  if(agBusy)box.insertAdjacentHTML('beforeend',`<div class="ag-m x ag-st"><span>${escHtml(agStatusTxt||'생각하는 중...')}</span>${agStatusPct==null?'':`<b>${agStatusPct}%</b>`}<div class="ag-pg${agStatusPct==null?' run':''}"><i style="width:${agStatusPct==null?30:agStatusPct}%"></i></div>${agStatusLines.length?`<div class="ag-fx">${agStatusLines.map(l=>`<p>${escHtml(l)}</p>`).join('')}</div>`:''}</div>`);
   box.scrollTop=box.scrollHeight;
 }
 function agToday(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -7518,7 +7519,7 @@ const AG_SYS=()=>`너는 교사용 업무 앱 '싯다르타' 안의 AI 비서 '�
 - {"type":"open","tab":"dashboard|records|schedule|timetable|memo|contacts|classmgmt|taskmgmt|office|attfinder|toolbox|autologin"} 화면 이동
 - {"type":"get_record","name":"학생 이름"} 학생의 저장된 생기부(나이스 학교생활기록부 원문: 창체·세특·행동특성 등 지난 학년 기록 전부) 조회. 학생의 지난 활동·3분 스피치·세특 내용·진로를 묻거나 그걸 바탕으로 주제·탐구를 추천할 때는 추측하지 말고 반드시 이걸 먼저 한다(결과를 받아 본 뒤 다시 답함). 여러 학생이면 이름마다 하나씩. 원문에서 칸 이름은 문단 앞에 [1 진로활동 33]처럼 붙어 있다. 생기부의 특정 부분(예: 3분 스피치)을 뽑아 달라고 하면 그 활동이 나오는 문단에서 해당 활동 문장만 원문 그대로 옮긴다(고치거나 요약·추측 금지). 표기가 달라도(띄어쓰기, '3분 진로 스피치', '진로디딤 3분 스피치') 같은 활동으로 보고, 진로활동뿐 아니라 자율·자치활동 등 다른 칸도 찾아본 뒤 정말 없을 때만 '기록 없음'이라 한다. 학번은 생기부 원문이 아니라 students의 number를 쓴다.
 - {"type":"record_extract","class":"반 이름(예: 2학년 4반)","terms":["3분 스피치","3분 진로 스피치"],"title":"3분 스피치"} 한 반 학생들의 생기부에서 특정 활동 부분만 원문 그대로 모아 학번순 표로 보여 주고 인쇄 화면을 띄움(기록 없는 학생은 아래에 따로). '생기부에서 ○○ 부분만 뽑아/모아/인쇄해' 같은 요청은 반드시 이걸 쓰고 app_task로 직접 만들지 않는다. terms에는 그 활동이 생기부에 적힐 법한 다른 표기도 함께 넣는다(띄어쓰기는 저절로 무시됨).
-- {"type":"record_fix","class":"반 이름(예: 코리아윙즈, A반, 2학년 4반)"} 한 반 학생들이 써 둔 생기부(행특, 세특, 창체)에서 지역명(나라, 대륙, 도시)과 기재 금지어가 든 문장만 고치고, 목표 바이트(나이스 기준)를 넘는 글은 줄여 저장한 뒤 바뀐 내용을 돌려줌. 실행 전에 '고치는 중' 같은 말을 하지 말고 결과를 받은 뒤 학생별로 짧게 답함. "지역명 고쳐", "금지어 수정해" 같은 요청은 app_task 말고 이것을 씀
+- {"type":"record_fix","class":"반 이름(예: 코리아윙즈, A반, 2학년 4반)"} 한 반 학생들이 써 둔 생기부(행특, 세특, 창체)에서 지역명(나라, 대륙, 도시)과 기재 금지어가 든 문장만 고치고, 목표 바이트(나이스 기준)를 넘는 글은 줄여 저장한 뒤 바뀐 내용을 돌려줌. 실행 전에 '고치는 중' 같은 말을 하지 말 것. 고친 내용은 화면에 이미 한 줄씩 보였으니, 결과를 받은 뒤 몇 명을 고쳤는지와 못 고친 학생만 한두 문장으로 답함. "지역명 고쳐", "금지어 수정해" 같은 요청은 app_task 말고 이것을 씀
 - {"type":"query","table":"표 이름","select":"칸1,칸2","filters":[["칸","eq|neq|gt|gte|lt|lte|ilike|in|is","값"]],"order":"칸","desc":true,"limit":50} 싯다르타에 저장된 모든 데이터를 직접 조회(읽기 전용, 결과를 받아 본 뒤 다시 답함). 아래 [데이터 표]에 있는 표는 무엇이든 된다. 학생·반·학습지·제출·생기부·일정·시간표·연락처 등 앱 데이터에 관한 질문은 추측하거나 못 한다고 하지 말고 먼저 이걸로 확인한다. 학생은 students(class_name 반, name 이름, number 학번), 학습지는 worksheets, 학생 제출은 worksheet_submissions(answers), 업로드한 생기부 원문은 student_records(content). 여러 표가 필요하면 query를 여러 개 한 번에 낸다.
 - {"type":"app_task","request":"..."} 위 목록에 없는 싯다르타 기능을 써야 할 때(메모, 연락처 찾기, 시간표 조회, 학습지 공개/숨김, 출결, 생기부, 계획안 등 무엇이든). request에 사용자가 원하는 걸 구체적으로 적는다. 앱 코드를 읽고 대신 실행한 결과를 받아 본 뒤 답한다.
 - {"type":"update_app","request":"..."} 사용자가 싯다르타 자체를 고치거나 새 기능·디자인 변경을 원할 때(예: "버튼 위치 바꿔", "이런 기능 만들어"). request에 원하는 변경을 자세히 적는다. 고친 결과는 사용자가 확인하고 '반영'을 눌러야 적용된다.
@@ -7665,7 +7666,7 @@ async function agSend(){
     }
     agLog.push({r:'a',t:say||'했어요.'});
   }catch(e){agLog.push({r:'a',t:'오류: '+(e.message||e)});}
-  agBusy=false;agStatusTxt='';agStatusPct=null;agSave();agRender();if(btn)btn.disabled=false;document.getElementById('agBtn')?.classList.remove('busy');
+  agBusy=false;agStatusTxt='';agStatusPct=null;agStatusLines=[];agSave();agRender();if(btn)btn.disabled=false;document.getElementById('agBtn')?.classList.remove('busy');
   if(changed){try{if(topNav==='dashboard')mountHomeDashboard();else if(topNav==='schedule')switchTopNav('schedule');if(typeof mcReload==='function'&&document.querySelector('.mc-wrap'))mcReload();}catch(e){}}
 }
 
@@ -18428,6 +18429,9 @@ function sdHiFind(t,x){x=String(x||'').trim();if(!x)return '';if(t.includes(x))r
   for(let n=w.length-1;n>=2;n--)for(let i=0;i+n<=w.length;i++){const y=w.slice(i,i+n).join(' ').replace(/^[,.\s]+|[,.\s]+$/g,'');if(y.length>=8&&t.includes(y))return y;}return '';}
 // 형광펜으로 띄울 오류를 사람에게 넘기지 않고 고침: 맞춤법 검사기(바로 고칠 것은 바로), 그 밖은 문장마다 고칠 점을 모아 AI가 그 문장만 고침
 // 아난다 record_fix: 한 반의 써 둔 생기부에서 지역명·기재 금지어가 든 문장만 AI로 고쳐 저장 (2026-12-17)
+// 바뀐 부분만: 앞뒤 같은 어절을 덜어 낸 가운데
+function sdFixDiff(a,b){const A=a.split(' '),B=b.split(' ');let i=0;while(i<A.length&&i<B.length&&A[i]===B[i])i++;let j=0;while(j<A.length-i&&j<B.length-i&&A[A.length-1-j]===B[B.length-1-j])j++;
+  return `'${A.slice(i,A.length-j).join(' ')}' → '${B.slice(i,B.length-j).join(' ')||'(뺌)'}'`;}
 async function sdFixRun(clsName){
   const nm=String(clsName||'').replace(/\s/g,'');
   const c=classes.find(x=>x.name.replace(/\s/g,'')===nm)||classes.find(x=>nm&&x.name.replace(/\s/g,'').includes(nm))||classes.find(x=>nm&&nm.includes(x.name.replace(/\s/g,'')));
@@ -18464,8 +18468,10 @@ ${JSON.stringify(j.bad)}`;
         const m=String(d.result||'').match(/\[[\s\S]*\]/);return m?JSON.parse(m[0]):[];})():[];
       j.bad.forEach((b,i)=>{let fx=postProcess(String(arr[i]||'').trim());if(!fx)return;if(/\.$/.test(b.문장)&&!fx.endsWith('.'))fx+='.';
         if(fx.length>b.문장.length*1.4+30||fx.length<b.문장.length*0.5)return;
-        if(fx!==b.문장&&t.includes(b.문장)){t=t.replace(b.문장,fx);ch.push(b.고칠점.join(', '));}});
-      if(bytes(t)>j.bt){const b0=bytes(t)+sdNeisEx(j.it.tab);t=await sdFitBytes(t,j.bt,genEng);ch.push(`분량 ${b0}→${bytes(t)+sdNeisEx(j.it.tab)}바이트`);}
+        if(fx!==b.문장&&t.includes(b.문장)){t=t.replace(b.문장,fx);ch.push(b.고칠점.join(', '));agStatusLines.push(`${j.st.name}: ${sdFixDiff(b.문장,fx)}`);}});
+      if(bytes(t)>j.bt){const b0=bytes(t)+sdNeisEx(j.it.tab);const t0=t;t=await sdFitBytes(t,j.bt,genEng);ch.push(`분량 ${b0}→${bytes(t)+sdNeisEx(j.it.tab)}바이트`);
+        const S0=t0.match(/[^.]*?\.(?=\s|$)/g)||[],S1=t.match(/[^.]*?\.(?=\s|$)/g)||[];S0.forEach((x,k)=>{if(S1[k]!==undefined&&x.trim()!==S1[k].trim())agStatusLines.push(`${j.st.name}: ${sdFixDiff(x.trim(),S1[k].trim())}`);});
+        agStatusLines.push(`${j.st.name}: 분량 ${b0}→${bytes(t)+sdNeisEx(j.it.tab)}바이트`);}
       if(t!==j.it.text){
         if(j.it.tab==='haengdong'){j.st.result=t;await sb.from('students').update({result:t}).eq('id',j.st.id);}
         else await saveTabDataFor(j.st,j.it.tab,j.it.sub,{result:t});
@@ -18477,6 +18483,7 @@ ${JSON.stringify(j.bad)}`;
   };
   const q=[...jobs];await Promise.all([0,1,2,3].map(async()=>{while(q.length)await one(q.shift());}));
   try{if(typeof renderMain==='function')renderMain();}catch(e){}
+  if(agStatusLines.length){agLog.push({r:'a',t:'고친 내용\n'+agStatusLines.join('\n')});agSave();}
   return `${c.name} ${jobs.length}건 중 ${log.length}건 고쳐 저장함\n${log.join('\n')}${fail.length?`\n못 고침: ${[...new Set(fail)].join(', ')}`:''}`;
 }
 async function sdAutoFix(text,genEng){

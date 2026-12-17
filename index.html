@@ -1973,6 +1973,8 @@ body.wsf-dragging .ws-card.wsf:not(.drag),body.wsf-dragging .ws-fd:not(.add):not
 .ag-set{display:none;padding:12px 14px;border-bottom:1px solid #F0ECE7;background:#fff;}.ag-set.on{display:block;}.ag-set textarea{width:100%;box-sizing:border-box;height:150px;border:1px solid #E7E2DC;border-radius:10px;padding:9px 11px;font-family:inherit;font-size:12.5px;line-height:1.5;resize:vertical;outline:none;}.ag-set-b{display:flex;justify-content:flex-end;gap:6px;margin-top:8px;}.ag-set-b button{border:1px solid #E7E2DC;background:#fff;border-radius:8px;padding:6px 12px;font-family:inherit;font-size:12px;cursor:pointer;}.ag-set-b button.p{background:#c9643f;border-color:#c9643f;color:#fff;font-weight:700;}
 .ag-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #F0ECE7;font-weight:700;font-size:14px;color:#3d2f26;}
 .ag-hd{cursor:move;user-select:none;touch-action:none;}
+.ag-stu{color:#b4532f;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;}.ag-stu:hover{color:#8f3e20;}
+.ag-m mark.ag-q{background:#FFF08A;color:inherit;border-radius:3px;padding:0 1px;}
 .ag-hd button{border:0;background:none;color:#9a8f86;cursor:pointer;font-size:12px;font-family:inherit;padding:4px 6px;border-radius:6px;}
 .ag-hd button:hover{background:#f6f2ee;}
 .ag-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#FBFAF8;}
@@ -7510,6 +7512,20 @@ function agFxOpen(el){const k=el.dataset.k;const nx=el.nextElementSibling;
   document.querySelectorAll('#agLogBox .ag-fxdoc').forEach(x=>x.remove());document.querySelectorAll('#agLogBox p.on[data-k]').forEach(x=>x.classList.remove('on'));
   if(agFxOpenKey===k&&nx&&nx.classList.contains('ag-fxdoc')){agFxOpenKey='';return;}
   agFxOpenKey=k;el.classList.add('on');el.insertAdjacentHTML('afterend',agFxDocHtml(el.dataset.d));}
+// 아난다 답의 학생 이름을 누르면 그 학생 화면으로, 같은 줄에 따옴표로 짚은 말은 그 학생 글에 형광펜 (2026-12-17)
+var sdAgMarks=[];
+function agLinkify(txt){const names=[...new Set(allStudents().map(x=>String(x.name||'').trim()).filter(n=>n.length>=2))].sort((a,b)=>b.length-a.length);
+  return String(txt).split('\n').map(line=>{let h=escHtml(line);const qs=[...line.matchAll(/['‘]([^'’\n]{2,60})['’]/g)].map(m=>m[1]);
+    h=h.replace(/'([^'\n]{2,60})'/g,`<mark class="ag-q">'$1'</mark>`);
+    if(names.length){const re=new RegExp('('+names.map(n=>escHtml(n).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![가-힣])','g');
+      h=h.split(/(<[^>]+>)/).map(seg=>seg.startsWith('<')?seg:seg.replace(re,n=>`<span class="ag-stu" data-n="${n}" data-q="${escHtml(JSON.stringify(qs)).replace(/"/g,'&quot;')}" onclick="agGoStu(this)">${n}</span>`)).join('');}
+    return h;}).join('\n');}
+function agGoStu(el){const n=el.dataset.n;let q=[];try{q=JSON.parse(el.dataset.q||'[]');}catch(e){}
+  const pool=classes.flatMap(c=>(c.students||[]).map(st=>({st,c})));
+  const hit=pool.find(x=>x.st.name===n&&x.c.name===selCls)||pool.find(x=>x.st.name===n&&(x.c.category||'교과')===sbActiveCategory)||pool.find(x=>x.st.name===n);if(!hit)return;
+  sdAgMarks=q.filter(w=>w&&w.length>=2);
+  if(typeof topNav!=='undefined'&&topNav!=='records')switchTopNav('records');
+  jumpToStudent(hit.st.id,hit.c.name);}
 function agFxLine(l,i,cls=''){if(typeof l==='string')return `<p>${escHtml(l)}</p>`;const k=l.d+'#'+i+'#'+l.t;const on=agFxOpenKey===k;
   return `<p data-d="${escHtml(l.d)}" data-k="${escHtml(k)}" class="${cls}${on?' on':''}" onclick="agFxOpen(this)">${escHtml(l.t)}</p>${on?agFxDocHtml(l.d):''}`;}
 function agStatus(t,pct){agStatusTxt=t;agStatusPct=pct==null?null:Math.max(0,Math.min(100,Math.round(pct)));agRender();}
@@ -7523,7 +7539,7 @@ async function agApply(ok){
 }
 function agRender(){
   const box=document.getElementById('agLogBox');if(!box)return;
-  box.innerHTML=agLog.length?agLog.map((m,i)=>`<div class="ag-m ${m.r}" style="${i<agLog.length-2?'animation:none':''}">${m.fx?`<b>${escHtml(m.t)}</b>\n${m.fx.map((l,j)=>agFxLine(l,i+'_'+j,'ag-fxl')).join('')}`:escHtml(m.t)}</div>`).join(''):'<div class="ag-m x">예) 다음 주 화요일 3시에 학년 협의회 추가해 · 10월 일정 보여줘 · 디데이를 수능으로 바꿔</div>';
+  box.innerHTML=agLog.length?agLog.map((m,i)=>`<div class="ag-m ${m.r}" style="${i<agLog.length-2?'animation:none':''}">${m.fx?`<b>${escHtml(m.t)}</b>\n${m.fx.map((l,j)=>agFxLine(l,i+'_'+j,'ag-fxl')).join('')}`:m.r==='a'?agLinkify(m.t):escHtml(m.t)}</div>`).join(''):'<div class="ag-m x">예) 다음 주 화요일 3시에 학년 협의회 추가해 · 10월 일정 보여줘 · 디데이를 수능으로 바꿔</div>';
   if(agPending)box.insertAdjacentHTML('beforeend',`<div class="ag-m a ag-upd"><b>고친 내용</b>\n${escHtml(String(agPending.text||'').trim())}\n\n<span style="color:#8a7f76;font-size:12px;">${agPending.files.map(f=>escHtml(f.path)+(f.isNew?' (새 파일)':f.deleted?' (삭제)':'')).join(' · ')}</span><div style="display:flex;gap:6px;margin-top:10px;"><button onclick="agApply(true)" style="flex:1;border:0;background:#c9643f;color:#fff;border-radius:9px;padding:8px;font-weight:700;cursor:pointer;font-family:inherit;">반영</button><button onclick="agApply(false)" style="flex:1;border:1px solid #E7E2DC;background:#fff;border-radius:9px;padding:8px;cursor:pointer;font-family:inherit;">버리기</button></div></div>`);
   if(agBusy)box.insertAdjacentHTML('beforeend',`<div class="ag-m x ag-st"><span>${escHtml(agStatusTxt||'생각하는 중...')}</span>${agStatusPct==null?'':`<b>${agStatusPct}%</b>`}<div class="ag-pg${agStatusPct==null?' run':''}"><i style="width:${agStatusPct==null?30:agStatusPct}%"></i></div>${agStatusLines.length?`<div class="ag-fx">${agStatusLines.map((l,i)=>agFxLine(l,'s'+i)).join('')}</div>`:''}</div>`);
   box.scrollTop=box.scrollHeight;
@@ -16516,6 +16532,7 @@ function sdHlRanges(text){
   {const re=/(^|[.!?]\s+)([^.!?\s]{1,4}\.)(?=\s|$)/g;let m;while((m=re.exec(text))){const st=m.index+m[1].length;lh(m[2],{type:'내용 없는 문장',t:m[2]});add(st,st+m[2].length,'r');}} // "적음."처럼 한 낱말짜리 문장
   {const re=/[ㄱ-ㅎㅏ-ㅣ]+|[\u2E80-\u2FDF\u3400-\u9FFF\uF900-\uFAFF]+|[!@#$%^&*;~`|\\<>{}\[\]=+_]+|[.,]{2,}|,\.|[A-Za-z][A-Za-z0-9]*/g;let m;while((m=re.exec(text))){const en=/^[A-Za-z]/.test(m[0]);lh(m[0],en?{type:'영어',t:m[0],s:SD_EN_KO[m[0].toUpperCase()]||'한글로'}:{type:'이상한 글자',t:m[0]});add(m.index,m.index+m[0].length,'r');}} // 낱자(ㅜㅐ), 한자, 엉뚱한 기호, 영어(경기도교육청: 영어 쓰지 않음)
   {const re=new RegExp(SD_REGION_RE.source,'g');let m;while((m=re.exec(text))){lh(m[0],{type:'지역명',t:m[0]});add(m.index,m.index+m[0].length,'r');}} // 지역명
+  (sdAgMarks||[]).forEach(w=>{let i=0;while(w&&(i=text.indexOf(w,i))>-1){add(i,i+w.length,'y');i+=w.length;}}); // 아난다가 짚은 고칠 곳
   Object.keys(sdBimunHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'r');i+=w.length;}}); // 비문 의심
   Object.keys(sdSpellHints||{}).forEach(w=>{let i=0;while((i=text.indexOf(w,i))>-1){add(i,i+w.length,'y');i+=w.length;}}); // 맞춤법 제안(바른)
   (sdHiSet?[...sdHiSet]:[]).forEach(w=>{let i=0;while(w&&(i=text.indexOf(w,i))>-1){add(i,i+w.length,'g');i+=w.length;}}); // 최종 검토가 고른 이 생기부에서 부각되는 구절

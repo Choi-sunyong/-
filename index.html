@@ -15270,6 +15270,9 @@ function autoSaveCareerGoal(v){
 
 // ===== 과세특 정량평가 (시험 점수 기반 학업성취도, 5등급제) =====
 function computeSetechGrade(label,studentId){
+  // 절대평가 과목(2026-12-17): 수행+지필 환산 합계로 정한 성취도 A~E가 있으면 그걸 씀
+  {const st=allStudents().find(x=>x.id===studentId);let se={};try{se=JSON.parse(st?.setech||'{}');}catch(e){}
+    const a=se[label]?.absScore;if(a&&a.grade)return{abs:true,grade:a.grade,total:a.total,perf:a.perf,exam:a.exam,perfMax:a.perfMax,examW:a.examW};}
   const pool=[];
   allStudents().forEach(st=>{
     let setech={};try{setech=JSON.parse(st.setech||'{}');}catch(e){}
@@ -15300,6 +15303,7 @@ const SETECH_GRADE_PHRASE={
 
 function setechScorePromptLine(s,label){
   const g=computeSetechGrade(label,s.id);
+  if(g&&g.abs){const ph=g.grade==='A'?SETECH_GRADE_PHRASE[1]:g.grade==='B'?SETECH_GRADE_PHRASE[2]:null;return ph?`[학업 성취 수준 서술 방향 — 성취도와 점수는 절대 직접 언급하지 말 것]: ${ph}\n`:'';}
   if(!g||!SETECH_GRADE_PHRASE[g.grade])return'';
   return`[학업 성취 수준 서술 방향 — 등급/순위/점수는 절대 직접 언급하지 말 것]: ${SETECH_GRADE_PHRASE[g.grade]}\n`;
 }
@@ -15309,7 +15313,11 @@ function renderSetechScoreBlock(s,label){
   return`
     <div style="margin-top:12px;border-top:1px solid #e0e0ee;padding-top:12px;">
       <div class="card-hd">${recIc('chart')}학업 성취도 (정량평가 · 시험 점수 기반)</div>
-      ${g?`<div style="font-size:12px;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
+      ${g&&g.abs?`<div style="font-size:12px;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
+        <b>성취도 ${g.grade}</b> · 합계 ${Number(g.total).toFixed(1)}점 <span style="color:#aaa;">(수행 ${g.perf}/${g.perfMax||70} + 지필 ${g.exam}×${g.examW||0.3})</span>
+      </div>
+      <button class="btn-sm" onclick="clearExamScore(${s.id},'${label}')" style="font-size:12px;padding:6px 12px;color:#cf1322;">이 학생 점수 초기화</button>`
+      :g?`<div style="font-size:12px;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
         <b>${g.grade}등급</b> · ${label} 수강생 ${g.n}명 중 ${g.rank}위 <span style="color:#aaa;">(원점수 합 ${g.total.toFixed(1)}점 — 생기부에는 직접 언급되지 않음)</span>
       </div>
       <button class="btn-sm" onclick="clearExamScore(${s.id},'${label}')" style="font-size:12px;padding:6px 12px;color:#cf1322;">이 학생 점수 초기화</button>`
@@ -15321,7 +15329,7 @@ async function clearExamScore(studentId,label){
   const st=allStudents().find(x=>x.id===studentId);if(!st)return;
   openTypedResetConfirm(`"${st.name}" 학생의 "${label}" 시험 점수`,async()=>{
     let setech={};try{setech=JSON.parse(st.setech||'{}');}catch(e){}
-    if(setech[label]){delete setech[label].examScores;st.setech=JSON.stringify(setech);
+    if(setech[label]){delete setech[label].examScores;delete setech[label].absScore;st.setech=JSON.stringify(setech);
       await sb.from('students').update({setech:st.setech}).eq('id',st.id);}
     renderSb();renderMain();
   });

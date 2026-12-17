@@ -18434,8 +18434,10 @@ ${text}`;
 // 따옴표 안(학습지 제목 등)은 고치지 않음. 엔진이 모두 실패하면 글을 그대로 돌려줌.
 var sdSpellHints={};
 var sdSpellErr='';
-async function sdSpellFetch(text){
+async function sdSpellFetch(text,retry){
   if(!text||!String(text).trim())return [];
+  // 한 번 실패하면 '연결 안 됨'이 계속 남던 문제(서버가 막 깨어날 때 등): 1.5초 뒤 한 번 더 시도(2026-12-17)
+  if(!retry){sdSpellErr='';const r1=await sdSpellFetch(text,1);if(!sdSpellErr)return r1;await new Promise(z=>setTimeout(z,1500));return sdSpellFetch(text,2);}
   try{
     const tok=(await sb.auth.getSession())?.data?.session?.access_token;if(!tok)return [];
     const r=await fetch('/api/spell',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({text})});
@@ -18443,7 +18445,7 @@ async function sdSpellFetch(text){
     const j=await r.json();const eng=j.engines||{};const bad=Object.entries(eng).filter(([,v])=>v!=='ok');
     sdSpellErr=bad.length&&bad.length===Object.keys(eng).length?'맞춤법 검사 연결 안 됨':'';if(bad.length)console.warn('맞춤법 엔진 오류',eng);
     return j.blocks||[];
-  }catch(e){sdSpellErr='맞춤법 검사 연결 안 됨';console.warn('맞춤법 검사 실패',e);return [];}
+  }catch(e){sdSpellErr='맞춤법 검사 연결 안 됨 ('+String(e?.message||e).slice(0,40)+')';console.warn('맞춤법 검사 실패',e);return [];}
 }
 // 받은 교정을 글에 넣음. 검사한 뒤에 글이 조금 바뀌었어도, 원래 표현이 남아 있는 곳만 고침
 // 선생님이 아니라고 한 제안은 빼고 보여 줌: '에 대한', '에 관한'은 번역투가 아님. 보조용언 띄어쓰기('토론해 본')는 원칙이라 붙이라는 제안도 뺌
@@ -18859,7 +18861,13 @@ async function sdTasteLearn(s){
     scan(s.setech,true);scan(s.changye,false);
     if(!jobs.length)return;
     const byTab={};
-    jobs.forEach(j=>{const a=String(j.p.text||'').replace(/\s+/g,''),b=j.fin.replace(/\s+/g,'');if(b&&a!==b)(byTab[j.tab]=byTab[j.tab]||[]).push(j);});
+    // 수정량 기록: 지시문 판마다 학생별 '생성 글 대비 고친 정도'(0~100%). 같은 학생은 마지막 값만
+    try{const mt=(await kvGet('sd_metrics'))||{};let ch=false;
+      jobs.forEach(j=>{if(!j.fin)return;const ver=j.p.ver||'예전',key=`${j.tab}|${ver}`;const r=Math.round((1-similarity(String(j.p.text||''),j.fin))*100);
+        (mt[key]=mt[key]||{})[`${s.id}|${j.sub||''}`]=r;ch=true;});
+      if(ch)await kvSet('sd_metrics',mt);}catch(e){}
+    // 학습은 선생님이 생성된 글을 직접 고친 경우만: 붙여 넣기 등으로 글이 통째로 바뀌었으면(닮은 정도 40% 미만) 배우지 않음
+    jobs.forEach(j=>{const a=String(j.p.text||'').replace(/\s+/g,''),b=j.fin.replace(/\s+/g,'');if(b&&a!==b&&similarity(String(j.p.text||''),j.fin)>=0.4)(byTab[j.tab]=byTab[j.tab]||[]).push(j);});
     let learned=0;const genEng=(apiKey||aiSub())?'claude':getGenEngine(); // 학습(분석)은 Claude, 생성은 선생님이 고른 엔진(보통 Gemini)이 배운 취향을 받아 씀
     for(const tab of Object.keys(byTab)){
       const tt=sdTasteOf(tab);const old=tt.rules;
@@ -19000,7 +19008,7 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         localStorage.setItem('genCount',prevCount+1);
         localStorage.setItem('lastCost',cost.toFixed(6));
       }
-      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now()},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
+      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer(tabType)},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
       sdRvShow(ra,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(ra),1200);
       pushTabVersion(tabType,label,text,feedback?`피드백: ${feedback.substring(0,15)}`:'자동생성');
       updTabBC();renderTabChecklist(tabType,label);
@@ -19270,7 +19278,7 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
     const busy=[429,500,503].includes(r.status)||/high demand|overloaded|unavailable|try again/i.test(msg);
     if(busy&&k<1){await new Promise(z=>setTimeout(z,1200+Math.random()*800));continue;}
     // 두 번째도 바쁘면 기다리지 않고 Claude로 바로 넘김(오래 걸리던 문제, 2026-12-17)
-    if(busy&&(apiKey||aiSub()))return await callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample});
+    if(busy&&(apiKey||aiSub())){try{ttpToast('Gemini 사용자가 많아 이번 글은 Claude로 썼어요',true);}catch(x){}return await callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample});}
     if(busy)throw new Error('Gemini 사용자가 많아 응답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.');
     throw new Error(translateApiError(msg)||`Gemini API ${r.status}`);
   }
@@ -19658,8 +19666,11 @@ function sdSetechRules({tBody,memo}){
 
 인사말, 설명, 바이트 수 없이 세특 본문만 출력한다.`;
 }
+// 지시문 판 번호: 생성 결과(triPick.ver)와 수정량 기록에 같이 남김. 예전 지시문으로 되돌리려면 localStorage 'sdSetechPrompt'를 'old'로
+const SD_PROMPT_VER={setech:'세특-2026-12-17b'};
+function sdPromptVer(tab){return tab==='setech'&&localStorage.getItem('sdSetechPrompt')!=='old'?SD_PROMPT_VER.setech:'예전';}
 function sdCoreRules({tabType,subject,tBody,posK,negK,memo,curId}){
-  if(tabType==='setech')return sdSetechRules({tBody,memo});
+  if(tabType==='setech'&&localStorage.getItem('sdSetechPrompt')!=='old')return sdSetechRules({tBody,memo});
   const ex=sdFinalExamples(tabType,subject,curId);
   const imp=(posK||[]).concat(negK||[]).some(k=>k.importance&&k.importance!=='보통');
   return `${sdTasteBlock(tabType)}${ex.length?`[이 선생님이 마감한 최종본 예시 — 문체, 문장 끝맺음, 문장 길이, 서술 방식만 따를 것. 예시 속 학생의 활동, 내용, 표현을 가져오지 말 것]\n${ex.map((x,i)=>`예시 ${i+1}: ${x}`).join('\n')}\n\n`:''}[쓰는 법]
@@ -19904,7 +19915,7 @@ ${sdCoreRules({tabType:'haengdong',subject:null,tBody:t,posK,negK,memo:s.memo,cu
     if(!R){if(ra)ra.value=sdPrev;}else{
       sdHiSet=new Set(R.hi||[]);
       let text=R.text,cost=R.cost,preFit=R.preFit;
-      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now()},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
+      await saveTabDataFor(s,'haengdong',null,{preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer('haengdong')},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
       setTimeout(()=>{sdRvShow(ra,R.notes||[]);if(sdTri)sdSpellAgain(ra);},1200);
       s.result=text;if(ra)ra.value=text;
       // 크레딧 사용량 누적

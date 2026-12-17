@@ -3019,7 +3019,7 @@ function renderRunBarHtml(bar,context){
 function renderCalPillsHtml(items,dateDash,context){
   context=context||'dash';
   // 여러 날에 걸쳐 이어지는 항목(start/mid/end)은 renderRunBarHtml이 별도 "띠"로 그리므로 여기서는 제외
-  return items.filter(it=>!it.runPos||it.runPos==='single').slice(0,3).map(it=>{
+  return items.filter(it=>!it.runPos||it.runPos==='single').map(it=>{ // 달력 칸에 일정 전부 보임(+N개 더 없음, 2026-12-17)
     const safeTitle=(it.title||'').replace(/'/g,"\\'");
     const timeStr=it.start_time?it.start_time.slice(0,5)+(it.end_time?' ~ '+it.end_time.slice(0,5):''):'';
     const dbl=` ondblclick="event.stopPropagation();openItemFromPill('${context}','${dateDash}','${it.id}','${safeTitle}','${timeStr}')"`; // 더블클릭하면 수정
@@ -9722,7 +9722,7 @@ async function mergeAdjacentMonthIntoByDate(byDate,y,m){
 }
 // 흐리게 보이는 다른 달 칸에 쓰는 간단한 미리보기 알약(클릭 액션 없이 제목만, 최대 3개)
 function renderOtherMonthPillsHtml(items){
-  return (items||[]).filter(it=>!it.runPos||it.runPos==='single').slice(0,3).map(it=>{
+  return (items||[]).filter(it=>!it.runPos||it.runPos==='single').map(it=>{
     let bg,color;
     if(it.type==='holiday'){bg='#fee2e2';color='#dc2626';}
     else if(it.type==='neis'){bg='#ede9fe';color='#6d28d9';}
@@ -9788,7 +9788,7 @@ async function loadCalendarMonth(){
     const cellLanes=cellLaneCount[row+'-'+(idx%7)]||0;
     const spacer=cellLanes?`<div style="height:${cellLanes*CAL_PILL_SLOT_H}px;"></div>`:'';
     const pillsHtml=renderCalPillsHtml(items,dateDash,'dash');
-    const more=visibleItems.length>3?`<div style="font-size:10.5px;color:#aaa;">+${visibleItems.length-3}개 더</div>`:'';
+    const more='';
     const firstTitle=(items[0]?items[0].title:`${calMonth}/${c.dnum}`).replace(/'/g,"\\'");
     return`<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateDash}" data-ctx="dash" style="${gridPos}${isGray?'background:#f0f1f3;':''}" onclick="dashDayClick('${dateDash}')" oncontextmenu="showDdayContextMenu(event,'${c.ymd}','${firstTitle}');return false;"><div class="cal-daynum ${dowCls}">${c.dnum}</div>${spacer}${pillsHtml}${more}</div>`;
   }).join('') + bars.map(b=>renderRunBarHtml(b,'dash')).join('');
@@ -9929,6 +9929,7 @@ async function toggleTodoDone(id,done,dateStr){
 }
 
 async function deletePersonalEvent(id,dateStr){
+  ['dashRow_','calRow_','schRow_','todayRow_'].forEach(p=>document.getElementById(p+id)?.remove()); // 지운 줄은 바로 사라짐
   await sb.from('personal_events').delete().eq('id',id);
   if(document.getElementById('calDayModal'))loadCalDayItems(dateStr);
   loadCalendarMonth();
@@ -9958,7 +9959,9 @@ async function renderDashDayDetail(dateStr){
   if(titleEl)titleEl.innerHTML=isToday?`${cardIconSvg('todolist',14)}할일`:`${m}월 ${d}일`;
   const backBtn=document.getElementById('dashTodoBackBtn');if(backBtn)backBtn.style.display=isToday?'none':'inline';
   const box=document.getElementById('todoList');if(!box)return;
-  box.innerHTML='<p style="font-size:11px;color:#bbb;">불러오는 중...</p>';
+  // 같은 날짜를 다시 그릴 때(체크·삭제·수정 뒤)는 지금 목록을 둔 채 새 목록으로 바로 바꿈(번쩍임 방지). 날짜가 바뀔 때만 불러오는 중 표시
+  if(box.dataset.sdDate!==dateStr||!box.children.length)box.innerHTML='<p style="font-size:11px;color:#bbb;">불러오는 중...</p>';
+  box.dataset.sdDate=dateStr;
   const neisRes=await fetchScheduleForMonth(y,m);
   const ymd=dateStr.replace(/-/g,'');
   const neisItems=(neisRes.rows||[]).filter(r=>r.AA_YMD===ymd&&!/토요휴업일/.test(r.EVENT_NM)&&!isNationalHoliday(r.EVENT_NM));
@@ -10550,7 +10553,7 @@ async function loadScheduleMonth(){
     const cellLanes=cellLaneCount[row+'-'+(idx%7)]||0;
     const spacer=cellLanes?`<div style="height:${cellLanes*CAL_PILL_SLOT_H}px;"></div>`:'';
     const pillsHtml=renderCalPillsHtml(items,dateDash,'sch');
-    const more=visibleItems.length>3?`<div style="font-size:10.5px;color:#aaa;">+${visibleItems.length-3}개 더</div>`:'';
+    const more='';
     const firstTitle=(items[0]?items[0].title:`${schMonth}/${c.dnum}`).replace(/'/g,"\\'");
     return`<div class="cal-day ${isToday?'today':''} ${isSelected?'selected':''}" data-date="${dateDash}" data-ctx="sch" style="${gridPos}${isGray?'background:#f0f1f3;':''}" onclick="schDayClick('${dateDash}')" oncontextmenu="showDdayContextMenu(event,'${c.ymd}','${firstTitle}');return false;"><div class="cal-daynum ${dowCls}">${c.dnum}</div>${spacer}${pillsHtml}${more}</div>`;
   }).join('') + bars.map(b=>renderRunBarHtml(b,'sch')).join('');

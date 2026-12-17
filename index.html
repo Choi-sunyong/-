@@ -19227,7 +19227,7 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
   if(fileExample?.base64)parts.push({inlineData:{mimeType:fileExample.mediaType||'application/pdf',data:fileExample.base64}});
   parts.push({text:prompt});
   const model='gemini-3.5-flash';
-  // 사용자가 몰려 503·429가 나면 잠깐 쉬었다 다시 보냄(세 장을 한꺼번에 만들 때 자주 걸림, 2026-12-17)
+  // 사용자가 몰려 503·429가 나면 한 번만 잠깐 쉬었다 다시 보냄(세 장을 한꺼번에 만들 때 자주 걸림, 2026-12-17)
   let r;
   for(let k=0;;k++){
     r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
@@ -19238,7 +19238,9 @@ async function callGeminiAPI({prompt,fileOld,fileRefs,fileExample}){
     if(r.ok)break;
     const e=await r.json().catch(()=>({}));const msg=e?.error?.message||'';
     const busy=[429,500,503].includes(r.status)||/high demand|overloaded|unavailable|try again/i.test(msg);
-    if(busy&&k<4){await new Promise(z=>setTimeout(z,(2000*2**k)+Math.random()*1500));continue;}
+    if(busy&&k<1){await new Promise(z=>setTimeout(z,1200+Math.random()*800));continue;}
+    // 두 번째도 바쁘면 기다리지 않고 Claude로 바로 넘김(오래 걸리던 문제, 2026-12-17)
+    if(busy&&(apiKey||aiSub()))return await callClaudeAPI({apiKey,prompt,fileOld,fileRefs,fileExample});
     if(busy)throw new Error('Gemini 사용자가 많아 응답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.');
     throw new Error(translateApiError(msg)||`Gemini API ${r.status}`);
   }

@@ -216,7 +216,7 @@ textarea.sd-hi-flash{animation:sdHiFlash 1.4s ease;}@keyframes sdHiFlash{0%,100%
 #tabMemo::selection,#memoA::selection{background:#BBF7D0;}
 .sd-hl-res mark.p::before{content:'';display:block;height:12px;}
 .sd-rv{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;}.sd-rv:empty{display:none;}.sd-rv span{padding:2px 8px;border-radius:999px;background:#E8F5E9;color:#166534;}.sd-rv span b{margin-right:4px;}
-.sd-hl-ed mark{color:inherit;border-radius:3px;}.sd-hl-ed mark.ins{background:#FFF08A;}.sd-hl-ed mark[data-del]::before{content:attr(data-del);color:#B91C1C;background:#FDECEC;border-radius:3px;padding:0 2px;text-decoration:line-through;font-size:.92em;margin-right:4px;user-select:none;pointer-events:none;}.sd-hl-ed mark.ins:empty{background:none;}.sd-hl-ed mark.r{background:rgba(239,68,68,.35);}.sd-hl-ed mark.y{background:rgba(250,204,21,.45);}.sd-hl-ed mark.a{background:#BAE6FD;}
+.sd-hl-ed mark{color:inherit;border-radius:3px;}.sd-hl-ed mark.ins{background:#FFF08A;}.sd-hl-ed mark[data-del]::before{content:attr(data-del);color:#B91C1C;background:#FDECEC;border-radius:3px;padding:0 2px;text-decoration:line-through;font-size:.92em;margin-right:4px;user-select:none;cursor:pointer;}.sd-hl-ed mark.ins:empty{background:none;}.sd-hl-ed mark.r{background:rgba(239,68,68,.35);}.sd-hl-ed mark.y{background:rgba(250,204,21,.45);}.sd-hl-ed mark.a{background:#BAE6FD;}
 .sd-hl-back{position:absolute;inset:0;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none;box-sizing:border-box;}
 .sd-hl-back mark{color:inherit;border-radius:3px;}.sd-hl-back mark.r{background:rgba(239,68,68,.35);}.sd-hl-back mark.y{background:rgba(250,204,21,.45);}.sd-hl-back mark.a{background:#BAE6FD;}
 .sd-hl-legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;}.sd-hl-legend:empty{display:none;}.sd-hl-legend span{padding:2px 8px;border-radius:999px;}.sd-hl-legend .r{background:#FEE2E2;color:#B91C1C;}.sd-hl-legend .y{background:#FEF3C7;color:#92400E;}.sd-hl-legend .g{background:#DCFCE7;color:#166534;}
@@ -16658,6 +16658,14 @@ function sdHlEd(ta,rangesFn,opt={}){
   const sync=()=>{if(comp)return;const v=getT();if(v===last)return;ta.value=v;last=v;hPush(v);ta.dispatchEvent(new Event('input',{bubbles:true}));render(v);
     if(opt.check){clearTimeout(chkT);chkT=setTimeout(()=>opt.check(v,()=>{if(last===v)render(v);}),1500);}};
   ed.addEventListener('input',()=>{if(!comp)sync();});
+  // 아난다가 지운 말(빨간 취소선 표시)을 누르면 그 자리만 원래대로 되돌림 — 형광펜 글자를 누르면 평소처럼 커서만
+  ed.addEventListener('mousedown',e=>{const m=e.target.closest&&e.target.closest('mark[data-del]');if(!m||ro())return;
+    const tn=[...m.childNodes].find(x=>x.nodeType===3&&x.nodeValue.length);let onDel=!tn;
+    if(tn){const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,1);onDel=e.clientX<r.getBoundingClientRect().left-1&&e.clientY>=m.getBoundingClientRect().top;}
+    if(!onDel)return;e.preventDefault();
+    const pre=document.createRange();pre.selectNodeContents(ed);pre.setEndBefore(m);const a=pre.toString().length,cur=m.textContent,v=getT(),del=m.dataset.del;
+    const nv=cur?v.slice(0,a)+del+v.slice(a+cur.length):(a>=v.length?v.replace(/\s*$/,'')+' '+del:v.slice(0,a)+del+' '+v.slice(a));
+    ta.value=nv;last=null;hPush(nv);ta.dispatchEvent(new Event('input',{bubbles:true}));render(nv);});
   ed.addEventListener('focus',()=>ta.dispatchEvent(new Event('focus')));
   ed.addEventListener('blur',()=>{sync();ta.dispatchEvent(new Event('blur'));ta.dispatchEvent(new Event('change',{bubbles:true}));});
   // 다른 곳에서 ta를 고르거나 커서를 옮기면 보이는 칸에서 그대로

@@ -10050,7 +10050,10 @@ function editItemPrompt(id,dateStr,currentTitle,source,currentTime){
   const cs=getComputedStyle(row),acc=cs.borderLeftColor&&cs.borderLeftWidth!=='0px'?cs.borderLeftColor:'#378ADD',fs=cs.fontSize||'11.5px';
   row.dataset.evColor='';
   const inp=`border:none;outline:none;background:rgba(255,255,255,.6);border-radius:5px;font-family:inherit;font-size:${fs};color:#1a1a2e;padding:3px 6px;box-sizing:border-box;`;
-  row.innerHTML=`<span id="editColor_${id}" onclick="sdEvPickColor(this,'${id}','${source}')" style="width:14px;height:14px;border-radius:4px;background:${acc};border:1px solid rgba(0,0,0,.15);flex-shrink:0;cursor:pointer;"></span>
+  // 색 바꾸기는 '할일 추가' 칸과 같게: 왼쪽 색 줄을 누름
+  const pt=cs.paddingTop||'7px',pb=cs.paddingBottom||'7px';
+  row.style.borderLeft='none';row.style.paddingLeft='0';row.style.overflow='hidden';
+  row.innerHTML=`<span id="editColor_${id}" onclick="sdEvPickColor(this,'${id}','${source}')" title="색상 설정" style="width:7px;align-self:stretch;margin:-${pt} 0 -${pb} 0;background:${acc};flex-shrink:0;cursor:pointer;"></span>
     <input autocomplete="off" id="editInput_${id}" value="${safe}" style="flex:1;min-width:0;${inp}" onkeydown="if(event.key==='Enter'&&!event.isComposing)saveEditItem('${id}','${dateStr}','${source}');if(event.key==='Escape')cancelEditItem('${dateStr}','${source}');">
     <input autocomplete="off" id="editTimeInput_${id}" value="${safeTime}" placeholder="00:00 ~ 00:00" inputmode="numeric" oninput="onTimeRangeInput(this)" onclick="openDashTimePicker(this)" style="width:96px;flex-shrink:0;font-weight:700;${inp}" onkeydown="if(event.key==='Enter'&&!event.isComposing)saveEditItem('${id}','${dateStr}','${source}');if(event.key==='Escape')cancelEditItem('${dateStr}','${source}');">
     <button onclick="saveEditItem('${id}','${dateStr}','${source}')" style="font-size:${fs};font-weight:700;padding:3px 10px;border-radius:5px;border:none;background:${acc};color:#fff;cursor:pointer;flex-shrink:0;">저장</button>
@@ -10065,7 +10068,6 @@ function sdEvPickColor(el,id,source){
     const row=document.getElementById(({cal:'calRow_',sch:'schRow_',today:'todayRow_',dash:'dashRow_'}[source]||'')+id);if(!row)return;
     row.dataset.evColor=hex;const acc=computeAccentColor(hex);
     if(row.style.background||row.style.backgroundColor)row.style.background=hexToRgba(hex,0.32);
-    if(row.style.borderLeft)row.style.borderLeftColor=acc;
     el.style.background=acc;const sv=row.querySelector('button');if(sv)sv.style.background=acc;
   };
 }
@@ -10299,7 +10301,9 @@ function setDefaultTodoColor(){
   const s=document.getElementById('todoFavoriteSwatch');
   if(s){s.style.background=c;s.style.borderColor='#378ADD';s.style.cursor='pointer';}
 }
-function closeTodoColorPickerPopup(){document.getElementById('todoColorPickerPopup')?.remove();sdEvColorCb=null;}
+// 바깥을 누르면 닫는 감시는 창 하나에 하나만: 색을 골라 닫혀도 남아 있던 감시가 다음에 연 창을 곧바로 닫던 오류(2026-12-17)
+let sdColorPopCloser=null;
+function closeTodoColorPickerPopup(){document.getElementById('todoColorPickerPopup')?.remove();sdEvColorCb=null;if(sdColorPopCloser){document.removeEventListener('click',sdColorPopCloser);sdColorPopCloser=null;}}
 function openTodoColorPicker(anchorEl,kind){
   activeColorPickerKind=kind||'todo';
   closeTodoColorPickerPopup();
@@ -10339,7 +10343,7 @@ function openTodoColorPicker(anchorEl,kind){
       <input type="color" value="${getTodoColor(activeColorPickerKind)}" oninput="pickTodoColor(this.value)" style="width:36px;height:24px;border:1px solid #d8d8de;border-radius:5px;padding:0;cursor:pointer;margin-left:auto;"/>
     </div>`;
   document.body.appendChild(pop);
-  setTimeout(()=>document.addEventListener('click',closeTodoColorPickerPopup,{once:true}),0);
+  setTimeout(()=>{if(!document.getElementById('todoColorPickerPopup'))return;if(sdColorPopCloser)document.removeEventListener('click',sdColorPopCloser);sdColorPopCloser=()=>closeTodoColorPickerPopup();document.addEventListener('click',sdColorPopCloser,{once:true});},0);
 }
 applyTodoColorVars();
 

@@ -58,7 +58,9 @@ async function attach(tabId) {
   await chrome.debugger.sendCommand({ tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source: HOOK });
   await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: HOOK }).catch(() => {});
 }
-chrome.debugger.onDetach.addListener(s => att.delete(s.tabId));
+// 크롬 디버깅 알림줄의 '취소'를 누르면 품의 실행을 멈춤 (다음 명령 하나에 '사용자 취소'를 돌려줌 → 싯다르타가 멈추고 담은 물품만 뺌)
+let userCancel = false;
+chrome.debugger.onDetach.addListener((s, why) => { att.delete(s.tabId); if (why === 'canceled_by_user') userCancel = true; });
 chrome.debugger.onEvent.addListener((s, method) => { if (method === 'Page.javascriptDialogOpening') chrome.debugger.sendCommand({ tabId: s.tabId }, 'Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
 async function detachAll() { for (const t of [...att]) await chrome.debugger.detach({ tabId: t }).catch(() => {}); att.clear(); }
 chrome.tabs.onRemoved.addListener(id => { att.delete(id); if (st) for (const k in st.tabs) if (st.tabs[k] === id) delete st.tabs[k]; });
@@ -78,6 +80,7 @@ async function evalIn(tabId, expr) {
   return r.result ? r.result.value : undefined;
 }
 async function run(cmd, a) {
+  if (userCancel && cmd !== 'ver' && cmd !== 'close') { userCancel = false; throw new Error('사용자 취소'); }
   if (cmd === 'ver') return chrome.runtime.getManifest().version; // 싯다르타가 확장 판을 확인 (낡았으면 새 판 받기)
   if (cmd === 'pubkey') return (await keyPair()).pub;
   if (cmd === 'credSet') return await credSet(a);

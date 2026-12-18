@@ -476,11 +476,11 @@ async function paBrCall(cmd,args,ms){if(!paBr)throw new Error('크롬 연결 안
   const ins=await paSb.from('pa_br_cmd').insert({sess:paBr.id,user_id:paUser.id,cmd,args:args||{}}).select('id').single();
   if(ins.error)throw new Error('크롬 연결 오류');const id=ins.data.id,t0=Date.now();
   for(;;){await new Promise(z=>setTimeout(z,250));const q=await paSb.from('pa_br_cmd').select('status,result').eq('id',id).single();
-    if(q.data&&q.data.status==='done'){const v=q.data.result;if(v&&typeof v==='object'&&v.__err)throw new Error(v.__err);return v;}
+    if(q.data&&q.data.status==='done'){const v=q.data.result;if(v&&typeof v==='object'&&v.__err){if(v.__err==='사용자 취소'&&paPg.alive)paPg.stop=true;throw new Error(v.__err);}return v;}
     if(Date.now()-t0>(ms||90000)){paSb.from('pa_br_cmd').delete().eq('id',id).then(()=>{});throw new Error('크롬 응답 없음');}}}
 // 연결: 크롬에서 연결 주소를 열면 확장이 받아서 깨어남 (실행할 때마다 한 번, 탭은 확장이 바로 닫음)
 // 확장 판 확인: 쇼핑몰 일은 매번 싯다르타에서 보내서 바로 최신이고, 확장 본체가 바뀔 때만 새 판을 받음
-const PA_EXT_VER='1.4.0';
+const PA_EXT_VER='1.4.1';
 function paExtOld(v){const a=String(v||'0').split('.').map(Number),b=PA_EXT_VER.split('.').map(Number);for(let i=0;i<3;i++){if((a[i]||0)!==(b[i]||0))return (a[i]||0)<(b[i]||0);}return false;}
 async function paBrEnsure(){
   if(!paBr){const tok=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -600,13 +600,14 @@ const PA_DM="if(!window.__sdtDm){window.__sdtDm=1;const f=()=>{for(const b of do
 const paCartKey=()=>'paCart:'+(paCur&&paCur.id);
 function paCartSave(){try{localStorage.setItem(paCartKey(),JSON.stringify(paCartSt));}catch(e){}}
 function paCartLoad(){for(const k in paCartSt)delete paCartSt[k];try{Object.assign(paCartSt,JSON.parse(localStorage.getItem(paCartKey())||'{}'));}catch(e){}for(const k in paCartSt)if(paCartSt[k].ing)delete paCartSt[k];paCartMsg.t='';}
-const paRunOk=new Set(),paAddLog=[]; // 이번 실행에서 담기에 성공한 상품 (장바구니 확인이 어긋나도 또 담지 않음)
+const paRunOk=new Set(),paRunSkip=new Set(),paAddLog=[]; // paRunSkip: 옵션 못 찾음 등으로 못 담은 물품 → 다시 시도 안 하고 건너뜀
+ // 이번 실행에서 담기에 성공한 상품 (장바구니 확인이 어긋나도 또 담지 않음)
 async function paCartRun(ck){ // 반환: {n, ok} 또는 null(멈춤)
   const sdt=paSdt(),web=(c,a)=>sdt.web(c,a),key='shop-'+ck,shopName=ck==='gm'?'G마켓':'11번가';
   const lines=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>(l.shop||'기타')===shopName&&!l.ship);
   const by={};lines.forEach(l=>{const u=paGoodsUrl(ck,l.link);const g=by[u]=by[u]||{url:u,name:l.name,opts:[],qty:0,exp:0};const k=Object.keys(l.opts||{});
     if(k.length)k.forEach(n=>g.opts.push({n,q:l.opts[n]}));else g.qty+=l.qty;g.exp+=l.qty*l.price;});
-  const G=Object.values(by),todo=G.filter(g=>!paRunOk.has(g.url)); // 공용 장바구니라 원래 있던 줄은 남의 것일 수 있음 → 이번 신청 물품은 늘 새로 담고, 같은 실행에서 두 번은 안 담음
+  const G=Object.values(by),todo=G.filter(g=>!paRunOk.has(g.url)&&!paRunSkip.has(g.url)); // 공용 장바구니라 원래 있던 줄은 남의 것일 수 있음 → 이번 신청 물품은 늘 새로 담고, 같은 실행에서 두 번은 안 담음
   if(!G.length)return {n:0,ok:0};
   if(!todo.length)return {n:G.length,ok:G.length};
   todo.forEach(g=>{paCartSt[g.url]={ing:true};});paMsg(shopName+' 여는 중');
@@ -628,7 +629,7 @@ async function paCartRun(ck){ // 반환: {n, ok} 또는 null(멈춤)
       paAddLog.push({ck,u:g.url,ok:!!(r&&r.ok),err:(r&&r.err)||'',rows:(r&&r.rows)||[]});
       try{paSb.from('app_kv').upsert({user_id:paUser.id,key:'purchase_adddbg',value:paAddLog.slice(-40),updated_at:new Date().toISOString()},{onConflict:'user_id,key'}).then(()=>{});}catch(e){}
       await new Promise(z=>setTimeout(z,1200)); // 너무 빨리 넘기면 G마켓 봇 확인이 더 자주 뜸
-      if(r&&r.ok)paRunOk.add(g.url);
+      if(r&&r.ok)paRunOk.add(g.url);else paRunSkip.add(g.url);
       const amt=+(String((r&&r.total)||'').replace(/\D/g,''))||0;
       paCartSt[g.url]=r&&r.ok?{ok:true,amt,exp:g.exp}:{ok:false,err:(r&&r.err)||''};
       if(r&&r.ok&&amt&&amt>g.exp){const gl=lines.filter(l=>paGoodsUrl(ck,l.link)===g.url),ps=[...new Set(gl.map(l=>+(l.price0!=null?l.price0:l.price)))],q=gl.reduce((a,l)=>a+l.qty,0);
@@ -965,7 +966,7 @@ async function paCartNew(cks){const out={},miss=[];
   return {rows:out,miss};}
 async function paRequest(){
   const sdt=paSdt();if(!sdt||!sdt.web){paToast('싯다르타 PC 프로그램 1.5.3 이상 필요');return;}
-  if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paAddLog.length=0;paSnap=null;paRunRows=null;paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
+  if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paRunSkip.clear();paAddLog.length=0;paSnap=null;paRunRows=null;paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
   try{
     paMsg('크롬 연결 중');if(!await paBrEnsure()){paMsg('크롬 연결 안 됨, 싯다르타 품의 확장 확인',true);return;}
     {const v=await paBrCall('ver',{},8000).catch(()=>'');if(paExtOld(v)){paMsg('품의 확장 새 판 받기',true);window.open('/downloads/sdt-pumui.zip','_blank');return;}}
@@ -977,7 +978,7 @@ async function paRequest(){
     // 한 쇼핑몰씩 끝까지: 11번가 담기→확인→견적서 후 탭을 닫고 G마켓으로
     const order=['st','gm'].filter(ck=>paMyGoods(ck).size),all={};paRowsSet(null);
     paPg.need=Math.max(1,new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&(l.shop==='G마켓'||l.shop==='11번가')).map(l=>l.link)).size);
-    let e1=true,e2=true;const span=95/Math.max(1,order.length);
+    let e1=true,e2=true;const skip=[];const span=95/Math.max(1,order.length);
     for(let i=0;i<order.length;i++){const ck=order[i],sh=ck==='gm'?'G마켓':'11번가',p0=5+span*i;
       if(!await paCartPrep([ck]))return;if(paPg.stop)return;
       paPgSet(p0,p0+span*0.6);if(!await paCartRun(ck))return;
@@ -987,15 +988,17 @@ async function paRequest(){
       if(!nw){paMsg(sh+' 장바구니를 못 읽음',true);return;}
       paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&l.shop===sh).forEach(l=>{const u=paGoodsUrl(ck,l.link);if(!nw.miss.some(m=>m.g===paGoodsId(ck,u)))paCartSt[u]=Object.assign({},paCartSt[u],{ok:true});});paCartSave();
       await paHold();if(paPg.stop)return;
-      if(nw.miss.length){paMsg(`${sh} 못 담은 물품 ${nw.miss.length}개`,true);return;}
+      for(const m of nw.miss){const l=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).find(l=>l.shop===sh&&!l.ship&&paGoodsId(ck,paGoodsUrl(ck,l.link))===m.g);skip.push({ck,g:m.g,name:l?l.name:m.g});}
+      if(nw.miss.length>=paMyGoods(ck).size){paMsg(`${sh} 담은 물품 없음`,true);return;}
       all[ck]=nw.rows[ck]||[];paRunRows=Object.assign({},all);paRowsSet(paRunRows);
       paPgSet(p0+span*0.6,p0+span);const ok=await paEstimate(ck);if(ck==='st')e1=ok;else e2=ok;if(!ok)break;
       for(const k of ['shop-','clean-','est-'])await paSdt().web('close',{key:k+ck}).catch(()=>{});}
     if(e1&&e2){paPgSet(100);
       const T=paDocTarget(paEntries()),E=T.length===1?(paEstGet()[T[0].sid]||{}):{},bad=[];
-      for(const sh of ['G마켓','11번가']){const x=E[sh];if(!x||!x.goods)continue;const mine=T[0].lines.filter(l=>l.shop===sh&&!l.ship).reduce((a,l)=>a+l.qty*l.price,0);
+      for(const sh of ['G마켓','11번가']){const x=E[sh];if(!x||!x.goods)continue;const mine=T[0].lines.filter(l=>l.shop===sh&&!l.ship&&!skip.some(z=>z.name===l.name||z.g===paGoodsId(z.ck,paGoodsUrl(z.ck,l.link)))).reduce((a,l)=>a+l.qty*l.price,0);
         if(mine&&x.goods!==mine)bad.push(`${sh} 견적서 ${paWon(x.goods)}, 신청 ${paWon(mine)}`);}
       if(bad.length){paMsg('금액 다름, '+bad.join(', '),true);return;}
+      if(skip.length){paMsg('못 담은 물품 '+skip.length+'개, '+skip.map(z=>z.name).join(', ').slice(0,60),true);paSnap=null;return;}
       paMsg('견적서 저장, 다운로드');paEstMark([...paSel]);paSnap=null;}
       else paRowsSet(null);
   }finally{if(paSnap){paRowsSet(null);const m=paCartMsg.t,bad=paCartMsg.bad,stop=paPg.stop;const rb=await paCartRollback();

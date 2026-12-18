@@ -1,7 +1,7 @@
 // 올리기(push) 전에 돌리는 검사: node scripts/check.mjs
 // 1) 모든 html 안의 <script> 문법 오류  2) 같은 이름의 최상위 함수가 두 번 정의됐는지(나중 것이 앞의 것을 덮어써서 기능이 조용히 바뀜)
 import { readFileSync, readdirSync } from "node:fs";
-const files = ["index.html", "student.html", "choiseongbo.html", "rename.html", ...readdirSync("games").filter(f => f.endsWith(".html")).map(f => "games/" + f)];
+const files = [...readdirSync(".").filter(f => f.endsWith(".html")), ...readdirSync("games").filter(f => f.endsWith(".html")).map(f => "games/" + f)];
 let bad = 0;
 for (const f of files) {
   let src; try { src = readFileSync(f, "utf8"); } catch { continue; }

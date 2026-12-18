@@ -92,7 +92,8 @@ async function run(cmd, a) {
     if (t) await chrome.tabs.update(t.id, { url: a.url, ...(a.show ? { active: true } : {}) });
     else { t = await chrome.tabs.create({ url: a.url, active: !!a.show, ...(st.win ? { windowId: st.win } : {}) }).catch(() => chrome.tabs.create({ url: a.url, active: !!a.show })); st.tabs[key] = t.id; }
     if (a.show) chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
-    await S(300); await waitDone(t.id, 45000); await attach(t.id).catch(() => {});
+    if (a.fast) await S(1500); else { await S(300); await waitDone(t.id, 45000); } // fast: 다 뜰 때까지 안 기다림 (읽는 쪽이 필요한 칸이 생길 때까지 기다림)
+    await attach(t.id).catch(() => {});
     if (a.wait) await S(+a.wait);
     const t2 = await chrome.tabs.get(t.id); return { url: t2.url, title: t2.title };
   }

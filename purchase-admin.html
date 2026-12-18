@@ -337,10 +337,11 @@ function paLinesOf(sub){
   const a=sub.answers||{},items=a.fields&&Array.isArray(a.fields.items)?a.fields.items:null,out=[];
   const shopOf=u=>/11st/i.test(u)?'11번가':/gmarket|gmkt/i.test(u)?'G마켓':'기타';
   if(!items){(a.rows||[]).forEach(r=>out.push({name:r.name,link:r.link,shop:r.shop||shopOf(r.link||''),unit:r.unit,price:+r.price,qty:+r.qty,opts:{},ship:!!r.ship}));return out;}
-  items.forEach(it0=>{const link=it0.l||'',shop=shopOf(link),unit=it0.u||'개',it=Object.assign({},it0,{nm:paRealName(link,it0.nm)});
+  const RL=((paCur&&paDocVals[paCur.id])||{}).relink||{}; // 선생님이 바꾼 링크 (품절 대체) — 품명도 바뀐 상품 이름으로
+  items.forEach(it0=>{const link0=it0.l||'',link=RL[link0]||link0,shop=shopOf(link),unit=it0.u||'개',it=Object.assign({},it0,{nm:paRealName(link,it0.nm)});
     if(it.opts&&it.opts.length){const g={};it.opts.forEach(o=>{const x=+o.x||0;(g[x]=g[x]||{}),g[x][o.n]=(g[x][o.n]||0)+(+o.q||0);});
-      Object.keys(g).forEach(x=>{const op=g[x];out.push({name:it.nm,link,shop,unit,price:(+it.p||0)+(+x),qty:Object.values(op).reduce((s,v)=>s+v,0),opts:op});});}
-    else out.push({name:it.nm,link,shop,unit,price:+it.p||0,qty:+it.q||0,opts:{}});
+      Object.keys(g).forEach(x=>{const op=g[x];out.push({name:it.nm,link,link0,shop,unit,price:(+it.p||0)+(+x),qty:Object.values(op).reduce((s,v)=>s+v,0),opts:op});});}
+    else out.push({name:it.nm,link,link0,shop,unit,price:+it.p||0,qty:+it.q||0,opts:{}});
     if(+it.s)out.push({name:'배송비',link,shop,unit:'식',price:+it.s,qty:1,opts:{},ship:true,of:it.nm});});
   return out;
 }
@@ -413,7 +414,7 @@ function paTableShop(lines,warn,flush,o){
   const DR=(o&&o.dropped)||[],shops=[...new Set(lines.map(l=>l.shop||'기타').concat(DR.map(l=>l.shop||'기타')))];let n=0;
   const row=(l,first,span)=>{const t=[warn?warn(l):'',paCartDiff(l)].filter(Boolean).join(', ');const num=l.ship?'':String(++n);
     const dn=!!(o&&o.sid&&!l.ship&&paLnDone(o.sid,l));
-    return `<tr${paInCart(l)||dn?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm${o&&o.sid&&!l.ship?' spn':''}">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp1" data-lndone="${paEsc(o.sid)}" data-lk="${paEsc(paLnKey(l))}" data-on="${dn?0:1}">${dn?'완료 취소':'완료'}</button>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp2" data-split="${paEsc(o.sid)}" data-sk="${paEsc(paSplitKey(l))}" data-on="${o.part===2?0:1}">${o.part===2?'합치기':'나누기'}</button>`:''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
+    return `<tr${paInCart(l)||dn?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm${o&&o.sid&&!l.ship?' spn':''}">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp1" data-lndone="${paEsc(o.sid)}" data-lk="${paEsc(paLnKey(l))}" data-on="${dn?0:1}">${dn?'완료 취소':'완료'}</button>`:''}${o&&o.sid&&!l.ship?(o.part===2?`<button type="button" class="dx sp2" data-split="${paEsc(o.sid)}" data-sk="${paEsc(paSplitKey(l))}" data-on="0">합치기</button>`:`<button type="button" class="dx sp2" data-relink="${paEsc(l.link0||l.link||'')}">링크</button>`):''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
   const drow=(l,first,span)=>`<tr class="dr">${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no xn"><button type="button" class="dx un" data-undrop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">되돌리기</button></td><td class="nm"><span>${paEsc(l.name)}</span></td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${paWon(l.price)}</td><td class="am mn">${paWon(l.qty*l.price)}</td></tr>`;
   return `<table class="tb ${flush?'flush':'out'}"><colgroup><col style="width:9%"><col style="width:6%"><col style="width:30%"><col style="width:19%"><col style="width:9%"><col style="width:12%"><col style="width:15%"></colgroup>
   <thead><tr><th>구입처</th><th>순번</th><th>품명</th><th>옵션</th><th>수량</th>${paSortTh('price','단가')}${paSortTh('amt','금액')}</tr></thead><tbody>`+
@@ -667,6 +668,13 @@ function paDocSetOpen(){const v=paDocVals[paCur.id]||{};if(v.tpl){const c=paTplC
   document.body.appendChild(m);
   m.addEventListener('click',e=>{const b=e.target.closest('[data-ac]');if(e.target===m||(b&&b.dataset.ac==='x')){m.remove();paRenderMain();}});
 }
+// 품절 대체: 물품 링크 바꾸기 (계정 창과 같은 모양) — 저장하면 품명도 새 상품 이름으로
+function paRelinkOpen(l0){if(!paCur||!l0)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},cur=(v.relink||{})[l0]||l0;
+  const m=document.createElement('div');m.className='ac-bg';m.innerHTML=`<div class="ac"><div class="ac-h">링크</div><div class="ac-r" style="grid-template-columns:1fr"><input data-rl value="${paEsc(cur)}" autocomplete="off" spellcheck="false"></div><div class="ac-f"><button type="button" class="btn" data-ac="x">닫기</button><button type="button" class="btn pri" data-ac="s">저장</button></div></div>`;
+  document.body.appendChild(m);const inp=m.querySelector('[data-rl]');inp.focus();inp.select();
+  const save=()=>{const u=inp.value.trim();if(u&&!/^https?:\/\//i.test(u)){inp.focus();return;}const r=v.relink=Object.assign({},v.relink||{});if(!u||u===l0)delete r[l0];else r[l0]=u;paDocSave();m.remove();paRenderMain();};
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')save();if(e.key==='Escape')m.remove();});
+  m.addEventListener('click',e=>{const b=e.target.closest('[data-ac]');if(e.target===m||(b&&b.dataset.ac==='x')){m.remove();return;}if(b&&b.dataset.ac==='s')save();});}
 async function paAcctOpen(){const sdt=paSdt();if(!sdt||!sdt.web){paToast('싯다르타 PC 프로그램 필요');return;}
   if(!paCartBusy&&!await paBrEnsure()){paToast('크롬 연결 안 됨');return;}{const v=await paBrCall('ver',{},8000).catch(()=>'');if(paExtOld(v)){paToast('품의 확장 새 판 필요');return;}}await paCredLoad();
   const row=(k,n)=>{const c=paCred[k]||{};return `<div class="ac-r"><b>${n}</b><input data-ai="${k}" value="${paEsc(c.id||'')}" placeholder="아이디" autocomplete="off" spellcheck="false"><input data-ap="${k}" type="password" placeholder="${c.has?'••••••••':'비밀번호'}" autocomplete="new-password"></div>`;};
@@ -1292,6 +1300,7 @@ async function paCreate(){
 document.addEventListener('click',e=>{
   const t=e.target;
   if(t.closest('.nmi')||t.closest('.tp-row'))return;
+  const rlb=t.closest('[data-relink]');if(rlb){paRelinkOpen(rlb.dataset.relink);return;}
   const lnb=t.closest('[data-lndone]');if(lnb){paLnDoneSet(lnb.dataset.lndone,lnb.dataset.lk,lnb.dataset.on==='1');return;}
   const spb=t.closest('[data-split]');if(spb){paSplitSet(spb.dataset.split,spb.dataset.sk,spb.dataset.on==='1');return;}
   const dp=t.closest('[data-drop]');if(dp){paDropSet(dp.dataset.drop,dp.dataset.dk,true);return;}

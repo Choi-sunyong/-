@@ -91,7 +91,7 @@ export default async function handler(req, res) {
     let h = await r.text();
     // 상품명 후보: 상품 정보 → og:title → <title> 순. 쇼핑몰 첫 화면·접속 확인 화면 제목(쇼핑을 바꾸는 쇼핑 등)은 건너뜀
     const generic = t => !t || /쇼핑을 바꾸는 쇼핑|잠시만 기다리|just a moment|attention required|access denied|security check|^\s*error|^\s*\d{3}\s|^\s*(G마켓|지마켓|Gmarket|11번가)\s*$/i.test(t);
-    const pickName = hh => [dec((hh.match(/"itemName"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || ''), meta(hh, 'og:title'), dec((hh.match(/<title>([^<]*)<\/title>/i) || [])[1] || '')].map(t => String(t || '').trim()).find(t => !generic(t)) || '';
+    const pickName = hh => (c => shop === 'st' ? [c[1], c[2], c[0]] : c)([dec((hh.match(/"itemName"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || ''), meta(hh, 'og:title'), dec((hh.match(/<title>([^<]*)<\/title>/i) || [])[1] || '')]) // 11번가는 itemName이 분류 이름(식탁보 등)일 때가 있어 상품 제목 먼저.map(t => String(t || '').trim()).find(t => !generic(t)) || '';
     let name = pickName(h);
     if (!name) { // 쇼핑몰이 접속 확인 화면(Just a moment… 등)으로 막으면 // G마켓이 막으면, 카톡 미리보기처럼 링크 미리보기 봇으로 한 번 더 (상품명만)
       try { const ac2 = new AbortController(); const t2 = setTimeout(() => ac2.abort(), 6000);

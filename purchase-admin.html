@@ -479,6 +479,9 @@ async function paBrCall(cmd,args,ms){if(!paBr)throw new Error('크롬 연결 안
     if(q.data&&q.data.status==='done'){const v=q.data.result;if(v&&typeof v==='object'&&v.__err)throw new Error(v.__err);return v;}
     if(Date.now()-t0>(ms||90000)){paSb.from('pa_br_cmd').delete().eq('id',id).then(()=>{});throw new Error('크롬 응답 없음');}}}
 // 연결: 크롬에서 연결 주소를 열면 확장이 받아서 깨어남 (실행할 때마다 한 번, 탭은 확장이 바로 닫음)
+// 확장 판 확인: 쇼핑몰 일은 매번 싯다르타에서 보내서 바로 최신이고, 확장 본체가 바뀔 때만 새 판을 받음
+const PA_EXT_VER='1.1.0';
+function paExtOld(v){const a=String(v||'0').split('.').map(Number),b=PA_EXT_VER.split('.').map(Number);for(let i=0;i<3;i++){if((a[i]||0)!==(b[i]||0))return (a[i]||0)<(b[i]||0);}return false;}
 async function paBrEnsure(){
   if(!paBr){const tok=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');
     const r=await paSb.from('pa_br_sess').insert({user_id:paUser.id,token:tok}).select('id').single();if(r.error)return false;
@@ -957,6 +960,7 @@ async function paRequest(){
   if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paAddLog.length=0;paSnap=null;paRunRows=null;paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
   try{
     paMsg('크롬 연결 중');if(!await paBrEnsure()){paMsg('크롬 연결 안 됨, 싯다르타 품의 확장 확인',true);return;}
+    {const v=await paBrCall('ver',{},8000).catch(()=>'');if(paExtOld(v)){paMsg('품의 확장 새 판 받기',true);window.open('/downloads/sdt-pumui.zip','_blank');return;}}
     {const K=paDocTarget(paEntries()).flatMap(e=>e.lines).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link);
      paMsg('상품 주소 확인 중');await paLkResolve(K);if(paPg.stop)return;
      const no=[...new Set(K)].filter(u=>!paGoodsId('gm',paGoodsUrl('gm',u))).length;if(no){paMsg('G마켓 상품 주소 확인 안 됨 '+no+'개',true);return;}}

@@ -66,6 +66,7 @@ async function evalIn(tabId, expr) {
   return r.result ? r.result.value : undefined;
 }
 async function run(cmd, a) {
+  if (cmd === 'ver') return chrome.runtime.getManifest().version; // 싯다르타가 확장 판을 확인 (낡았으면 새 판 받기)
   const key = String(a.key || 'shop');
   if (cmd === 'open') {
     if (!OK.test(String(a.url || ''))) throw new Error('허용되지 않은 주소예요.');

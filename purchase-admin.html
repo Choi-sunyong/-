@@ -330,7 +330,30 @@ function paStuLabel(s){const k=paKey(s);return (/^\d{5}$/.test(k)?k+' ':'')+s.na
 let paRealNm=(()=>{try{const o=JSON.parse(localStorage.getItem('pa_realnm3')||'{}')||{};Object.keys(o).forEach(k=>{if(/쇼핑을 바꾸는 쇼핑|잠시만 기다리/.test(o[k]))delete o[k];});return o;}catch(e){return {};}})(),paRealQ=new Set(),paRealT=null;
 // 학생이 직접 적은 품명(간식 1 등) 대신 쇼핑몰 상품명 — 모르는 링크는 받아 와서 다시 그림
 const PA_BADNM=/쇼핑을 바꾸는 쇼핑|잠시만 기다리|just a moment|attention required|access denied|security check/i; // 접속 확인 화면 제목은 상품명이 아님
+let paStNameQ=Promise.resolve();
+const paStUrl=u=>{const m=String(u||'').match(/11st\.co\.kr\/products\/(?:ma\/|pa\/)?(\d{5,})/i);return m?'https://www.11st.co.kr/products/'+m[1]:null;};
+async function paStName(link){const u=paStUrl(link);if(!u)return;try{await paBrCall('open',{key:'name',url:u,show:false},30000);const t=await paBrCall('exec',{key:'name',js:"String(document.title||'').replace(/\\s*[-|:]\\s*11번가.*$/,'').trim()"},15000);
+    if(t&&!PA_BADNM.test(t)&&!/^11번가$/.test(t)){paRealNm[link]=t;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}clearTimeout(paRealT);paRealT=setTimeout(()=>{if(paCur)paRenderMain();},400);}}catch(e){}
+  finally{await paBrCall('close',{key:'name'},8000).catch(()=>{});}}
+// 11번가 상품 화면에서 그대로 읽기: 이름(화면 제목), 옵션(단계가 둘이면 색상 / 사이즈 조합까지), 옵션별 판매가, 배송비
+const PA_JS_ST_READ=`(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));for(let t=0;t<20&&!(document.body&&document.body.innerText.length>800);t++)await S(300);await S(800);
+const won=t=>{const m=String(t||'').replace(/\\s+/g,' ').match(/판매가\\s*([\\d,]+)\\s*원/)||String(t||'').match(/([\\d,]{3,})\\s*원/);return m?+m[1].replace(/[^\\d]/g,''):0;};
+const pid=(location.pathname.match(/products\\/(?:ma\\/|pa\\/)?(\\d+)/)||[])[1];const own=()=>[...document.querySelectorAll('[data-dtloptnm]:not([data-optprdno])')];
+const openDD=e=>{if(!e||e.offsetParent)return;const w=e.closest('.option_choice_wrap,.c_product_dropdown_wrap');const dd=w&&[...w.querySelectorAll('.dropdown_selected,.btn_option,button,[role=button]')].find(b=>!b.closest('[data-dtloptnm],li[data-optprdno]'));if(dd)dd.click();};
+const pick=e=>(e.querySelector('button,a')||e).click();
+if(pid&&document.querySelector('li[data-optprdno]')&&!own().length){const li=document.querySelector('li[data-optprdno="'+pid+'"]');if(li){openDD(li);await S(500);pick(li);for(let t=0;t<15&&!own().length;t++)await S(300);await S(400);}}
+const name=String(document.title||'').replace(/\\s*[-|:]\\s*11번가.*$/,'').trim();
+const lv=n=>own().filter(e=>String(e.getAttribute('data-optitemno')||'1')===String(n));const it=e=>({n:e.getAttribute('data-dtloptnm'),out:e.getAttribute('data-stckqty')==='0',p:won(e.textContent)});
+const L1=lv(1).map(e=>e.getAttribute('data-dtloptnm')),out=[];let multi=false;
+if(L1.length){const a=lv(1)[0];pick(a);for(let t=0;t<10&&!lv(2).length;t++)await S(250);multi=lv(2).length>0;}
+if(multi){for(const n1 of L1.slice(0,15)){const a=lv(1).find(e=>e.getAttribute('data-dtloptnm')===n1);if(!a)continue;pick(a);await S(900);for(let t=0;t<8&&!lv(2).length;t++)await S(250);
+  for(const b of lv(2)){const x=it(b);out.push({n:n1+' / '+x.n,out:x.out,p:x.p});}}}
+else lv(1).forEach(e=>out.push(it(e)));
+const ps=out.map(x=>x.p).filter(Boolean),base=ps.length?Math.min(...ps):won((document.querySelector('[class*=price]')||{}).textContent);
+const sm=document.body.innerText.match(/배송비\\s*([\\d,]+)\\s*원/),free=/무료\\s*배송|배송비\\s*무료/.test(document.body.innerText.slice(0,20000));
+return {ok:!!name,name,price:base,options:out.slice(0,80).map(x=>({n:x.n,out:x.out,x:x.p?x.p-base:0})),ship:{fee:sm?+sm[1].replace(/,/g,''):(free?0:null)}};})()`;
 function paRealName(link,nm){if(!link||!/11st|gmarket|gmkt/i.test(link))return nm;if(paRealNm[link]&&PA_BADNM.test(paRealNm[link]))delete paRealNm[link];if(paRealNm[link])return paRealNm[link];
+  if(/11st/i.test(link)){if(!paRealQ.has(link)&&typeof paBr!=='undefined'&&paBr){paRealQ.add(link);paStNameQ=paStNameQ.then(()=>paStName(link)).catch(()=>{});}return nm;} // 11번가는 서버가 접속 확인에 막혀 분류 이름을 줌 → 선생님 크롬으로 화면 제목
   if(!paRealQ.has(link)){paRealQ.add(link);(async()=>{try{const t=(await paSb.auth.getSession()).data.session?.access_token;const r=await fetch('/api/product?url='+encodeURIComponent(link),{headers:t?{Authorization:'Bearer '+t}:{}});const d=await r.json();
     if(d&&d.ok&&d.name&&!PA_BADNM.test(d.name)){paRealNm[link]=d.name;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}clearTimeout(paRealT);paRealT=setTimeout(()=>{if(paCur)paRenderMain();},400);}}catch(e){}})();}
   return nm;}
@@ -610,7 +633,7 @@ if(spec.opts.length){
   for(const o of spec.opts){const n=norm(o.n);
   /* 옵션 칸(data-dtloptnm): 이름이 같거나, 끝이 같거나, 들어 있는 것 (학생이 '20구'처럼 줄여 쓴 경우) */
   {const findO=()=>{const L=ownOpt();return L.find(e=>norm(e.getAttribute('data-dtloptnm'))===n)||L.find(e=>norm(e.getAttribute('data-dtloptnm')).endsWith(n))||L.find(e=>norm(e.getAttribute('data-dtloptnm')).includes(n));};
-   let e=findO();if(e&&!e.offsetParent){const w=e.closest('.option_choice_wrap,.c_product_dropdown_wrap');const dd=w&&w.querySelector('.dropdown_selected,.btn_option');if(dd){dd.click();await S(600);}e=findO();}
+   let e=findO();if(e&&!e.offsetParent){const w=e.closest('.option_choice_wrap,.c_product_dropdown_wrap');const dd=w&&[...w.querySelectorAll('.dropdown_selected,.btn_option,button,[role=button]')].find(b=>!b.closest('[data-dtloptnm],li[data-optprdno]'));if(dd){dd.click();await S(600);}e=findO();}
    if(e){if(e.getAttribute('data-stckqty')==='0'){out.err='옵션 품절: '+o.n;return out;}(e.querySelector('button,a')||e).click();await S(800);await setQ(o.q);out.rows.push(o.n+' '+o.q);continue;}}
   /* 단계가 둘인 옵션(색상 → 사이즈): '그린 / 140 X 200cm (6인)'을 나눠 차례로 고름 */
   {const parts=String(o.n).split(/\\s*\\/\\s*/).map(norm).filter(Boolean);if(parts.length>1){let okAll=true;
@@ -728,7 +751,10 @@ function paQtySet(sid,l0,o1,q){q=Math.max(0,Math.round(+q||0));const it=paItemEf
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.matches&&t.matches('input[data-qty]'))paQtySet(t.dataset.qty,t.dataset.l0,t.dataset.o1,t.value);});
 document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t&&t.matches&&t.matches('input[data-qty]'))t.blur();});
 // 상품 정보(이름·가격·옵션): 서버가 쇼핑몰에 막히면 선생님 크롬(품의 확장)이 연 화면으로
-async function paProdInfo(u){let tok='';try{tok=(await paSb.auth.getSession()).data.session?.access_token||'';}catch(e){}const H=tok?{Authorization:'Bearer '+tok}:{};
+async function paProdInfo(u){
+  if(/11st/i.test(u)&&typeof paBr!=='undefined'&&paBr){const su=paStUrl(u);if(su){try{await paBrCall('open',{key:'name',url:su,show:false},30000);const d=await paBrCall('exec',{key:'name',js:PA_JS_ST_READ},90000);
+      if(d&&d.ok&&d.name&&!PA_BADNM.test(d.name)){paRealNm[u]=d.name;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}if(d.ship&&d.ship.fee==null)delete d.ship;return d;}}catch(e){}finally{paBrCall('close',{key:'name'},8000).catch(()=>{});}}}
+  let tok='';try{tok=(await paSb.auth.getSession()).data.session?.access_token||'';}catch(e){}const H=tok?{Authorization:'Bearer '+tok}:{};
   let d=null;try{d=await (await fetch('/api/product?url='+encodeURIComponent(u),{headers:H})).json();}catch(e){}
   const good=x=>x&&x.ok&&x.name&&!PA_BADNM.test(x.name);
   if(!good(d)&&paBr){try{await paBrCall('open',{key:'name',url:u,show:false},30000);const html=await paBrCall('html',{key:'name',wait:800},20000);
@@ -747,7 +773,7 @@ function paRelinkOpen(sid,l0){if(!paCur||!l0||!sid)return;const it=paItemEff(sid
     else box.innerHTML=(it.opts||[]).map((x,i)=>`<div class="ac-r"><span title="${paEsc(x.n)}">${paEsc(x.n)}</span><input type="number" min="0" step="1" data-kq="${i}" value="${+x.q||0}"></div>`).join('');};
   let seq=0;const load=async()=>{const u=inp.value.trim();if(!/^https?:\/\//i.test(u)){info=null;draw();return;}const my=++seq;box.innerHTML='<div class="ac-r" style="grid-template-columns:1fr"><span style="color:#8E8E93">불러오는 중</span></div>';
     const d=await paProdInfo(u);if(my!==seq||!m.isConnected)return;info=d;draw();};
-  draw();if(cur!==l0||o0.l)load();
+  draw();load();
   let lastU=cur;inp.addEventListener('change',()=>{if(inp.value.trim()!==lastU){lastU=inp.value.trim();load();}});
   const save=()=>{const u=inp.value.trim();if(u&&!/^https?:\/\//i.test(u)){inp.focus();return;}const o={};
     if(u&&u!==l0)o.l=u;

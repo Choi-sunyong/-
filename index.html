@@ -859,6 +859,11 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-career:focus{outline:none;color:#1a1a2e;}
 .bk-career-c{text-align:center;padding:2px 4px;}
 .bk-memo-w{position:relative;}
+.bk-memo.fold{overflow-y:auto!important;scrollbar-width:none;}
+.bk-memo.fold::-webkit-scrollbar{display:none;}
+.bk-chk{margin-top:8px;}
+.bk-chk:empty{display:none;}
+.bk-res .sd-hl-legend{margin-top:8px;}
 .bk-memo-tg{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:30px;height:20px;border:1px solid #DCE2EA;border-radius:999px;background:#fff;color:#5B6578;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(15,23,42,.08);}
 .bk-memo-tg.has{display:flex;opacity:0;transition:opacity .12s;}
 .bk-memo-w:hover .bk-memo-tg.has{opacity:1;}
@@ -16756,7 +16761,7 @@ function sdHlAttach(id){
     legend.innerHTML=(sdSpellErr?`<span class="y"><b>맞춤법 검사</b> 연결 안 됨</span>`:'')+items.map(o=>`<span class="${o.c}"${o.full?` data-hi="${escHtml(o.full)}"`:''}><b>${escHtml(o.type)}</b> ${escHtml(o.t)}${o.s?' → '+escHtml(o.s):''}${o.why?' ('+escHtml(o.why)+')':''}</span>`).join('');}});
   if(ed)ed.after(legend);
   // 부각 구절(초록)을 누르면 메모에서 그 바탕이 된 곳으로 부드럽게 이동
-  const memoId=id==='resArea'?'memoA':'tabMemo';
+  const memoId=id==='resArea'?'memoA':id.startsWith('bulkResTa_')?'bkMemo_'+id.slice(10):'tabMemo';
   if(ed)ed.addEventListener('click',e=>{const m=e.target.closest('mark.g');if(m&&!window.getSelection()?.toString())sdHiJump(m.textContent,memoId);});
   legend.addEventListener('click',e=>{const c=e.target.closest('[data-hi]');if(c)sdHiJump(c.dataset.hi,memoId);});
 }
@@ -17068,6 +17073,8 @@ function renderBulkRecordClassBody(clsName){
     ${bulkRecordTableHtml(clsName,target,c)}
   </div>`;
   document.querySelectorAll('.bulk-ta').forEach(autoGrowTa);
+  document.querySelectorAll('.bk-memo').forEach(t=>{const id=t.id.slice(7);try{sdHlAttach('bulkResTa_'+id);}catch(e){}bkChkRender(+id);});
+  try{bkFitRO?.disconnect();bkFitRO=new ResizeObserver(es=>es.forEach(e=>{const id=e.target.dataset.sid;if(id)bkMemoFit(id);}));document.querySelectorAll('.bk-tbl td.bk-res').forEach(td=>bkFitRO.observe(td));}catch(e){}
   document.querySelectorAll('.bk-memo').forEach(t=>bkMemoFit(t.id.slice(7)));
   renderCareerStatsPanel(clsName);
   bkQnWire(clsName);
@@ -17116,7 +17123,7 @@ function bulkRecordTableHtml(clsName,target,c){
       <td class="bk-cell" onmousedown="if(event.target===this){event.preventDefault();const t=this.querySelector('textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length);}">
         <div class="bk-memo-w"><textarea class="bulk-ta bk-ta bk-memo fold" id="bkMemo_${s.id}" oninput="autoGrowTa(this);bulkSaveMemo('${ce}',${s.id},this.value)" onfocus="bkMemoFold(${s.id},false)" onblur="bkMemoFold(${s.id},true)" placeholder="메모">${escHtml(memo)}</textarea><button class="bk-memo-tg" id="bkMemoTg_${s.id}" onmousedown="event.preventDefault()" onclick="bkMemoFold(${s.id})" aria-label="메모 펼치기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
       </td>
-      <td class="bk-cell" onmousedown="if(event.target===this){event.preventDefault();const t=this.querySelector('textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length);}">
+      <td class="bk-cell bk-res" data-sid="${s.id}" onmousedown="if(event.target===this){event.preventDefault();const t=this.querySelector('textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length);}">
         <textarea class="bulk-ta bk-ta" id="bulkResTa_${s.id}" oninput="autoGrowTa(this);bulkSaveResult('${ce}',${s.id},this.value);bulkUpdByte(${s.id})" placeholder="생성 결과">${escHtml(result)}</textarea>
         <div class="bk-line">
           <span id="bulkByte_${s.id}" class="bx ${curBytes>bt?'ov':''}" title="목표 바이트는 눌러서 바꿀 수 있어요"><b id="bulkByteN_${s.id}">${curBytes}</b><i>/</i><input autocomplete="off" type="text" inputmode="numeric" maxlength="4" class="bx-in" aria-label="목표 바이트" onkeydown="sdNumKey(event,this)" onfocus="this.select()" id="bulkBt_${s.id}" value="${bt}" oninput="this.value=this.value.replace(/\\D/g,'');bulkUpdByte(${s.id})" onchange="bulkSaveByteTarget('${ce}',${s.id},this.value)"></span>
@@ -17124,6 +17131,7 @@ function bulkRecordTableHtml(clsName,target,c){
           <textarea class="bulk-ta bk-fbta" id="bulkFb_${s.id}" oninput="autoGrowTa(this)" placeholder="${String(result||'').trim()?'고칠 점':'더할 지시 (선택)'}" rows="1"></textarea>
           ${bkNewSet(clsName).has(s.id)?`<button class="bk-new" id="bkNew_${s.id}" onclick="bkMarkSeen('${ce}',${s.id})">새로 생성</button>`:''}<button class="bk-regen" onclick="bulkGenerateWithFeedback('${ce}',${s.id})">${String(result||'').trim()?'재생성':'생성'}</button><button class="bk-done" onclick="bkSetDone('${ce}',${s.id})">마감</button>
         </div>
+        <div class="bk-chk" id="bkChk_${s.id}"></div>
       </td>
     </tr>
     ${h.length?`<tr id="bulkNotes_${s.id}" style="display:none;"><td colspan="3" class="bk-notes">${qnGroupByDate(h).map(items=>qnHistoryCardHtml(items,false,target)).join('')}</td></tr>`:''}`;
@@ -17136,10 +17144,22 @@ function bulkRecordTableHtml(clsName,target,c){
 }
 // 일괄 기록 메모: 접혀 있을 땐 옆 생성 결과(글 칸+바이트 줄)와 같은 높이. 펼침 화살표는 마우스를 올렸을 때만
 function bkMemoFit(id){const t=document.getElementById('bkMemo_'+id),tg=document.getElementById('bkMemoTg_'+id),r=document.getElementById('bulkResTa_'+id);if(!t)return;
-  const ln=r?.parentElement?.querySelector('.bk-line');const h=r?Math.max(60,(ln?ln.offsetTop+ln.offsetHeight:r.offsetTop+r.offsetHeight)-r.offsetTop):120;
+  const td=r?.closest('td');let h=120;
+  if(td){const vis=[...td.children].filter(x=>x.offsetParent!==null&&x.getBoundingClientRect().height>0);if(vis.length)h=Math.max(60,Math.round(vis[vis.length-1].getBoundingClientRect().bottom-vis[0].getBoundingClientRect().top));}
   t.dataset.fh=h;if(t.classList.contains('fold'))t.style.maxHeight=h+'px';
   t.style.height='auto';t.style.height=t.scrollHeight+'px';
   if(tg)tg.classList.toggle('has',t.scrollHeight>h+4);}
+// 일괄 기록 결과 칸 아래 검토: 학생별 작성과 같은 검사(sdChecklistHtml)에서 걸린 줄만 보임
+let bkFitRO=null;const bkChkT={};
+function bkChkRender(id){const el=document.getElementById('bkChk_'+id);if(!el)return;
+  const c=classes.find(x=>x.students.some(st=>st.id===id)),s=c?.students.find(st=>st.id===id),tg=c&&getClassRecordTarget(c.name);if(!s||!tg){el.innerHTML='';return;}
+  const ta=document.getElementById('bulkResTa_'+id),text=String(ta?ta.value:getResultFor(s,tg.tabType,tg.subject)||'').trim();if(!text){el.innerHTML='';return;}
+  const key=x=>tg.tabType==='setech'?(()=>{try{return JSON.parse(x.setech||'{}')[tg.subject]?.result;}catch(e){return'';}})():(tg.tabType==='haengdong'?x.result:(()=>{try{return JSON.parse(x.changye||'{}')[tg.tabType]?.result;}catch(e){return'';}})());
+  const sim=[];allStudents().forEach(os=>{if(os.id===id)return;const r=key(os);if(r){const v=similarity(text,r);if(v>0.35)sim.push(`${os.name}(${Math.round(v*100)}%)`);}});
+  const bt=parseInt(document.getElementById('bulkBt_'+id)?.value||localStorage.getItem('byteTarget')||'1000');
+  const tmp=document.createElement('div');tmp.innerHTML=sdChecklistHtml(text,{bt,sim,tab:tg.tabType,memo:getMemoFor(s,tg.tabType,tg.subject)||''});
+  tmp.querySelectorAll('.check-item').forEach(x=>{if(x.querySelector('.ci.ok'))x.remove();});
+  el.innerHTML=tmp.innerHTML;}
 function bkMemoFold(id,fold){const t=document.getElementById('bkMemo_'+id),tg=document.getElementById('bkMemoTg_'+id);if(!t)return;
   if(fold===undefined)fold=!t.classList.contains('fold');if(fold===t.classList.contains('fold'))return;
   t.classList.toggle('fold',fold);t.style.maxHeight=fold?(t.dataset.fh||120)+'px':'none';if(tg)tg.classList.toggle('up',!fold);}
@@ -17171,6 +17191,7 @@ function bulkUpdByte(studentId){
   const n=document.getElementById(`bulkByteN_${studentId}`);if(n)n.textContent=b;
   el.classList.toggle('ov',b>bt);
   try{bkMemoFit(studentId);}catch(e){}
+  clearTimeout(bkChkT[studentId]);bkChkT[studentId]=setTimeout(()=>bkChkRender(studentId),700);
 }
 // 학생별 목표 바이트(setech/changye의 byteTarget 필드, command와 같은 자리) - 없으면 전역 설정값(localStorage byteTarget)을 씀
 function getByteTargetFor(s,tabType,subject){
@@ -18941,6 +18962,10 @@ async function sdTriLearnPeek(a,b,genEng){
 let sdLiveLearnT=null;
 document.addEventListener('input',e=>{const id=e.target?.id;if(id!=='resArea'&&id!=='tabResArea')return;
   clearTimeout(sdLiveLearnT);sdLiveLearnT=setTimeout(()=>{const s=typeof getStu==='function'?getStu():null;if(s)sdTasteLearn(s);},10000);});
+// 일괄 기록 표·일괄 생성 결과 칸에서 고쳐도 학생별 작성과 똑같이 10초 멈추면 학습
+const bkLearnT={};
+document.addEventListener('input',e=>{const t=e.target;const sid=t?.id?.startsWith?.('bulkResTa_')?+t.id.slice(10):(t?.classList?.contains('bk-sp-ta')?+t.dataset.sid:0);if(!sid)return;
+  clearTimeout(bkLearnT[sid]);bkLearnT[sid]=setTimeout(()=>{const s=allStudents().find(x=>x.id===sid);if(s)sdTasteLearn(s);},10000);},true);
 async function sdTasteLearn(s){
   try{
     sdTasteData=null;await sdTasteGet(); // 다른 화면·기기에서 바뀐 취향 목록을 덮어쓰지 않게 서버 최신본부터
@@ -20088,7 +20113,7 @@ function bkSplitAdd(sp,clsName,s,text,old){const list=sp.el.querySelector('#bkSp
   const bt=parseInt(document.getElementById('bulkBt_'+s.id)?.value||localStorage.getItem('byteTarget')||'1000');
   const it=document.createElement('div');it.className='bk-sp-it'+(old?' on':'');
   it.innerHTML=`<div class="bk-sp-hd"><b>${ctEsc((s.number?s.number+' ':'')+s.name)}</b> <span class="bk-sp-by">(<i>0</i> / ${bt})</span><button class="bk-done">마감</button></div><div class="bk-sp-box"><textarea class="bk-sp-ta" spellcheck="false"></textarea></div>`;
-  const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by i');ta.value=text;
+  const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by i');ta.value=text;ta.dataset.sid=s.id;
   it.querySelector('.bk-done').onclick=()=>bkSetDone(clsName,s.id,it);
   const upd=()=>{const b=bytes(ta.value);by.textContent=b;by.parentElement.classList.toggle('ov',b>bt);};upd();
   ta.oninput=()=>{upd();bulkSaveResult(clsName,s.id,ta.value);const t2=document.getElementById('bulkResTa_'+s.id);if(t2){t2.value=ta.value;bulkUpdByte(s.id);}};

@@ -797,7 +797,9 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-sp-h b{color:#2563EB;font-variant-numeric:tabular-nums;}
 .bk-sp-it{border-top:1px solid #EEF1F5;padding:14px 2px 16px;opacity:0;transform:translateY(-6px);transition:opacity .5s ease,transform .5s cubic-bezier(.2,.8,.2,1);}
 .bk-sp-it.on{opacity:1;transform:none;}
-.bk-sp-hd{font-size:14.5px;color:#0f172a;margin-bottom:6px;}
+.bk-sp-hd{font-size:14.5px;color:#0f172a;margin-bottom:6px;display:flex;align-items:center;gap:6px;}
+.bk-sp-hd .bk-done{margin-left:auto;}
+.bk-sp-it.dn{opacity:0;transform:translateX(12px);}
 .bk-sp-hd b{font-weight:700;}
 .bk-sp-by{font-size:12.5px;color:#64748B;font-variant-numeric:tabular-nums;margin-left:2px;}.bk-sp-by i{font-style:normal;color:#2563EB;font-weight:700;}.bk-sp-by.ov i{color:#DC2626;}
 .bk-sp-box{position:relative;max-width:36em;}
@@ -17118,7 +17120,7 @@ function bulkRecordTableHtml(clsName,target,c){
     </table></div>`;
 }
 // 일괄 기록에서 바로 마감: 학생별 작성의 마감(setDone)과 같은 status 값을 씀. 마감한 줄은 표에서 빠짐
-async function bkSetDone(clsName,studentId){
+async function bkSetDone(clsName,studentId,spItem){
   const c=classes.find(x=>x.name===clsName);const s=c?.students.find(x=>x.id===studentId);if(!s)return;
   const t=getClassRecordTarget(clsName);
   if(t&&!String(getResultFor(s,t.tabType,t.subject)||'').trim()){ttpToast('생기부 내용이 비어 있어요',true);return;}
@@ -17127,7 +17129,10 @@ async function bkSetDone(clsName,studentId){
   if(error){s.status='wip';ttpToast('마감하지 못했어요',true);return;}
   try{sdTasteLearn(s);}catch(e){}try{agRender();}catch(e){}
   try{renderSb();}catch(e){}
-  if(bulkRecordModeCls===clsName)renderBulkRecordClassBody(clsName);
+  if(spItem||document.querySelector('.bk-split')){ // 일괄 생성 중: 화면을 다시 그리지 않고 그 학생 줄만 뺌
+    if(spItem){spItem.classList.add('dn');setTimeout(()=>spItem.remove(),500);}
+    const tr=document.getElementById('bulkResTa_'+studentId)?.closest('tr');if(tr)tr.remove();document.getElementById('bulkNotes_'+studentId)?.remove();
+  }else if(bulkRecordModeCls===clsName)renderBulkRecordClassBody(clsName);
   ttpToast(`${s.name} 마감`,true);
 }
 // "생성 결과" 옆에 "현재바이트 / 목표바이트"로 표시(개별 학생 탭의 byte-info와 같은 형식). 목표 바이트를 넘으면 빨간색.
@@ -20055,8 +20060,9 @@ function bkSplitNow(sp,s,label,targets){const host=sp.el.querySelector('#bkSpNow
 function bkSplitAdd(sp,clsName,s,text,old){const list=sp.el.querySelector('#bkSpList');sp.n++;const nEl=sp.el.querySelector('#bkSpN');if(nEl)nEl.textContent=sp.n+'명';
   const bt=parseInt(document.getElementById('bulkBt_'+s.id)?.value||localStorage.getItem('byteTarget')||'1000');
   const it=document.createElement('div');it.className='bk-sp-it'+(old?' on':'');
-  it.innerHTML=`<div class="bk-sp-hd"><b>${ctEsc((s.number?s.number+' ':'')+s.name)}</b> <span class="bk-sp-by">(<i>0</i> / ${bt})</span></div><div class="bk-sp-box"><textarea class="bk-sp-ta" spellcheck="false"></textarea></div>`;
+  it.innerHTML=`<div class="bk-sp-hd"><b>${ctEsc((s.number?s.number+' ':'')+s.name)}</b> <span class="bk-sp-by">(<i>0</i> / ${bt})</span><button class="bk-done">마감</button></div><div class="bk-sp-box"><textarea class="bk-sp-ta" spellcheck="false"></textarea></div>`;
   const ta=it.querySelector('textarea'),by=it.querySelector('.bk-sp-by i');ta.value=text;
+  it.querySelector('.bk-done').onclick=()=>bkSetDone(clsName,s.id,it);
   const upd=()=>{const b=bytes(ta.value);by.textContent=b;by.parentElement.classList.toggle('ov',b>bt);};upd();
   ta.oninput=()=>{upd();bulkSaveResult(clsName,s.id,ta.value);const t2=document.getElementById('bulkResTa_'+s.id);if(t2){t2.value=ta.value;bulkUpdByte(s.id);}};
   list.append(it);sdHlEd(ta,v=>{const r=sdHlRanges(v);return Object.assign(r.filter(x=>x[2]==='a'||x[2]==='a p'),{brk:r.brk});},{cls:'bk-sp-ed',fix:sdParaFix});if(!old)requestAnimationFrame(()=>it.classList.add('on'));}

@@ -16561,12 +16561,13 @@ function sdWsToggle(i,tabType,view){
     <div class="modal-btns"><span style="flex:1;"></span><button onclick="document.getElementById('sdWsModal')?.remove()">닫기</button>${done||!x.text?'':`<button class="ok" onclick="sdWsToMemo('${tabType}',${i});document.getElementById('sdWsModal')?.remove()">메모에 넣기</button>`}</div>
   </div>`;
   (document.getElementById('app')||document.body).appendChild(d);
-  const f=document.getElementById('sdWsFrame');if(!f)return;
+  const f=d.querySelector('iframe');if(!f)return; // 이 창 안의 칸을 직접 잡음(같은 이름 칸이 남아 있으면 엉뚱한 칸에 학습지를 넣어 빈 칸으로 보이던 문제, 2026-12-18)
   const onMsg=ev=>{if(ev.source!==f.contentWindow||ev.data?.type!=='sittdartha_ws_height')return;const h=Number(ev.data.height)||0;if(h>200)f.style.height=(h+4)+'px';};
   window.addEventListener('message',onMsg);
   new MutationObserver((_,o)=>{if(!document.body.contains(f)){window.removeEventListener('message',onMsg);o.disconnect();}}).observe(document.body,{childList:true,subtree:true});
-  f.addEventListener('load',()=>{try{f.contentWindow.postMessage({type:'sittdartha_identity',teacherView:true,readonly:true,preview:false,
-    student:{class:selCls||'',number:s.number||'',name:s.name||'',id:s.id},prevAnswers:x.sub.answers||{}},'*');}catch(e){}});
+  const idMsg={type:'sittdartha_identity',teacherView:true,readonly:true,preview:false,student:{class:selCls||'',number:s.number||'',name:s.name||'',id:s.id},prevAnswers:x.sub.answers||{}};
+  // 학습지가 늦게 준비돼도 답이 채워지게, 다 뜬 뒤 몇 번 더 보냄
+  f.addEventListener('load',()=>{if(!f.srcdoc&&!f.getAttribute('src'))return;[0,400,1200,3000].forEach(ms=>setTimeout(()=>{try{f.contentWindow?.postMessage(idMsg,'*');}catch(e){}},ms));});
   // 저장소 파일을 불러오는 연결형 학습지(<html data-sdt-src=...>)는 그 파일 최신본을 받아서 띄움 (student.html과 같은 방식)
   const m=/data-sdt-src=["'](\/[^"'<>]+)["']/.exec(String(x.w.custom_html).slice(0,600));
   if(!m){f.srcdoc=x.w.custom_html;return;}

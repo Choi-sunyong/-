@@ -8876,7 +8876,7 @@ function recLastRestore(){
   if(st.rv)recReviewSub=st.rv;studentViewMode=!!st.view;
 }
 function mountRecordsScreen(){
-  if(bkHostOn){bkPendMount=true;const a2=document.getElementById('app2Content');if(a2){a2.innerHTML='<div class="bk" style="padding:24px;"></div>';if(bkCurSp)a2.firstChild.appendChild(bkCurSp.el);}return;}
+  if(bkHostOn&&!bkVisRM){bkWithVisible(mountRecordsScreen);return;}
   try{recLastRestore();}catch(e){}
   document.getElementById('app2Content').innerHTML=`
   <div class="app rec-v2 rec-v3" id="app">
@@ -13407,6 +13407,7 @@ function recGoReview(sub){
   closeModal();renderSb();renderMain();
 }
 function recRenderReview(){
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(()=>recRenderReview());return;} // 일괄 생성 중 숨은 화면을 덮어쓰지 않게
   const body=document.getElementById('mBody');if(!body)return;
   const segs=[['full','전체 검토'],['sim','유사도 분석']].map(([k,lb])=>`<button class="${recReviewSub===k?'on':''}" onclick="recGoReview('${k}')">${lb}</button>`).join('');
   body.innerHTML=`<div class="rec-rv-top"><div class="rec-modes">${segs}</div></div><div class="card rec-rv">${recReviewSub==='sim'?SIM_REVIEW_INNER():FULL_REVIEW_INNER()}</div>`;
@@ -13434,6 +13435,7 @@ function recTableCols(c){
   return out;
 }
 function recRenderClassTable(c){
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(()=>recRenderClassTable(c));return;} // 일괄 생성 중 숨은 화면을 덮어쓰지 않게
   const body=document.getElementById('mBody');if(!body)return;
   if(!c){
     body.innerHTML=`<div class="rec-empty"><b>"${escHtml(sbActiveCategory||'')}"에 반이 없어요</b><button class="ct2-btn primary" style="height:40px;" onclick="openModal('class')">반 추가</button></div>`;
@@ -14105,6 +14107,7 @@ function saveDashMemo(v){
 }
 
 function renderDashboard(){
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(()=>renderDashboard());return;} // 일괄 생성 중 숨은 화면을 덮어쓰지 않게
   const body=document.getElementById('mBody');if(!body)return;
   if(!sbActiveCategory){
     sbActiveCategory=classCategories.find(cat=>classes.some(c=>(c.category||'교과')===cat))||'교과';
@@ -14586,7 +14589,7 @@ document.addEventListener('keydown',e=>{
 });
 
 function renderMain(){
-  if(bkHostOn&&!bkGenRM){bkPendRM=true;return;}
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(renderMain);return;}
   const topBar=document.getElementById('topBar'),body=document.getElementById('mBody');
   if(!topBar||!body)return;
   if(wsScreenActive){renderWorksheetsScreen();return;}
@@ -16996,6 +16999,7 @@ function classTargetDescHtml(target,color){
 // "누가 기록" 화면 본문 - 이 반의 저장 대상이 아직 안 정해졌으면 한 번만 고르게 하고,
 // 정해져 있으면 바로 입력창(+학생 자동완성)을 보여줌.
 function renderQuickNoteClassBody(clsName){
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(()=>renderQuickNoteClassBody(clsName));return;} // 일괄 생성 중 숨은 화면을 덮어쓰지 않게
   const body=document.getElementById('mBody');
   if(!body)return;
   const target=getClassRecordTarget(clsName);
@@ -17026,6 +17030,7 @@ function renderQuickNoteClassBody(clsName){
 // "일괄 기록" 화면 본문 - 누가 기록과 완전히 독립된 화면(탭 아님). 같은 저장 대상(getClassRecordTarget)을
 // 공유하되, 화면 전체를 표 형태로 채워서 반 학생 전원의 메모/생성결과를 한눈에 보여줌.
 function renderBulkRecordClassBody(clsName){
+  if(bkHostOn&&!bkGenRM&&!bkVisRM){bkWithVisible(()=>renderBulkRecordClassBody(clsName));return;} // 일괄 생성 중 숨은 화면을 덮어쓰지 않게
   const body=document.getElementById('mBody');
   if(!body)return;
   const c=classes.find(c=>c.name===clsName);
@@ -20081,7 +20086,24 @@ function tabHasContentFor(s,tabType,subject){
 }
 let bulkGenState=null;
 // 일괄 생성 중 다른 메뉴(도구상자 품의 등)에 다녀와도 끊기지 않게: 학생 하나를 숨은 화면에서 만드는 동안(bkHostOn) 선생님 쪽 화면 그리기는 미뤘다가 끝나면 다시 그림
-let bkHostOn=false,bkGenRM=false,bkPendMount=false,bkPendRM=false,bkCurSp=null;
+let bkHostOn=false,bkGenRM=false,bkVisRM=false,bkPendMount=false,bkPendRM=false,bkCurSp=null,bkHost=null,bkUserSel=null,bkCur=null;
+// 숨은 화면에서 만드는 도중 선생님 쪽 화면을 그릴 때: 잠깐 이름표(id)와 고른 반·학생을 선생님 것으로 바꿔 그린 뒤 되돌림(그리는 건 한순간이라 생성과 섞이지 않음)
+function bkWithVisible(fn){
+  const hT=bkHost?.querySelector('#topBar'),hB=bkHost?.querySelector('#mBody');if(hT)hT.id='topBar__h';if(hB)hB.id='mBody__h';
+  const vT=document.getElementById('topBar__bg'),vB=document.getElementById('mBody__bg');if(vT)vT.id='topBar';if(vB)vB.id='mBody';
+  const g={selCls,selStu,selTab,selSubject,studentViewMode},u=bkUserSel;
+  if(u){selCls=u.selCls;selStu=u.selStu;selTab=u.selTab;selSubject=u.selSubject;studentViewMode=u.studentViewMode;}
+  bkVisRM=true;
+  try{fn();}catch(e){console.error(e);}
+  finally{bkVisRM=false;
+    if(u){u.selCls=selCls;u.selStu=selStu;u.selTab=selTab;u.selSubject=selSubject;u.studentViewMode=studentViewMode;}
+    selCls=g.selCls;selStu=g.selStu;selTab=g.selTab;selSubject=g.selSubject;studentViewMode=g.studentViewMode;
+    const nT=document.getElementById('topBar'),nB=document.getElementById('mBody');if(nT)nT.id='topBar__bg';if(nB)nB.id='mBody__bg';
+    if(hT)hT.id='topBar';if(hB)hB.id='mBody';
+    // 일괄 기록 표를 새로 그렸으면 지금 만드는 학생 칸에 진행 표시를 다시 띄움
+    if(bkCur){const ta=document.getElementById('bulkResTa_'+bkCur.sid);if(ta&&!ta.closest('td')?.querySelector('.bk-prog')){const v=ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta;const pb=bkProgStart(v,bkCur.name,bkCur.label);if(pb)bkCur.pbs.push(pb);}}
+  }
+}
 function bulkGenLog(msg,type=''){
   if(!bulkGenState)return;
   bulkGenState.log.push({t:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}),msg,type});
@@ -20178,7 +20200,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 진행은 이 표에서 보임
     const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
     const host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
-    if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);bkHostOn=true;bkCurSp=sp;
+    if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);bkHostOn=true;bkCurSp=sp;bkHost=host;bkUserSel=prev;bkCur={sid:s.id,name:s.name,label,pbs:[]};
     selCls=clsName;selStu=s.id;selTab=tabType;if(tabType==='setech')selSubject=subject;studentViewMode=false;
     const tk=++sdGenTicketN;
     let err='',stopped=false;
@@ -20196,11 +20218,12 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     const out=await Promise.race([genP,stopP]);
     bkStopNow=null;
     if(out==='__stop'){stopped=true;sdGenCanceled.add(tk);}else err=out;
-    host.remove();if(realTop)realTop.id='topBar';if(realBody)realBody.id='mBody';
+    host.remove();bkHost=null;{const vT=document.getElementById('topBar__bg'),vB=document.getElementById('mBody__bg');if(vT)vT.id='topBar';if(vB)vB.id='mBody';}
+    const bkExtra=bkCur?bkCur.pbs:[];bkCur=null;
     selCls=prev.selCls;selStu=prev.selStu;selTab=prev.selTab;selSubject=prev.selSubject;studentViewMode=prev.studentViewMode;
     bkHostOn=false;bkSyncBack(sp,clsName);
     ta=document.getElementById(`bulkResTa_${s.id}`);const tr2=ta?.closest('tr');
-    await bkProgEnd(bkPb,!stopped&&!err);
+    await Promise.all([bkProgEnd(bkPb,!stopped&&!err),...bkExtra.map(p=>bkProgEnd(p,!stopped&&!err))]);
     if(ta)ta.classList.remove('bk-gen-wait');
     if(stopped){
       if(ta){ta.value=before;ta.readOnly=false;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}
@@ -20222,7 +20245,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     setBtn();
   }
   const stopped=bulkGenState.stop;
-  bulkGenState.status='done';bulkGenState.stop=false;bkHostOn=false;bkCurSp=null;setBtn();
+  bulkGenState.status='done';bulkGenState.stop=false;bkHostOn=false;bkCurSp=null;bkHost=null;bkCur=null;setBtn();
   tbl()?.classList.remove('bk-running');
   bkSplitClose(sp);
   // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)

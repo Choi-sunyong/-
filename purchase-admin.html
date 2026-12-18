@@ -692,11 +692,17 @@ function paDocSetOpen(){const v=paDocVals[paCur.id]||{};if(v.tpl){const c=paTplC
   document.body.appendChild(m);
   m.addEventListener('click',e=>{const b=e.target.closest('[data-ac]');if(e.target===m||(b&&b.dataset.ac==='x')){m.remove();paRenderMain();}});
 }
+// 서버가 쇼핑몰 접속 확인에 막혀 상품명을 못 읽으면, 선생님 크롬(품의 확장)으로 그 상품 화면 제목을 읽음
+async function paNameByChrome(u){if(paRealNm[u]||!paBr||!/11st|gmarket|gmkt/i.test(u))return;
+  try{await paBrCall('open',{key:'name',url:u,show:false},30000);const t=await paBrCall('exec',{key:'name',js:"(()=>{const m=document.querySelector('meta[property=\"og:title\"]');return String((m&&m.content)||document.title||'').trim();})()"},15000);
+    let n=String(t||'').replace(/^\[?11번가\]?\s*[-:]?\s*/,'').replace(/\s*[-|:]\s*(11번가|G마켓|지마켓|Gmarket).*$/i,'').trim();
+    if(n&&!PA_BADNM.test(n)&&!/^(11번가|G마켓|지마켓|Gmarket)$/i.test(n)){paRealNm[u]=n;try{localStorage.setItem('pa_realnm',JSON.stringify(paRealNm));}catch(e){}paRenderMain();}}catch(e){}
+  finally{paBrCall('close',{key:'name'},8000).catch(()=>{});}}
 // 품절 대체: 물품 링크 바꾸기 (계정 창과 같은 모양) — 저장하면 품명도 새 상품 이름으로
 function paRelinkOpen(l0){if(!paCur||!l0)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},cur=(v.relink||{})[l0]||l0;
   const m=document.createElement('div');m.className='ac-bg';m.innerHTML=`<div class="ac"><div class="ac-h">링크</div><div class="ac-r" style="grid-template-columns:1fr"><input data-rl value="${paEsc(cur)}" autocomplete="off" spellcheck="false"></div><div class="ac-f"><button type="button" class="btn" data-ac="x">닫기</button><button type="button" class="btn pri" data-ac="s">저장</button></div></div>`;
   document.body.appendChild(m);const inp=m.querySelector('[data-rl]');inp.focus();inp.select();
-  const save=()=>{const u=inp.value.trim();if(u&&!/^https?:\/\//i.test(u)){inp.focus();return;}const r=v.relink=Object.assign({},v.relink||{});if(!u||u===l0)delete r[l0];else r[l0]=u;paDocSave();m.remove();paRenderMain();};
+  const save=()=>{const u=inp.value.trim();if(u&&!/^https?:\/\//i.test(u)){inp.focus();return;}const r=v.relink=Object.assign({},v.relink||{});if(!u||u===l0)delete r[l0];else r[l0]=u;paDocSave();m.remove();paRenderMain();if(u&&u!==l0)setTimeout(()=>paNameByChrome(u),5000);};
   inp.addEventListener('keydown',e=>{if(e.key==='Enter')save();if(e.key==='Escape')m.remove();});
   m.addEventListener('click',e=>{const b=e.target.closest('[data-ac]');if(e.target===m||(b&&b.dataset.ac==='x')){m.remove();return;}if(b&&b.dataset.ac==='s')save();});}
 async function paAcctOpen(){const sdt=paSdt();if(!sdt||!sdt.web){paToast('싯다르타 PC 프로그램 필요');return;}

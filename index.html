@@ -16300,6 +16300,7 @@ async function applyScoreUpload(){
 }
 
 function initTabEvents(tabType,label){
+  {const st=getStu(),k=st&&(st.id+'|'+tabType+'|'+(tabType==='setech'?(selSubject||getDefaultSubject()):''));const g=document.getElementById('tabGenBtn');if(k&&sdGenLive[k]&&g){g.disabled=true;g.innerHTML='<span class="spin"></span> 생성 중...';}}
   renderFileStatus();updTabBC();renderTabChecklist(tabType,label);setTimeout(renderRefSlots,50);
   sdWsLinkLoad(tabType);sdHiLoad(tabType);sdHlAttach('tabResArea');sdLoadCommon();
 }
@@ -18967,17 +18968,23 @@ async function sdTasteEdit(i){const tt=sdTasteCur();const r=tt.rules[i];if(!r)re
 async function sdTasteDel(i){const tt=sdTasteCur();if(!tt.rules[i])return;if(!await uiConfirm('이 줄을 지울까요?','지우기'))return;tt.rules.splice(i,1);await sdTasteSave();sdTasteRender();}
 async function sdTastePin(i){const tt=sdTasteCur();const r=tt.rules[i];if(!r)return;r.pin=!r.pin;await sdTasteSave();sdTasteRender();}
 
+const sdGenLive={}; // 생성 중인 학생|탭|과목 — 다른 탭 다녀와서 그 화면을 다시 열어도 '생성 중'으로 보이게
 async function generateTab(tabType,label,feedback='',tri=0){
   const sdTk=sdGenTicket; // 일괄 생성에서 중지하면 이 표가 취소되고, 결과를 저장하지 않음
   const genEng=getGenEngine();
   if(genEng==='gemini'&&!(geminiApiKey||aiSub())){alert('설정에서 Gemini API 키를 먼저 입력해 주세요.');return;}
   if(genEng==='claude'&&!(apiKey||aiSub())){alert('설정에서 API 키를 먼저 입력해 주세요.');return;}
   const s=getStu();if(!s)return;
+  // 생성 중 다른 탭·학생으로 옮겨도 계속: 결과는 처음 학생에게 저장, 화면은 그 학생·탭을 다시 열었을 때만 씀
+  const sdSub=tabType==='setech'?(selSubject||getDefaultSubject()):'',sdKey=s.id+'|'+tabType+'|'+sdSub;
+  const sdHere=()=>{if(selStu!==s.id)return false;if(tabType==='setech'&&(selSubject||getDefaultSubject())!==sdSub)return false;const g=document.getElementById('tabGenBtn');return !!(g&&String(g.getAttribute('onclick')||'').includes("'"+tabType+"'"));};
+  const sdR=()=>ra&&ra.isConnected?ra:(sdHere()?document.getElementById('tabResArea'):null),sdB=()=>btn&&btn.isConnected?btn:(sdHere()?document.getElementById('tabGenBtn'):null);
   await sdTasteGet();const sdTri=!!tri&&!feedback&&!sdTk;
   const btn=document.getElementById('tabGenBtn');
   const ra=document.getElementById('tabResArea');
   if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> 생성 중...';}
-  const sdPrev=ra?ra.value:'';if(ra)ra.value='';
+  sdGenLive[sdKey]=1;
+  const sdPrev=ra?ra.value:'';if(sdR())sdR().value='';
   const sdPrevOk=sdPrev.trim().length>=50&&!/^오류:/.test(sdPrev); // 고칠 점 재생성은 지금 글을 바탕으로
   const sdPb=sdTri?null:sdProgOn(ra,s.name,label,btn);
   const data=getTabData(tabType);
@@ -19030,26 +19037,26 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
       let text=sdLeadBody(postProcess(d.result||''),sdLead);
       const sdDraft=text,sdWho=d.usage&&'promptTokenCount' in d.usage?'gemini':'claude'; // 다듬기 전 초안과 실제로 쓴 AI(Gemini가 바쁘면 Claude로 넘어감)를 남김
       if(q){text=await sdTriFitCard(text,tBody,genEng,data.memo);return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit:''};} // 카드 초안: 분량만 맞추고, 검토는 고른 한 장만
-      if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
-      if(!q&&btn)btn.innerHTML='<span class="spin"></span> 다듬는 중...';
+      if(!q&&sdR())sdR().value=sdLeadJoin(text,sdLead);
+      if(!q&&sdB())sdB().innerHTML='<span class="spin"></span> 다듬는 중...';
       {const r=await sdSelfRefine(sdLeadJoin(text,sdLead),{label:purposeLabel,memo:sdSplitGroupMemo(data.memo,s.name),kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo,tabType),bt:t,lead:sdLead,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType),lite:isSetech,orders:sdOrders},genEng);text=sdLeadBody(sdFixLead(r,sdLead)??sdLeadJoin(text,sdLead),sdLead);}
       if(sdTk&&sdGenCanceled.has(sdTk))return null;
-      if(!q&&ra)ra.value=sdLeadJoin(text,sdLead);
+      if(!q&&sdR())sdR().value=sdLeadJoin(text,sdLead);
       let preFit='';
-      if(bytes(text)>tBody){if(!q&&btn)btn.innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
+      if(bytes(text)>tBody){if(!q&&sdB())sdB().innerHTML='<span class="spin"></span> 분량 맞추는 중...';preFit=sdLeadJoin(text,sdLead);text=sdLeadBody(await sdFitBytes(text,tBody,genEng),sdLead);if(sdLeadJoin(text,sdLead)===preFit)preFit='';}
       if(new RegExp(SD_REGION_RE.source).test(text)||sdForbLeft(text)){ // 지역명이나 금지어('논문' 등)가 남으면 고치고, 그래서 길어졌으면 다시 맞춤
-        if(!q&&btn)btn.innerHTML='<span class="spin"></span> 금지어 고치는 중...';
+        if(!q&&sdB())sdB().innerHTML='<span class="spin"></span> 금지어 고치는 중...';
         try{text=(await sdAutoFix(text,genEng)).text;if(bytes(text)>tBody)text=sdFitCut(text,tBody);}catch(e){}
         text=sdForbSwap(text);} // AI가 못 고친 '탐구함'은 바로 바꿈
       return{text:sdLeadJoin(text,sdLead),cost:d.cost||0,preFit,draft:sdDraft,who:sdWho};
     };
     const R=sdTri?await sdTriRun(finalPrompt,sdRun,{name:s.name,label,bt:t,ra,tab:tabType,
       rv:{genEng,tab:tabType,att:isSetech?recAttPromptLine(s,label):recAttPromptLine(s,'@'+tabType),label:purposeLabel,memo:data.memo,kws:[formatKwList(posK),formatKwList(negK)].filter(x=>x&&x!=='없음').join(' / '),titleRule:sdWsTitleRule(data.memo,tabType),bt:t,tBody,lead:sdLead},
-      onPick:(n,base)=>{saveTabData(tabType,label,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(isSetech?finalPrompt:finalPrompt+sdTriAttTail(finalPrompt,2),false); // 세특은 태도를 활동 속에 녹임 // 한 장 생성에도 수업 태도 문장을 꼭 넣음
+      onPick:(n,base)=>{saveTabDataFor(s,tabType,sdSub,{triPick:{n,text:base,ts:Date.now()}});}}):await sdRun(isSetech?finalPrompt:finalPrompt+sdTriAttTail(finalPrompt,2),false); // 세특은 태도를 활동 속에 녹임 // 한 장 생성에도 수업 태도 문장을 꼭 넣음
     if(sdTk&&sdGenCanceled.has(sdTk))return;
-    if(!R){if(ra)ra.value=sdPrev;}else{
+    if(!R){if(sdR())sdR().value=sdPrev;}else{
       sdHiSet=new Set(R.hi||[]);
-      let text=R.text,cost=R.cost,preFit=R.preFit;if(ra)ra.value=text;
+      let text=R.text,cost=R.cost,preFit=R.preFit;if(sdR())sdR().value=text;
       if(cost){
         const prev=parseFloat(localStorage.getItem('totalCost')||'0');
         localStorage.setItem('totalCost',(prev+cost).toFixed(6));
@@ -19057,10 +19064,11 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
         localStorage.setItem('genCount',prevCount+1);
         localStorage.setItem('lastCost',cost.toFixed(6));
       }
-      saveTabData(tabType,label,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer(tabType),who:R.who||'',draft:R.draft||''},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
-      sdRvShow(ra,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(ra),1200);
+      if(ra&&!ra.isConnected){const r2=sdR();if(r2){r2.value=text;r2.dispatchEvent(new Event('input',{bubbles:true}));}}
+      saveTabDataFor(s,tabType,sdSub,{result:text,command,example,preFit,triPick:sdTri?{n:R.n,text:R.base,ts:Date.now(),others:R.others||[]}:{n:0,text:String(text||'').trim(),ts:Date.now(),ver:sdPromptVer(tabType),who:R.who||'',draft:R.draft||''},hi:R.hi||[],hiK:R.hiK||{},hiS:R.hiS||{}});
+      if(sdHere()){const r2=sdR();sdRvShow(r2,R.notes||[]);if(sdTri)setTimeout(()=>sdSpellAgain(r2),1200);
       pushTabVersion(tabType,label,text,feedback?`피드백: ${feedback.substring(0,15)}`:'자동생성');
-      updTabBC();renderTabChecklist(tabType,label);
+      updTabBC();renderTabChecklist(tabType,label);}
     }
   }catch(e){
     const msg=e.message||String(e);
@@ -19069,11 +19077,12 @@ ${sdCoreRules({tabType,subject:isSetech?(selSubject||getDefaultSubject()):null,t
     else if(msg.includes('401')||msg.includes('403')){hint='\n\nAPI 키가 잘못됐거나 만료됐어요.';}
     else if(msg.includes('429')){hint='\n\n요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';}
     else if(/50[024]/.test(msg)){hint='\n\n서버 오류예요. 잠시 후 다시 시도해 주세요.';}
-    if(ra)ra.value=`오류: ${msg}${hint}`;
+    if(sdR())sdR().value=`오류: ${msg}${hint}`;
   }
   await sdProgOff(sdPb,ra);
-  if(btn){btn.disabled=false;btn.innerHTML='생성';}
-  sdSyncPreFitLink(tabType);
+  delete sdGenLive[sdKey];
+  {const b2=sdB();if(b2){b2.disabled=false;b2.innerHTML='생성';}}
+  if(sdHere())sdSyncPreFitLink(tabType);
 }
 
 function generateTabFeedback(tabType,label){

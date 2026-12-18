@@ -344,7 +344,7 @@ const pick=e=>(e.querySelector('button,a')||e).click();
 await until(()=>own().length||document.querySelector('li[data-optprdno]')||/구매가\\s*불가/.test(document.body?document.body.innerText:''),20000);
 if(pid&&document.querySelector('li[data-optprdno]')&&!own().length){const li=document.querySelector('li[data-optprdno="'+pid+'"]');if(li){pick(li);await until(()=>own().length,6000);}}
 const name=String(document.title||'').replace(/\\s*[-|:]\\s*11번가.*$/,'').trim();
-const lv=n=>own().filter(e=>String(e.getAttribute('data-optitemno')||'1')===String(n));const it=e=>({n:e.getAttribute('data-dtloptnm'),out:e.getAttribute('data-stckqty')==='0',p:won(e.textContent)});
+const lv=n=>own().filter(e=>String(e.getAttribute('data-optitemno')||'1')===String(n));const it=e=>({n:e.getAttribute('data-dtloptnm'),out:e.getAttribute('data-stckqty')==='0',p:won(e.textContent),add:+(e.getAttribute('data-addprc')||0)});
 const sig=()=>lv(2).map(e=>e.getAttribute('data-dtloptnm')+e.textContent.replace(/\\s+/g,'')).join('|');
 const hdr=n=>[...document.querySelectorAll('.option_choice_wrap,.c_product_dropdown_wrap')].some(w=>{const h=[...w.querySelectorAll('.dropdown_selected,.btn_option,button,[role=button],strong,em')].find(b=>!b.closest('[data-dtloptnm],li[data-optprdno]'));return h&&h.textContent.includes(n);});
 const L1=lv(1).map(e=>e.getAttribute('data-dtloptnm')),out=[];let multi=false;
@@ -352,9 +352,13 @@ const groups=document.querySelectorAll('.bot_option_section,.option_choice_wrap:
 if(L1.length){for(let k=0;k<(groups>1?8:1)&&!multi;k++){pick(lv(1)[0]);multi=await until(()=>lv(2).length>0,1500);}} /* 화면이 막 뜬 직후엔 옵션 누름이 안 먹어서 다시 누름 */
 if(multi){let prev='';for(const n1 of L1.slice(0,15)){const a=lv(1).find(e=>e.getAttribute('data-dtloptnm')===n1);if(!a)continue;const s0=sig();if(n1!==L1[0])pick(a);
   await until(()=>lv(2).length&&(sig()!==s0||hdr(n1)),4000);
-  for(const b of lv(2)){const x=it(b);out.push({n:n1+' / '+x.n,out:x.out,p:x.p});}}}
+  for(const b of lv(2)){const x=it(b);const a1=+(a.getAttribute('data-addprc')||0);out.push({n:n1+' / '+x.n,out:x.out,p:x.p,add:a1+x.add});}}}
 else lv(1).forEach(e=>out.push(it(e)));
-const ps=out.map(x=>x.p).filter(Boolean),base=ps.length?Math.min(...ps):won((document.querySelector('[class*=price]')||{}).textContent);
+/* 품의는 무조건 할인 전 금액: 화면의 '판매가'는 할인가일 때가 있어 쓰지 않고, 할인 전 판매가(상품 정보) + 옵션 추가금(data-addprc) */
+const h0=document.documentElement.innerHTML,num=re=>{const m=h0.match(re);return m?+String(m[1]).replace(/[^\\d]/g,''):0;};
+const liP=pid&&document.querySelector('li[data-optprdno="'+pid+'"]');const orig=(liP&&+liP.getAttribute('data-price'))||num(/"selPrc"\\s*:\\s*"?([\\d,]+)/)||num(/"dispPrice"\\s*:\\s*"?([\\d,]+)/)||0;
+const ps=out.map(x=>x.p).filter(Boolean),base=orig||(ps.length?Math.min(...ps):won((document.querySelector('[class*=price]')||{}).textContent));
+if(orig)out.forEach(x=>{x.p=orig+(+x.add||0);});
 const sm=document.body.innerText.match(/배송비\\s*([\\d,]+)\\s*원/),free=/무료\\s*배송|배송비\\s*무료/.test(document.body.innerText.slice(0,20000));
 return {ok:!!name,name,price:base,options:out.slice(0,80).map(x=>({n:x.n,out:x.out,x:x.p?x.p-base:0})),ship:{fee:sm?+sm[1].replace(/,/g,''):(free?0:null)}};})()`;
 
@@ -709,7 +713,7 @@ async function paCartRun(ck){ // 반환: {n, ok} 또는 null(멈춤)
       if(r&&r.ok)paRunOk.add(g.url);else paRunSkip.add(g.url);
       const amt=+(String((r&&r.total)||'').replace(/\D/g,''))||0;
       paCartSt[g.url]=r&&r.ok?{ok:true,amt,exp:g.exp}:{ok:false,err:(r&&r.err)||''};
-      if(r&&r.ok&&amt&&(amt>g.exp||(ck==='st'&&amt!==g.exp))){ // 11번가는 담을 때 화면의 실제 판매가(옵션 추가금 포함)로 단가를 맞춤const gl=lines.filter(l=>paGoodsUrl(ck,l.link)===g.url),ps=[...new Set(gl.map(l=>+(l.price0!=null?l.price0:l.price)))],q=gl.reduce((a,l)=>a+l.qty,0);
+      if(r&&r.ok&&amt&&amt>g.exp){ // 품의는 무조건 할인 전 금액: 화면 금액이 신청보다 낮으면(할인가) 단가를 내리지 않음const gl=lines.filter(l=>paGoodsUrl(ck,l.link)===g.url),ps=[...new Set(gl.map(l=>+(l.price0!=null?l.price0:l.price)))],q=gl.reduce((a,l)=>a+l.qty,0);
         if(ps.length===1&&q>0&&amt%q===0){paFixSet(g.url,amt/q,ps[0]);paCartSt[g.url].exp=amt;}}paCartSave();if(paCartBusy){++paPg.done;paPgSet(5+55*paPg.done/paPg.need,5+55*(paPg.done+1)/paPg.need);}paRenderMain();
     }
     await web('open',{key,url:ck==='gm'?'https://cart.gmarket.co.kr/ko/pc/cart':'https://buy.11st.co.kr/cart/CartAction.tmall?method=getCartList',show:true});

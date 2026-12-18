@@ -866,6 +866,7 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-memo.fold::-webkit-scrollbar{display:none;}
 .bk-chk{margin-top:8px;}
 .bk-chk:empty{display:none;}
+.bk-genning .bk-chk,.bk-genning .sd-hl-legend{visibility:hidden;}
 .bk-res .sd-hl-legend{margin-top:8px;}
 .bk-memo-tg{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:30px;height:20px;border:1px solid #DCE2EA;border-radius:999px;background:#fff;color:#5B6578;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(15,23,42,.08);}
 .bk-memo-tg.has{display:flex;opacity:0;transition:opacity .12s;}
@@ -20239,6 +20240,7 @@ async function bkGenOne(o,s){
     let ta=document.getElementById(`bulkResTa_${s.id}`);const tr=ta?.closest('tr');const before=ta?ta.value:'';
     if(tr)tr.classList.add('bk-gen-now'); // 화면은 저절로 옮기지 않음
     if(ta){ta.readOnly=true;ta.value='';ta.classList.remove('bk-gen-err');ta.classList.add('bk-gen-wait');}
+    ta?.closest('td')?.classList.add('bk-genning'); // 만드는 동안 이전 글의 검토 표시는 가림
     const act={name:s.name,label:o.label,pbs:[],btn:null};
     act.base=bkProgStart(ta&&ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta,s.name,o.label,null,()=>act.btn);
     bkActive.set(s.id,act);
@@ -20288,6 +20290,7 @@ async function bkGenOne(o,s){
     ta=document.getElementById(`bulkResTa_${s.id}`);const tr2=ta?.closest('tr');
     await Promise.all([bkProgEnd(act.base,!stopped&&!err),...act.pbs.map(p=>bkProgEnd(p,!stopped&&!err))]);
     if(ta)ta.classList.remove('bk-gen-wait');
+    ta?.closest('td')?.classList.remove('bk-genning');
     if(stopped){
       if(ta){ta.value=before;ta.readOnly=false;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}
       tr2?.classList.remove('bk-gen-now');
@@ -20304,6 +20307,7 @@ async function bkGenOne(o,s){
       o.onOk&&o.onOk(s);
       {const ln=ta?.parentElement?.querySelector('.bk-line'),rb=ln?.querySelector('.bk-regen');if(rb&&!o.noBadge&&!document.getElementById('bkNew_'+s.id)){const b=document.createElement('button');b.className='bk-new';b.id='bkNew_'+s.id;b.textContent='새로 생성';b.onclick=()=>bkMarkSeen(o.clsName,s.id);rb.before(b);}}
       if(ta){await bkWriteIn(ta,result,s.id);ta.readOnly=false;}
+      try{bkChkRender(s.id);bkMemoFit(s.id);}catch(e){}
       {const ln=ta?.closest('td')?.querySelector('.bk-line');const rb=ln?.querySelector('.bk-regen');if(rb&&result)rb.textContent='재생성';const fb=document.getElementById('bulkFb_'+s.id);if(fb&&result)fb.placeholder='고칠 점';}
       if(tr2){tr2.classList.remove('bk-gen-now');tr2.classList.add('bk-gen-done');setTimeout(()=>tr2.classList.remove('bk-gen-done'),1500);}
     }
@@ -20312,7 +20316,7 @@ async function bkGenOne(o,s){
 // 표를 새로 그렸을 때(다른 탭 다녀옴 등) 지금 만드는 학생 칸에 진행 표시를 이어서 다시 띄움
 function bkReattachProg(){
   bkActive.forEach((a,sid)=>{const ta=document.getElementById('bulkResTa_'+sid);if(!ta||ta.closest('td')?.querySelector('.bk-prog'))return;
-    ta.readOnly=true;ta.value='';ta.classList.add('bk-gen-wait');ta.closest('tr')?.classList.add('bk-gen-now');
+    ta.readOnly=true;ta.value='';ta.classList.add('bk-gen-wait');ta.closest('tr')?.classList.add('bk-gen-now');ta.closest('td')?.classList.add('bk-genning');
     const v=ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta;
     const pb=bkProgStart(v,a.name,a.label,a.pbs[a.pbs.length-1]||a.base,()=>a.btn);if(pb)a.pbs.push(pb);});
 }

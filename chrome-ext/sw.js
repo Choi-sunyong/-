@@ -79,6 +79,9 @@ async function evalIn(tabId, expr) {
 }
 async function run(cmd, a) {
   if (cmd === 'ver') return chrome.runtime.getManifest().version; // 싯다르타가 확장 판을 확인 (낡았으면 새 판 받기)
+  if (cmd === 'pubkey') return (await keyPair()).pub;
+  if (cmd === 'credSet') return await credSet(a);
+  if (cmd === 'credGet') { const c = await credAll(); const o = {}; for (const k of ['gm', 'st']) o[k] = c[k] ? { id: c[k].id, has: !!c[k].enc } : null; return o; }
   const key = String(a.key || 'shop');
   if (cmd === 'open') {
     if (!OK.test(String(a.url || ''))) throw new Error('허용되지 않은 주소예요.');
@@ -111,12 +114,32 @@ async function run(cmd, a) {
   throw new Error('모르는 명령: ' + cmd);
 }
 
-// 쇼핑몰 자동 로그인: 크롬 비밀번호 관리자에 저장된 계정으로 — 비밀번호는 싯다르타·서버를 거치지 않음
-// 로그인 칸을 실제로 눌러(크롬이 저장된 아이디·비밀번호를 채우게) 로그인 상태 유지에 체크하고 로그인 버튼을 누름
+// 쇼핑몰 자동 로그인: 싯다르타 품의 '계정'에 넣은 아이디·비밀번호로
+// 비밀번호는 싯다르타 화면에서 이 확장만 풀 수 있는 열쇠(RSA)로 잠가서 보내고, 이 PC 크롬 확장 저장소에 잠긴 채로 둠 → 로그인할 때만 풀어서 넣음
 const LOGIN = {
-  gm: { url: 'https://signinssl.gmarket.co.kr/login/login', id: '#typeMemberInputId', pw: '#typeMemberInputPassword', keep: null, btn: '#btn_memberLogin' },
-  st: { url: 'https://login.11st.co.kr/auth/front/login.tmall', id: '#memId', pw: '#memPwd', keep: '#lbAutoLogin', btn: '#loginButton' }
+  gm: { url: 'https://signinssl.gmarket.co.kr/login/login', host: /(^|\.)gmarket\.co\.kr$/, id: '#typeMemberInputId', pw: '#typeMemberInputPassword', keep: null, btn: '#btn_memberLogin' },
+  st: { url: 'https://login.11st.co.kr/auth/front/login.tmall', host: /(^|\.)11st\.co\.kr$/, id: '#memId', pw: '#memPwd', keep: '#lbAutoLogin', btn: '#loginButton' }
 };
+const ALG = { name: 'RSA-OAEP', hash: 'SHA-256' };
+async function keyPair() {
+  const g = (await chrome.storage.local.get('kp')).kp; if (g) return g;
+  const k = await crypto.subtle.generateKey({ ...ALG, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']);
+  const kp = { pub: await crypto.subtle.exportKey('jwk', k.publicKey), priv: await crypto.subtle.exportKey('jwk', k.privateKey) };
+  await chrome.storage.local.set({ kp }); return kp;
+}
+const credAll = async () => (await chrome.storage.local.get('cred')).cred || {};
+async function credSet(a) {
+  const site = a.site === 'gm' ? 'gm' : a.site === 'st' ? 'st' : null; if (!site) return false;
+  const c = await credAll(), id = String(a.id || '').trim();
+  if (!id) delete c[site]; else c[site] = { id, enc: a.enc ? String(a.enc) : (c[site] && c[site].enc) || '' };
+  await chrome.storage.local.set({ cred: c }); return true;
+}
+async function pwOf(site) {
+  const c = (await credAll())[site]; if (!c || !c.enc) return null;
+  const k = await crypto.subtle.importKey('jwk', (await keyPair()).priv, ALG, false, ['decrypt']);
+  const b = Uint8Array.from(atob(c.enc), x => x.charCodeAt(0));
+  return { id: c.id, pw: new TextDecoder().decode(await crypto.subtle.decrypt(ALG, k, b)) };
+}
 async function clickAt(tabId, sel) {
   const r = await evalIn(tabId, `(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};})()`);
   if (!r) return false;
@@ -125,13 +148,19 @@ async function clickAt(tabId, sel) {
 }
 async function shopLogin(t, site) {
   const L = LOGIN[site]; if (!L) return { ok: false, err: 'site' };
+  let c = null; try { c = await pwOf(site); } catch (e) { return { ok: false, err: 'decrypt' }; }
+  if (!c) return { ok: false, err: 'no-cred' };
   await chrome.tabs.update(t.id, { url: L.url }); await S(300); await waitDone(t.id, 30000); await attach(t.id).catch(() => {});
+  if (!L.host.test(new URL((await chrome.tabs.get(t.id)).url).hostname)) return { ok: false, err: 'host' };
   for (let i = 0; i < 30; i++) { if (await evalIn(t.id, `!!document.querySelector(${JSON.stringify(L.id)})`).catch(() => false)) break; await S(300); }
-  if (!await clickAt(t.id, L.id)) return { ok: false, err: 'form' };
-  let filled = false;
-  for (let i = 0; i < 12 && !filled; i++) { await S(400); filled = await evalIn(t.id, `(()=>{const a=document.querySelector(${JSON.stringify(L.id)}),b=document.querySelector(${JSON.stringify(L.pw)});return !!(a&&b&&a.value&&b.value);})()`).catch(() => false); if (!filled && i === 4) await clickAt(t.id, L.pw).catch(() => {}); }
-  if (!filled) return { ok: false, err: 'no-saved' }; // 크롬에 저장된 계정이 없음 → 선생님이 한 번 로그인하며 '비밀번호 저장'
-  if (L.keep) await evalIn(t.id, `(()=>{const k=document.querySelector(${JSON.stringify(L.keep)});if(k&&!k.checked){const l=document.querySelector('label[for="'+k.id+'"]');(l||k).click();}return true;})()`).catch(() => {});
+  await clickAt(t.id, L.id).catch(() => {});
+  const js = `(async()=>{const S=ms=>new Promise(r=>setTimeout(r,ms));
+    const set=(sel,v)=>{const i=document.querySelector(sel);if(!i)return false;i.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,v);for(const k of ['keydown','keypress','input','keyup','change'])i.dispatchEvent(new Event(k,{bubbles:true}));return true;};
+    if(!set(${JSON.stringify(L.id)},${JSON.stringify(c.id)}))return false;await S(150);if(!set(${JSON.stringify(L.pw)},${JSON.stringify(c.pw)}))return false;
+    ${L.keep ? `{const k=document.querySelector(${JSON.stringify(L.keep)});if(k&&!k.checked){const l=document.querySelector('label[for="'+k.id+'"]');(l||k).click();}}` : ''}
+    return true;})()`;
+  c.pw = '';
+  if (!await evalIn(t.id, js).catch(() => false)) return { ok: false, err: 'form' };
   await S(300); await clickAt(t.id, L.btn);
   for (let i = 0; i < 30; i++) { await S(500); const u = (await chrome.tabs.get(t.id)).url || ''; if (!/login|signin/i.test(u)) return { ok: true, url: u }; }
   return { ok: false, err: 'stay', alerts: await evalIn(t.id, 'window.__sdtAlerts||[]').catch(() => []) };

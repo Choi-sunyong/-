@@ -858,8 +858,12 @@ tr.bk-gen-now>td{background:#F3F7FF!important;transition:background .4s;}
 .bk-career::placeholder{color:#A9B3C4;font-weight:600;}
 .bk-career:focus{outline:none;color:#1a1a2e;}
 .bk-career-c{text-align:center;padding:2px 4px;}
-.bk-memo.fold{max-height:118px;}
-.bk-memo-tg{display:block;margin:4px 0 0 auto;}
+.bk-memo-w{position:relative;}
+.bk-memo-tg{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:30px;height:20px;border:1px solid #DCE2EA;border-radius:999px;background:#fff;color:#5B6578;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(15,23,42,.08);}
+.bk-memo-tg.has{display:flex;opacity:0;transition:opacity .12s;}
+.bk-memo-w:hover .bk-memo-tg.has{opacity:1;}
+.bk-memo-tg.up svg{transform:rotate(180deg);}
+.bk-memo-tg:hover{color:#2F6FC4;border-color:#BFD6FF;}
 .bk-line{display:flex;align-items:center;gap:8px;margin-top:8px;padding:0 4px 0 10px;height:38px;border:1px solid #E3E8EF;border-radius:10px;background:#fff;}
 .bk-line .bk-byte{flex:none;font-size:13px;}
 .bk-bt{flex:none;width:58px;height:26px;border:none;border-radius:6px;background:#F1F4F8;text-align:center;font-size:13px;color:#1a1a2e;font-family:inherit;}
@@ -17062,7 +17066,7 @@ function renderBulkRecordClassBody(clsName){
     ${bulkRecordTableHtml(clsName,target,c)}
   </div>`;
   document.querySelectorAll('.bulk-ta').forEach(autoGrowTa);
-  document.querySelectorAll('.bk-memo').forEach(t=>{const tg=document.getElementById('bkMemoTg_'+t.id.slice(7));if(tg&&t.scrollHeight>t.clientHeight+4)tg.style.display='';});
+  document.querySelectorAll('.bk-memo').forEach(t=>bkMemoFit(t.id.slice(7)));
   renderCareerStatsPanel(clsName);
   bkQnWire(clsName);
 }
@@ -17108,8 +17112,7 @@ function bulkRecordTableHtml(clsName,target,c){
         ${h.length?`<button class="sd2-link" onclick="bulkToggleNotes(${s.id})">누가 기록 ${h.length}건</button>`:''}
       </td>
       <td class="bk-cell" onmousedown="if(event.target===this){event.preventDefault();const t=this.querySelector('textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length);}">
-        <textarea class="bulk-ta bk-ta bk-memo fold" id="bkMemo_${s.id}" oninput="autoGrowTa(this);bulkSaveMemo('${ce}',${s.id},this.value)" onfocus="bkMemoFold(${s.id},false)" placeholder="메모">${escHtml(memo)}</textarea>
-        <button class="sd2-link bk-memo-tg" id="bkMemoTg_${s.id}" style="display:none;" onclick="bkMemoFold(${s.id})">펼치기</button>
+        <div class="bk-memo-w"><textarea class="bulk-ta bk-ta bk-memo fold" id="bkMemo_${s.id}" oninput="autoGrowTa(this);bulkSaveMemo('${ce}',${s.id},this.value)" onfocus="bkMemoFold(${s.id},false)" placeholder="메모">${escHtml(memo)}</textarea><button class="bk-memo-tg" id="bkMemoTg_${s.id}" onmousedown="event.preventDefault()" onclick="bkMemoFold(${s.id})" aria-label="메모 펼치기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
       </td>
       <td class="bk-cell" onmousedown="if(event.target===this){event.preventDefault();const t=this.querySelector('textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length);}">
         <textarea class="bulk-ta bk-ta" id="bulkResTa_${s.id}" oninput="autoGrowTa(this);bulkSaveResult('${ce}',${s.id},this.value);bulkUpdByte(${s.id})" placeholder="생성 결과">${escHtml(result)}</textarea>
@@ -17129,11 +17132,15 @@ function bulkRecordTableHtml(clsName,target,c){
       <tbody>${rows||`<tr><td colspan="3" class="bk-empty">${(c?.students||[]).length?'모두 마감':'학생이 없어요'}</td></tr>`}</tbody>
     </table></div>`;
 }
-// 일괄 기록 메모: 평소엔 접어 두고 펼치기/접기로 전체 보기 (fold 생략하면 뒤집기)
+// 일괄 기록 메모: 접혀 있을 땐 옆 생성 결과(글 칸+바이트 줄)와 같은 높이. 펼침 화살표는 마우스를 올렸을 때만
+function bkMemoFit(id){const t=document.getElementById('bkMemo_'+id),tg=document.getElementById('bkMemoTg_'+id),r=document.getElementById('bulkResTa_'+id);if(!t)return;
+  const ln=r?.parentElement?.querySelector('.bk-line');const h=r?Math.max(60,(ln?ln.offsetTop+ln.offsetHeight:r.offsetTop+r.offsetHeight)-r.offsetTop):120;
+  t.dataset.fh=h;if(t.classList.contains('fold'))t.style.maxHeight=h+'px';
+  t.style.height='auto';t.style.height=t.scrollHeight+'px';
+  if(tg)tg.classList.toggle('has',t.scrollHeight>h+4);}
 function bkMemoFold(id,fold){const t=document.getElementById('bkMemo_'+id),tg=document.getElementById('bkMemoTg_'+id);if(!t)return;
-  if(fold===undefined)fold=!t.classList.contains('fold');t.classList.toggle('fold',fold);
-  if(tg&&(tg.style.display!=='none'||!fold))tg.textContent=fold?'펼치기':'접기';
-  if(tg&&!fold&&t.scrollHeight>140)tg.style.display='';}
+  if(fold===undefined)fold=!t.classList.contains('fold');if(fold===t.classList.contains('fold'))return;
+  t.classList.toggle('fold',fold);t.style.maxHeight=fold?(t.dataset.fh||120)+'px':'none';if(tg)tg.classList.toggle('up',!fold);}
 // 일괄 기록에서 바로 마감: 학생별 작성의 마감(setDone)과 같은 status 값을 씀. 마감한 줄은 표에서 빠짐
 async function bkSetDone(clsName,studentId,spItem){
   const c=classes.find(x=>x.name===clsName);const s=c?.students.find(x=>x.id===studentId);if(!s)return;
@@ -17161,6 +17168,7 @@ function bulkUpdByte(studentId){
   const bt=parseInt(btInp?.value||localStorage.getItem('byteTarget')||'1000');
   const n=document.getElementById(`bulkByteN_${studentId}`);if(n)n.textContent=b;
   el.classList.toggle('ov',b>bt);
+  try{bkMemoFit(studentId);}catch(e){}
 }
 // 학생별 목표 바이트(setech/changye의 byteTarget 필드, command와 같은 자리) - 없으면 전역 설정값(localStorage byteTarget)을 씀
 function getByteTargetFor(s,tabType,subject){

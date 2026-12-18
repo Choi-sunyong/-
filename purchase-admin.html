@@ -844,14 +844,67 @@ function paPgRun(){if(paPg.t)return;paPg.t=setInterval(()=>{
   else if(s<paPg.cap-0.5)paPg.shown=s+(paPg.cap-s)*0.012;
   const n=Math.floor(paPg.shown)+'%';document.querySelectorAll('.pg').forEach(b=>{b.style.setProperty('--p',paPg.shown+'%');const x=b.querySelector('.pgx');if(x&&x.textContent!==n)x.textContent=n;});
 },40);}
+// 장바구니 줄 읽기·빼기 (공용계정: 이번 실행에서 생긴 줄, 이번 신청과 안 맞는 줄만 뺌 — 다른 선생님 물품은 안 건드림)
+// 줄 번호: G마켓 = 체크박스 id(상품번호+장바구니번호), 11번가 = data-bcktseq
+const PA_CROW=ck=>`const S=ms=>new Promise(r=>setTimeout(r,ms)),N=s=>String(s||'').replace(/\\(\\+?-?[\\d,]+원\\)/g,'').replace(/\\s+/g,'').toLowerCase();
+const box=()=>${ck==='gm'?"[...document.querySelectorAll('input.input__checkbox')].filter(i=>/^\\d{16,}$/.test(i.id))":"[...document.querySelectorAll('input[data-bcktseq]')]"};
+const rid=i=>${ck==='gm'?'i.id':'i.dataset.bcktseq'};
+const rowOf=i=>{let e=i.closest('li');if(!e||box().filter(x=>e.contains(x)).length!==1){e=i;for(let k=0;k<12&&e.parentElement;k++){const p=e.parentElement;if(box().filter(x=>p.contains(x)).length>1)break;e=p;}}return e;};
+const pmap=()=>{const m={};for(const el of document.querySelectorAll('[data-log-body*="product_no_list"]')){try{const b=JSON.parse(el.dataset.logBody);(b.basket_sequence_list||[]).forEach((x,i)=>{if(b.product_no_list&&b.product_no_list[i])m[x]=String(b.product_no_list[i]);});}catch(e){}}return m;};
+const gid=(i,m)=>${ck==='gm'?'i.id.slice(0,-10)':"m[i.dataset.bcktseq]||((rowOf(i).outerHTML.match(/(?:products\\/(?:[a-z]+\\/)?|prdNo[\"'=:\\s]+|product_no[^\\d]{1,12})(\\d{6,})/i)||[])[1])||''"};
+const read=()=>{const m=pmap();return box().map(i=>{const e=rowOf(i),q=[...e.querySelectorAll('input')].find(x=>x!==i&&x.type!=='checkbox'&&/^\\d+$/.test(x.value));return {id:rid(i),g:gid(i,m),t:N(e.innerText),q:q?+q.value:0};});};
+const empty=()=>/장바구니에 담긴 상품이 없|장바구니가 비어/.test(document.body?document.body.innerText:'');`;
+const PA_JS_CROWS=ck=>`(async()=>{${PA_CROW(ck)};let last=-1,rows=[];
+for(let t=0;t<30;t++){if(empty()&&!box().length)return {ok:true,rows:[]};rows=read();if(rows.length&&rows.length===last&&t>2)return {ok:true,rows};last=rows.length;await S(500);}
+return {ok:false,rows};})()`;
+const PA_JS_CDEL=(ck,ids)=>`(async()=>{${PA_CROW(ck)};const done=[],fail=[];
+for(let t=0;t<30&&!box().length&&!empty();t++)await S(400);
+for(const id of ${JSON.stringify(ids)}){const i=box().find(x=>rid(x)===id);if(!i){done.push(id);continue;}
+  const e=rowOf(i),b=[...e.querySelectorAll('button,a')].find(b=>!/선택/.test(b.textContent)&&/상품\\s*삭제|삭제하기|^삭제$|^X$|^×$/i.test(((b.getAttribute('aria-label')||'')+' '+b.textContent).trim()));
+  if(!b||box().filter(x=>e.contains(x)).length!==1){fail.push(id);continue;}
+  const vis0=new Set([...document.querySelectorAll('button')].filter(x=>x.offsetParent));b.click();let ok=false;
+  for(let k=0;k<20;k++){await S(250);if(!box().some(x=>rid(x)===id)){ok=true;break;}
+    const c=[...document.querySelectorAll('[role=dialog] button,[class*=layer i] button,[class*=modal i] button,[class*=popup i] button')].find(x=>x.offsetParent&&!vis0.has(x)&&/^(확인|삭제|예)$/.test(x.textContent.trim()));if(c)c.click();}
+  (ok?done:fail).push(id);await S(400);}
+return {done,fail};})()`;
+let paSnap=null; // 실행 전 장바구니 줄 {gm:Set, st:Set}
+async function paCartRows(ck){const sdt=paSdt(),key='clean-'+ck;try{await sdt.web('open',{key,url:PA_CART_URL[ck],show:false});const r=await sdt.web('exec',{key,js:PA_JS_CROWS(ck)});return r&&r.ok?r.rows:null;}catch(e){return null;}}
+async function paCartDel(ck,ids){if(!ids.length)return {done:[],fail:[]};const sdt=paSdt(),key='clean-'+ck;
+  try{await sdt.web('open',{key,url:PA_CART_URL[ck],show:false});const r=await sdt.web('exec',{key,js:PA_JS_CDEL(ck,ids)});
+    const now=await paCartRows(ck),left=now?ids.filter(x=>now.some(z=>z.id===x)):ids; // 다시 읽어 정말 빠졌는지 확인
+    try{paSb.from('app_kv').upsert({user_id:paUser.id,key:'purchase_deldbg_'+ck,value:{ids,r,left},updated_at:new Date().toISOString()},{onConflict:'user_id,key'}).then(()=>{});}catch(e){}
+    return {done:ids.filter(x=>!left.includes(x)),fail:left};}catch(e){return {done:[],fail:ids};}}
+// 실행 전: 장바구니 줄을 기록하고, 이번 신청 물품 줄이 신청과 안 맞으면(두 번 담김·수량·옵션 다름) 그 줄들을 빼서 다시 담게 함
+async function paCartPrep(){paSnap={};
+  const L=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship);
+  for(const ck of ['gm','st']){const shop=ck==='gm'?'G마켓':'11번가',mine=L.filter(l=>l.shop===shop);if(!mine.length)continue;
+    paMsg(shop+' 장바구니 확인 중');const rows=await paCartRows(ck);if(!rows){paSnap[ck]=null;continue;}
+    const N=s=>String(s||'').replace(/\(\+?-?[\d,]+원\)/g,'').replace(/\s+/g,'').toLowerCase(),bad=[];
+    const by={};mine.forEach(l=>{const g=paGoodsId(ck,paGoodsUrl(ck,l.link));if(!g)return;const k=Object.keys(l.opts||{});(by[g]=by[g]||[]).push(...(k.length?k.map(n=>({n,q:+l.opts[n]||0})):[{n:'',q:+l.qty||0}]));});
+    for(const g in by){const R=rows.filter(z=>z.g===g);if(!R.length)continue;const used=new Set();
+      const fit=R.length===by[g].length&&by[g].every(w=>{const z=R.find(z=>!used.has(z)&&(!w.n||z.t.includes(N(w.n)))&&z.q===w.q);if(z)used.add(z);return !!z;});
+      if(!fit)bad.push(...R.map(z=>z.id));}
+    if(bad.length){paMsg(shop+' 장바구니 정리 중');const d=await paCartDel(ck,bad);if(d.fail.length){paMsg(shop+' 장바구니에서 못 뺀 줄 '+d.fail.length+'개',true);paSnap[ck]=null;return false;}
+      rows.splice(0,rows.length,...rows.filter(z=>!d.done.includes(z.id)));}
+    paSnap[ck]=new Set(rows.map(z=>z.id));}
+  return true;}
+// 실패·종료: 이번 실행에서 새로 생긴 줄만 뺌
+async function paCartRollback(){const S=paSnap;paSnap=null;if(!S)return;const left=[];
+  for(const ck of ['gm','st']){if(!S[ck])continue;const rows=await paCartRows(ck);if(!rows){left.push(ck);continue;}
+    const add=rows.filter(z=>!S[ck].has(z.id)).map(z=>z.id);if(!add.length)continue;
+    paMsg((ck==='gm'?'G마켓':'11번가')+' 이번에 담은 물품 빼는 중');const d=await paCartDel(ck,add);if(d.fail.length)left.push(ck);}
+  for(const k in paCartSt)delete paCartSt[k];paCartSave();
+  for(const ck of ['gm','st'])await paSdt().web('close',{key:'clean-'+ck}).catch(()=>{});
+  return left;}
 async function paRequest(){
   const sdt=paSdt();if(!sdt||!sdt.web){paToast('싯다르타 PC 프로그램 1.5.3 이상 필요');return;}
-  if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
+  if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paSnap=null;paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
   try{
     {const K=paDocTarget(paEntries()).flatMap(e=>e.lines).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link);
      paMsg('상품 주소 확인 중');await paLkResolve(K);if(paPg.stop)return;
      const no=[...new Set(K)].filter(u=>!paGoodsId('gm',paGoodsUrl('gm',u))).length;if(no){paMsg('G마켓 상품 주소 확인 안 됨 '+no+'개',true);return;}}
     while(paSyncing&&!paPg.stop)await new Promise(z=>setTimeout(z,300));
+    if(!await paCartPrep())return;if(paPg.stop)return;
     paMsg('장바구니 확인 중');await paCartSync(true);if(paPg.stop)return;
     paPg.need=Math.max(1,new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&(l.shop==='G마켓'||l.shop==='11번가')&&!paInCart(l)).map(l=>l.link)).size);paPgSet(5,5+55/paPg.need);
     const a=await paCartRun('gm');if(!a)return;
@@ -871,8 +924,10 @@ async function paRequest(){
       for(const sh of ['G마켓','11번가']){const x=E[sh];if(!x||!x.goods)continue;const mine=T[0].lines.filter(l=>l.shop===sh&&!l.ship).reduce((a,l)=>a+l.qty*l.price,0);
         if(mine&&x.goods!==mine)bad.push(`${sh} 견적서 ${paWon(x.goods)}, 신청 ${paWon(mine)}`);}
       if(bad.length){paMsg('금액 다름, '+bad.join(', '),true);return;}
-      paMsg('견적서 저장, 다운로드');paEstMark([...paSel]);}
-  }finally{paPg.alive=false;if(paPg.stop)paMsg('종료',true);paCartBusy=false;paRenderMain();}
+      paMsg('견적서 저장, 다운로드');paEstMark([...paSel]);paSnap=null;}
+  }finally{if(paSnap){const m=paCartMsg.t,bad=paCartMsg.bad,stop=paPg.stop;const left=await paCartRollback();
+      paMsg((stop?'종료':m)+(left&&left.length?', 장바구니에서 못 뺀 물품 있음':', 담은 물품 뺌'),bad||stop);}
+    paPg.alive=false;if(paPg.stop&&!/종료/.test(paCartMsg.t))paMsg('종료',true);paCartBusy=false;paRenderMain();}
 }
 
 /* ---------- 품의서 ---------- */

@@ -17232,19 +17232,15 @@ async function bulkSetAllByteTarget(clsName){
 // 표의 학생 한 명만, 입력한 피드백을 반영해서 재생성(피드백이 비어있으면 그냥 새로 생성). 기존 개별 생성처럼
 // generateTab/generate를 그 학생 컨텍스트로 잠깐 바꿔서 그대로 재사용.
 async function bulkGenerateWithFeedback(clsName,studentId){
+  // (2026-12-18) 학생 화면으로 넘어가지 않고, 표의 그 칸에서 바로 진행 표시와 함께 다시 만듦(일괄 생성과 같은 방식)
   const c=classes.find(c=>c.name===clsName);const s=c?.students.find(st=>st.id===studentId);if(!s)return;
-  const target=getClassRecordTarget(clsName);if(!target)return;
-  const fb=document.getElementById(`bulkFb_${studentId}`)?.value.trim()||'';
-  const prevCls=selCls,prevStu=selStu,prevTab=selTab,prevSubject=selSubject;
-  selCls=clsName;selStu=studentId;selTab=target.tabType;if(target.tabType==='setech')selSubject=target.subject;
-  renderMain();
-  await new Promise(r=>setTimeout(r,30));
-  try{
-    if(target.tabType==='haengdong')await generate(fb);
-    else await generateTab(target.tabType,target.tabType==='setech'?target.subject:REVIEW_TAB_LABELS[target.tabType],fb);
-  }catch(e){alert('생성 실패: '+e.message);}
-  selCls=prevCls;selStu=prevStu;selTab=prevTab;selSubject=prevSubject;
-  if(bulkRecordModeCls===clsName)renderBulkRecordClassBody(clsName);
+  const target=getClassRecordTarget(clsName);if(!target||bkActive.has(studentId))return;
+  const fbEl=document.getElementById(`bulkFb_${studentId}`);const fb=fbEl?.value.trim()||'';
+  const label=target.tabType==='setech'?target.subject:REVIEW_TAB_LABELS[target.tabType];
+  const prev=bulkGenState&&bulkGenState.status==='running'&&bkUserSel?bkUserSel:{selCls,selStu,selTab,selSubject,studentViewMode};
+  await bkGenOne({clsName,tabType:target.tabType,subject:target.subject,label,holdAll:target.tabType==='haengdong',prev,feedback:fb,noBadge:true,isStop:()=>false,
+    onFail:(s,err)=>{try{ttpToast(`${s.name} 생성 실패: ${err}`,true);}catch(e){}},
+    onOk:()=>{const f=document.getElementById(`bulkFb_${studentId}`);if(f){f.value='';try{autoGrowTa(f);}catch(e){}}}},s);
 }
 // 학생 객체로 그 학생의 "중점 지시사항"(명령어)을 읽음 - 메모/결과와 같은 자리(setech/changye JSON blob)에 있음
 function getCommandFor(s,tabType,subject){
@@ -20211,29 +20207,47 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   // (2026-12-18) 동시 생성: 학생 여러 명을 한꺼번에(교과 세특 등 3명, 행동특성은 1명). 생성 함수는 학생별 작성과 같은 것을 그대로 씀
   const bkN=tabType==='haengdong'?1:Math.min(3,targets.length);
   const queue=targets.slice();let bkHalt=false;
-  const one=async s=>{
+  const one=s=>bkGenOne({clsName,tabType,subject,label,holdAll:bkN===1,prev,isStop:()=>bkHalt||bulkGenState.stop,
+    onFail:(s,err)=>{bulkGenState.fail++;bulkGenLog(`${s.number||''} ${s.name} 실패: ${err}`,'er');},
+    onOk:s=>{bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');bkNewPut(clsName,s.id,true);bkNewIds.push(s.id);},after:setBtn},s);
+  await Promise.all(Array.from({length:bkN},async()=>{while(queue.length&&!bulkGenState.stop&&!bkHalt){const s=queue.shift();await one(s);}}));
+  const stopped=bulkGenState.stop;
+  bulkGenState.status='done';bulkGenState.stop=false;bkHostOn=false;bkCurSp=null;bkHost=null;bkCur=null;bkActive.clear();bkStoppers.clear();setBtn();
+  tbl()?.classList.remove('bk-running');
+  bkSplitClose(sp);
+  // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)
+  if(bkNewIds.length&&!reviewState.running){reviewTab=tabType;reviewScope=clsName;reviewSubject=tabType==='setech'?(subject||'all'):'all';reviewOnlyIds=new Set(bkNewIds);
+    Promise.resolve(runFullReview()).catch(()=>{}).finally(()=>{reviewOnlyIds=null;});}
+  setTimeout(()=>document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done')),1500);
+  bulkGenLog(`일괄 생성 ${stopped?'중지':'완료'}: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
+  if(typeof showToast==='function')showToast(`${stopped?'중지':'완료'} · ${bulkGenState.done}명 생성${bulkGenState.fail?` · 실패 ${bulkGenState.fail}명`:''}`);
+  try{renderSb();}catch(e){}
+  if(bulkRecordModeCls!==clsName){if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else renderMain();}
+}
+// 일괄 기록에서 학생 한 명 생성(일괄 생성·줄마다 재생성 공용): 숨은 화면에서 학생별 작성과 같은 생성 함수를 돌리고, 결과는 표의 그 칸에
+async function bkGenOne(o,s){
     let ta=document.getElementById(`bulkResTa_${s.id}`);const tr=ta?.closest('tr');const before=ta?ta.value:'';
     if(tr)tr.classList.add('bk-gen-now'); // 화면은 저절로 옮기지 않음
     if(ta){ta.readOnly=true;ta.value='';ta.classList.remove('bk-gen-err');ta.classList.add('bk-gen-wait');}
-    const act={name:s.name,label,pbs:[],btn:null};
-    act.base=bkProgStart(ta&&ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta,s.name,label,null,()=>act.btn);
+    const act={name:s.name,label:o.label,pbs:[],btn:null};
+    act.base=bkProgStart(ta&&ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta,s.name,o.label,null,()=>act.btn);
     bkActive.set(s.id,act);
     try{await sdTasteGet();}catch(e){}
     const tk=++sdGenTicketN;
     let err='',stopped=false,raRef=null,gp=null,host=null;
     // 시작: 숨은 화면에 이 학생을 그리고 생성 함수를 부름. 생성 함수가 학생·칸 값을 다 읽을 때까지(첫 AI 요청 전) 잠가 둠
-    const holdAll=bkN===1;
+    const holdAll=!!o.holdAll;const prev=o.prev;
     const start=async()=>{
-      if(bkHalt||bulkGenState.stop)return false;
+      if(o.isStop())return false;
       const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
       host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
       if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);bkHostOn=true;bkHost=host;bkUserSel=prev;
-      selCls=clsName;selStu=s.id;selTab=tabType;if(tabType==='setech')selSubject=subject;studentViewMode=false;
+      selCls=o.clsName;selStu=s.id;selTab=o.tabType;if(o.tabType==='setech')selSubject=o.subject;studentViewMode=false;
       bkGenRM=true;try{renderMain();}finally{bkGenRM=false;}
       await new Promise(r=>setTimeout(r,30));
       act.btn=host.querySelector('#tabGenBtn,#genBtn');raRef=host.querySelector('#tabResArea,#resArea');
       const ctxP=new Promise(r=>{sdGenCtxRead=r;});
-      sdGenTicket=tk;gp=tabType==='haengdong'?generate():generateTab(tabType,label);sdGenTicket=0;
+      sdGenTicket=tk;gp=o.tabType==='haengdong'?generate(o.feedback||''):generateTab(o.tabType,o.label,o.feedback||'');sdGenTicket=0;
       gp=Promise.resolve(gp).catch(e2=>{err=e2.message||String(e2);});
       if(holdAll){sdGenCtxRead=null;return true;}
       await Promise.race([ctxP,gp]);sdGenCtxRead=null; // 생성 함수가 이 학생 값을 다 읽을 때까지(또는 바로 끝나면) 기다렸다가 풀어 줌
@@ -20269,35 +20283,21 @@ async function runBulkGenerate(clsName,tabType,subject,label){
       tr2?.classList.remove('bk-gen-now');
       return;
     }
-    const result=getResultFor(s,tabType,subject);
+    const result=getResultFor(s,o.tabType,o.subject);
     if(err){
-      bulkGenState.fail++;bulkGenLog(`${s.number||''} ${s.name} 실패: ${err}`,'er');
+      o.onFail&&o.onFail(s,err);
       if(ta){ta.value=result;ta.classList.add('bk-gen-err');ta.placeholder='오류: '+err;ta.readOnly=false;if(typeof autoGrowTa==='function')autoGrowTa(ta);bulkUpdByte(s.id);}
       tr2?.classList.remove('bk-gen-now');
     }else{
       // 학생별 작성처럼 생성 기록(첫 번째 생성, 두 번째 생성…)도 남김 — 행동특성은 생성 함수가 직접 남김
-      if(tabType!=='haengdong'&&result)try{await bkPushVersion(s,tabType,subject,result);}catch(e){}
-      bulkGenState.done++;bulkGenLog(`${s.number||''} ${s.name} 완료`,'ok');bkNewPut(clsName,s.id,true);bkNewIds.push(s.id);
-      {const ln=ta?.parentElement?.querySelector('.bk-line'),rb=ln?.querySelector('.bk-regen');if(rb&&!document.getElementById('bkNew_'+s.id)){const b=document.createElement('button');b.className='bk-new';b.id='bkNew_'+s.id;b.textContent='새로 생성';b.onclick=()=>bkMarkSeen(clsName,s.id);rb.before(b);}}
+      if(o.tabType!=='haengdong'&&result)try{await bkPushVersion(s,o.tabType,o.subject,result,o.feedback);}catch(e){}
+      o.onOk&&o.onOk(s);
+      {const ln=ta?.parentElement?.querySelector('.bk-line'),rb=ln?.querySelector('.bk-regen');if(rb&&!o.noBadge&&!document.getElementById('bkNew_'+s.id)){const b=document.createElement('button');b.className='bk-new';b.id='bkNew_'+s.id;b.textContent='새로 생성';b.onclick=()=>bkMarkSeen(o.clsName,s.id);rb.before(b);}}
       if(ta){await bkWriteIn(ta,result,s.id);ta.readOnly=false;}
       {const ln=ta?.closest('td')?.querySelector('.bk-line');const rb=ln?.querySelector('.bk-regen');if(rb&&result)rb.textContent='재생성';const fb=document.getElementById('bulkFb_'+s.id);if(fb&&result)fb.placeholder='고칠 점';}
       if(tr2){tr2.classList.remove('bk-gen-now');tr2.classList.add('bk-gen-done');setTimeout(()=>tr2.classList.remove('bk-gen-done'),1500);}
     }
-    setBtn();
-  };
-  await Promise.all(Array.from({length:bkN},async()=>{while(queue.length&&!bulkGenState.stop&&!bkHalt){const s=queue.shift();await one(s);}}));
-  const stopped=bulkGenState.stop;
-  bulkGenState.status='done';bulkGenState.stop=false;bkHostOn=false;bkCurSp=null;bkHost=null;bkCur=null;bkActive.clear();bkStoppers.clear();setBtn();
-  tbl()?.classList.remove('bk-running');
-  bkSplitClose(sp);
-  // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)
-  if(bkNewIds.length&&!reviewState.running){reviewTab=tabType;reviewScope=clsName;reviewSubject=tabType==='setech'?(subject||'all'):'all';reviewOnlyIds=new Set(bkNewIds);
-    Promise.resolve(runFullReview()).catch(()=>{}).finally(()=>{reviewOnlyIds=null;});}
-  setTimeout(()=>document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done')),1500);
-  bulkGenLog(`일괄 생성 ${stopped?'중지':'완료'}: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
-  if(typeof showToast==='function')showToast(`${stopped?'중지':'완료'} · ${bulkGenState.done}명 생성${bulkGenState.fail?` · 실패 ${bulkGenState.fail}명`:''}`);
-  try{renderSb();}catch(e){}
-  if(bulkRecordModeCls!==clsName){if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else renderMain();}
+    o.after&&o.after();
 }
 // 표를 새로 그렸을 때(다른 탭 다녀옴 등) 지금 만드는 학생 칸에 진행 표시를 이어서 다시 띄움
 function bkReattachProg(){
@@ -20307,11 +20307,11 @@ function bkReattachProg(){
     const pb=bkProgStart(v,a.name,a.label,a.pbs[a.pbs.length-1]||a.base,()=>a.btn);if(pb)a.pbs.push(pb);});
 }
 // 일괄 생성 결과를 학생별 작성의 생성 기록(versions)에 남김 — pushTabVersion과 같은 모양(학생을 직접 받는 버전)
-async function bkPushVersion(s,tabType,subject,text){
+async function bkPushVersion(s,tabType,subject,text,fb){
   let d={};try{d=JSON.parse((tabType==='setech'?s.setech:s.changye)||'{}');}catch(e){}
   const cur=d[tabType==='setech'?subject:tabType]||{};const versions=(cur.versions||[]).slice();
   const now=new Date(),dateStr=`${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
-  versions.unshift({name:koreanOrdinal(versions.length+1)+' 생성',dateStr,text,ts:Date.now()});if(versions.length>15)versions.pop();
+  versions.unshift({name:fb?`피드백: ${String(fb).substring(0,15)}`:koreanOrdinal(versions.length+1)+' 생성',dateStr,text,ts:Date.now()});if(versions.length>15)versions.pop();
   await saveTabDataFor(s,tabType,tabType==='setech'?subject:null,{versions});
 }
 // 숨은 화면에서 학생 하나를 다 만든 뒤: 그동안 미룬 화면을 그리고, 일괄 기록 화면으로 돌아와 있으면 진행 화면을 다시 붙임

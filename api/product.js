@@ -57,14 +57,17 @@ export const config = { regions: ['icn1'] }; // 서울 — 11번가가 해외 �
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-sdt-tok');
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') { res.status(204).end(); return; }
   const serviceKey = process.env.SUPABASE_SERVICE_KEY;
   if (!serviceKey) { res.status(500).json({ error: 'server' }); return; }
   if (!(await allowed(req, serviceKey))) { res.status(401).json({ error: 'auth' }); return; }
-  let raw = String(req.query.url || '');
+  // POST {url, html}: 쇼핑몰이 서버 접속을 막을 때 선생님 크롬(품의 확장)이 읽은 화면으로 같은 방식으로 뽑음
+  const body = req.method === 'POST' && req.body && typeof req.body === 'object' ? req.body : null;
+  const postH = body && typeof body.html === 'string' ? body.html.slice(0, 4e6) : '';
+  let raw = String(req.query.url || (body && body.url) || '');
   // G마켓 앱 공유 짧은 링크(link.gmarket.co.kr/AbCd)는 상품 번호가 없어서 실제 주소로 풀어 봄
   if (/^https?:\/\/link\.gmarket\.co\.kr\/\w+/i.test(raw) && !/goods[cC]ode=\d/.test(raw)) {
     try {
@@ -83,7 +86,7 @@ export default async function handler(req, res) {
   if (!url) { res.status(400).json({ error: 'url' }); return; }
   try {
     const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 8000);
-    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'text/html,application/xhtml+xml' } });
+    const r = postH ? { status: 200, url, text: async () => postH } : await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'text/html,application/xhtml+xml' } });
     clearTimeout(to);
     let h = await r.text();
     // 상품명 후보: 상품 정보 → og:title → <title> 순. 쇼핑몰 첫 화면·접속 확인 화면 제목(쇼핑을 바꾸는 쇼핑 등)은 건너뜀

@@ -327,12 +327,12 @@ async function paOpen(id,quiet){
 function paStuOf(id){return paStu.find(s=>s.id===id)||paAllStu.find(s=>s.id===id)||{id,name:'(명단 없음)',class_name:'',number:''};}
 function paStuLabel(s){const k=paKey(s);return (/^\d{5}$/.test(k)?k+' ':'')+s.name;}
 // 학생 한 명의 신청 → 품목 줄(옵션은 한 줄로 합침, 추가금이 다르면 값마다 따로)
-let paRealNm=(()=>{try{const o=JSON.parse(localStorage.getItem('pa_realnm2')||'{}')||{};Object.keys(o).forEach(k=>{if(/쇼핑을 바꾸는 쇼핑|잠시만 기다리/.test(o[k]))delete o[k];});return o;}catch(e){return {};}})(),paRealQ=new Set(),paRealT=null;
+let paRealNm=(()=>{try{const o=JSON.parse(localStorage.getItem('pa_realnm3')||'{}')||{};Object.keys(o).forEach(k=>{if(/쇼핑을 바꾸는 쇼핑|잠시만 기다리/.test(o[k]))delete o[k];});return o;}catch(e){return {};}})(),paRealQ=new Set(),paRealT=null;
 // 학생이 직접 적은 품명(간식 1 등) 대신 쇼핑몰 상품명 — 모르는 링크는 받아 와서 다시 그림
 const PA_BADNM=/쇼핑을 바꾸는 쇼핑|잠시만 기다리|just a moment|attention required|access denied|security check/i; // 접속 확인 화면 제목은 상품명이 아님
 function paRealName(link,nm){if(!link||!/11st|gmarket|gmkt/i.test(link))return nm;if(paRealNm[link]&&PA_BADNM.test(paRealNm[link]))delete paRealNm[link];if(paRealNm[link])return paRealNm[link];
   if(!paRealQ.has(link)){paRealQ.add(link);(async()=>{try{const t=(await paSb.auth.getSession()).data.session?.access_token;const r=await fetch('/api/product?url='+encodeURIComponent(link),{headers:t?{Authorization:'Bearer '+t}:{}});const d=await r.json();
-    if(d&&d.ok&&d.name&&!PA_BADNM.test(d.name)){paRealNm[link]=d.name;try{localStorage.setItem('pa_realnm2',JSON.stringify(paRealNm));}catch(e){}clearTimeout(paRealT);paRealT=setTimeout(()=>{if(paCur)paRenderMain();},400);}}catch(e){}})();}
+    if(d&&d.ok&&d.name&&!PA_BADNM.test(d.name)){paRealNm[link]=d.name;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}clearTimeout(paRealT);paRealT=setTimeout(()=>{if(paCur)paRenderMain();},400);}}catch(e){}})();}
   return nm;}
 function paLinesOf(sub){
   const a=sub.answers||{},items=a.fields&&Array.isArray(a.fields.items)?a.fields.items:null,out=[];
@@ -612,13 +612,20 @@ if(spec.opts.length){
   {const findO=()=>{const L=ownOpt();return L.find(e=>norm(e.getAttribute('data-dtloptnm'))===n)||L.find(e=>norm(e.getAttribute('data-dtloptnm')).endsWith(n))||L.find(e=>norm(e.getAttribute('data-dtloptnm')).includes(n));};
    let e=findO();if(e&&!e.offsetParent){const w=e.closest('.option_choice_wrap,.c_product_dropdown_wrap');const dd=w&&w.querySelector('.dropdown_selected,.btn_option');if(dd){dd.click();await S(600);}e=findO();}
    if(e){if(e.getAttribute('data-stckqty')==='0'){out.err='옵션 품절: '+o.n;return out;}(e.querySelector('button,a')||e).click();await S(800);await setQ(o.q);out.rows.push(o.n+' '+o.q);continue;}}
+  /* 단계가 둘인 옵션(색상 → 사이즈): '그린 / 140 X 200cm (6인)'을 나눠 차례로 고름 */
+  {const parts=String(o.n).split(/\\s*\\/\\s*/).map(norm).filter(Boolean);if(parts.length>1){let okAll=true;
+    for(const pn of parts){const fp=()=>{const L=ownOpt();return L.find(e=>norm(e.getAttribute('data-dtloptnm'))===pn)||L.find(e=>norm(e.getAttribute('data-dtloptnm')).startsWith(pn))||L.find(e=>norm(e.getAttribute('data-dtloptnm')).includes(pn));};
+      let e=fp();for(let t=0;t<8&&!e;t++){await S(300);e=fp();}if(!e){okAll=false;break;}
+      if(!e.offsetParent){const w=e.closest('.option_choice_wrap,.c_product_dropdown_wrap');const dd=w&&w.querySelector('.dropdown_selected,.btn_option');if(dd){dd.click();await S(600);}e=fp();}
+      if(!e||e.getAttribute('data-stckqty')==='0'){okAll=false;break;}(e.querySelector('button,a')||e).click();await S(900);}
+    if(okAll){await setQ(o.q);out.rows.push(o.n+' '+o.q);continue;}}}
   const opener=[...document.querySelectorAll('button,a,select')].find(e=>e.offsetParent&&/옵션|선택해/.test(e.textContent+(e.getAttribute('aria-label')||''))&&e.tagName!=='SELECT');if(opener){opener.click();await S(500);}
   const sel=[...document.querySelectorAll('select')].find(x=>x.offsetParent&&[...x.options].some(op=>norm(op.textContent).includes(n)));
   if(sel){const op=[...sel.options].find(op=>norm(op.textContent).includes(n));sel.value=op.value;sel.dispatchEvent(new Event('change',{bubbles:true}));await S(700);}
   else{const it=[...document.querySelectorAll('li,a,button')].filter(e=>e.offsetParent&&e.children.length<6).find(e=>norm(e.textContent).startsWith(n)||norm(e.textContent)===n);if(!it){out.err='옵션 못 찾음: '+o.n;return out;}it.click();await S(700);}
   await setQ(o.q);out.rows.push(o.n+' '+o.q);}}
 else{await setQ(spec.qty);out.rows.push(String(spec.qty));}
-out.total=(document.body.innerText.match(/총\\s*(?:상품)?\\s*금액[\\s\\S]{0,40}?([\\d,]+)\\s*원/)||[])[1]||'';
+out.total=(document.body.innerText.match(/총\\s*\\d+\\s*개\\s*([\\d,]+)\\s*원/)||document.body.innerText.match(/총\\s*(?:상품)?\\s*금액[\\s\\S]{0,40}?([\\d,]+)\\s*원/)||[])[1]||'';
 const b=btn();if(!b){out.err='장바구니 버튼 없음';return out;}b.click();
 for(let t=0;t<15;t++){await S(300);const tx=document.body.innerText;if(/장바구니에 (상품이 )?담겼|장바구니에 담았|장바구니 담기 완료/.test(tx)||(window.__sdtAlerts||[]).some(m=>/장바구니/.test(m))){out.ok=true;break;}}
 if(!out.ok)out.err='담기 확인 안 됨';return out;})()`;}
@@ -673,7 +680,7 @@ async function paCartRun(ck){ // 반환: {n, ok} 또는 null(멈춤)
       if(r&&r.ok)paRunOk.add(g.url);else paRunSkip.add(g.url);
       const amt=+(String((r&&r.total)||'').replace(/\D/g,''))||0;
       paCartSt[g.url]=r&&r.ok?{ok:true,amt,exp:g.exp}:{ok:false,err:(r&&r.err)||''};
-      if(r&&r.ok&&amt&&amt>g.exp){const gl=lines.filter(l=>paGoodsUrl(ck,l.link)===g.url),ps=[...new Set(gl.map(l=>+(l.price0!=null?l.price0:l.price)))],q=gl.reduce((a,l)=>a+l.qty,0);
+      if(r&&r.ok&&amt&&(amt>g.exp||(ck==='st'&&amt!==g.exp))){ // 11번가는 담을 때 화면의 실제 판매가(옵션 추가금 포함)로 단가를 맞춤const gl=lines.filter(l=>paGoodsUrl(ck,l.link)===g.url),ps=[...new Set(gl.map(l=>+(l.price0!=null?l.price0:l.price)))],q=gl.reduce((a,l)=>a+l.qty,0);
         if(ps.length===1&&q>0&&amt%q===0){paFixSet(g.url,amt/q,ps[0]);paCartSt[g.url].exp=amt;}}paCartSave();if(paCartBusy){++paPg.done;paPgSet(5+55*paPg.done/paPg.need,5+55*(paPg.done+1)/paPg.need);}paRenderMain();
     }
     await web('open',{key,url:ck==='gm'?'https://cart.gmarket.co.kr/ko/pc/cart':'https://buy.11st.co.kr/cart/CartAction.tmall?method=getCartList',show:true});
@@ -707,7 +714,7 @@ function paDocSetOpen(){const v=paDocVals[paCur.id]||{};if(v.tpl){const c=paTplC
 async function paNameByChrome(u){if(paRealNm[u]||!paBr||!/11st|gmarket|gmkt/i.test(u))return;
   try{await paBrCall('open',{key:'name',url:u,show:false},30000);const t=await paBrCall('exec',{key:'name',js:"(()=>{const m=document.querySelector('meta[property=\"og:title\"]');return String((m&&m.content)||document.title||'').trim();})()"},15000);
     let n=String(t||'').replace(/^\[?11번가\]?\s*[-:]?\s*/,'').replace(/\s*[-|:]\s*(11번가|G마켓|지마켓|Gmarket).*$/i,'').trim();
-    if(n&&!PA_BADNM.test(n)&&!/^(11번가|G마켓|지마켓|Gmarket)$/i.test(n)){paRealNm[u]=n;try{localStorage.setItem('pa_realnm2',JSON.stringify(paRealNm));}catch(e){}paRenderMain();}}catch(e){}
+    if(n&&!PA_BADNM.test(n)&&!/^(11번가|G마켓|지마켓|Gmarket)$/i.test(n)){paRealNm[u]=n;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}paRenderMain();}}catch(e){}
   finally{paBrCall('close',{key:'name'},8000).catch(()=>{});}}
 // 품절 대체: 물품 링크 바꾸기 (계정 창과 같은 모양) — 저장하면 품명도 새 상품 이름으로
 // 선생님이 물품 고치기(학생별): 링크·옵션·수량·가격
@@ -727,7 +734,7 @@ async function paProdInfo(u){let tok='';try{tok=(await paSb.auth.getSession()).d
   if(!good(d)&&paBr){try{await paBrCall('open',{key:'name',url:u,show:false},30000);const html=await paBrCall('html',{key:'name',wait:800},20000);
       const d2=await (await fetch('/api/product',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},H),body:JSON.stringify({url:u,html})})).json();if(good(d2))d=d2;}catch(e){}
     finally{paBrCall('close',{key:'name'},8000).catch(()=>{});}}
-  if(good(d)){paRealNm[u]=d.name;try{localStorage.setItem('pa_realnm2',JSON.stringify(paRealNm));}catch(e){}}
+  if(good(d)){paRealNm[u]=d.name;try{localStorage.setItem('pa_realnm3',JSON.stringify(paRealNm));}catch(e){}}
   return good(d)?d:null;}
 function paRelinkOpen(sid,l0){if(!paCur||!l0||!sid)return;const it=paItemEff(sid,l0);if(!it)return;const o0=paOvGet(sid,l0),v=paDocVals[paCur.id]||{};
   const cur=o0.l||(v.relink||{})[l0]||l0,unit=it.u||'개';let info=null;
@@ -735,7 +742,7 @@ function paRelinkOpen(sid,l0){if(!paCur||!l0||!sid)return;const it=paItemEff(sid
   document.body.appendChild(m);const inp=m.querySelector('[data-rl]'),box=m.querySelector('[data-op]');
   const qOf=n=>(it.opts||[]).filter(x=>x.n===n).reduce((a,x)=>a+(+x.q||0),0),tot=(it.opts&&it.opts.length?it.opts.reduce((a,x)=>a+(+x.q||0),0):+it.q||0);
   const draw=()=>{const ops=info&&Array.isArray(info.options)?info.options:null;
-    if(ops&&ops.length)box.innerHTML=ops.map((x,i)=>`<div class="ac-r${x.out?' so':''}"><span title="${paEsc(x.n)}">${paEsc(x.n)}${x.x?` (${x.x>0?'+':''}${paWon(x.x)})`:''}</span><input type="number" min="0" step="1" data-oq="${i}" value="${qOf(x.n)||''}"${x.out?' disabled':''}></div>`).join('');
+    if(ops&&ops.length)box.innerHTML=ops.map((x,i)=>`<div class="ac-r${x.out?' so':''}"><input data-on="${i}" value="${paEsc(x.n)}" title="${paEsc(x.n)}${x.x?` (+${paWon(x.x)})`:''}" autocomplete="off" spellcheck="false"${x.out?' disabled':''}><input type="number" min="0" step="1" data-oq="${i}" value="${qOf(x.n)||''}"${x.out?' disabled':''}></div>`).join('');
     else if(ops||!(it.opts&&it.opts.length))box.innerHTML=`<div class="ac-r"><span>수량</span><input type="number" min="0" step="1" data-q value="${tot}"></div>`;
     else box.innerHTML=(it.opts||[]).map((x,i)=>`<div class="ac-r"><span title="${paEsc(x.n)}">${paEsc(x.n)}</span><input type="number" min="0" step="1" data-kq="${i}" value="${+x.q||0}"></div>`).join('');};
   let seq=0;const load=async()=>{const u=inp.value.trim();if(!/^https?:\/\//i.test(u)){info=null;draw();return;}const my=++seq;box.innerHTML='<div class="ac-r" style="grid-template-columns:1fr"><span style="color:#8E8E93">불러오는 중</span></div>';
@@ -746,7 +753,7 @@ function paRelinkOpen(sid,l0){if(!paCur||!l0||!sid)return;const it=paItemEff(sid
     if(u&&u!==l0)o.l=u;
     const ops=info&&Array.isArray(info.options)?info.options:null;
     if(info){if(info.name)o.nm=info.name;if(info.price)o.p=info.price;if(info.ship&&typeof info.ship.fee==='number')o.s=info.ship.fee;}
-    if(ops&&ops.length){o.opts=[];box.querySelectorAll('[data-oq]').forEach(e=>{const q=Math.max(0,Math.round(+e.value||0)),x=ops[+e.dataset.oq];if(q&&x)o.opts.push({n:x.n,q,x:+x.x||0});});}
+    if(ops&&ops.length){o.opts=[];box.querySelectorAll('[data-oq]').forEach(e=>{const q=Math.max(0,Math.round(+e.value||0)),x=ops[+e.dataset.oq],nm=((box.querySelector(`[data-on="${e.dataset.oq}"]`)||{}).value||'').trim()||(x&&x.n);if(q&&x)o.opts.push({n:nm,q,x:+x.x||0}); // 옵션 이름은 고칠 수 있음 (단계가 둘인 옵션: '그린 / 140 X 200cm (6인)')});}
     else if(box.querySelector('[data-q]')){o.opts=[];o.q=Math.max(0,Math.round(+box.querySelector('[data-q]').value||0));}
     else{o.opts=(it.opts||[]).map((x,i)=>Object.assign({},x,{q:Math.max(0,Math.round(+(box.querySelector(`[data-kq="${i}"]`)||{}).value||0))})).filter(x=>x.q>0);}
     if(!o.l&&!info){const k=o.opts;Object.keys(o).forEach(z=>delete o[z]);if(it.opts&&it.opts.length)o.opts=k;else o.q=Math.max(0,Math.round(+(box.querySelector('[data-q]')||{}).value||0));}

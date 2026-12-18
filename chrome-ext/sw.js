@@ -107,5 +107,32 @@ async function run(cmd, a) {
     if (a.wait) await S(+a.wait);
     return await evalIn(t.id, "(()=>{const d=document.documentElement.cloneNode(true);d.querySelectorAll('script').forEach(s=>s.remove());const h=d.querySelector('head')||d;const b=document.createElement('base');b.href=location.href;h.prepend(b);return '<!DOCTYPE html>'+d.outerHTML;})()");
   }
+  if (cmd === 'login') return await shopLogin(t, a.site);
   throw new Error('모르는 명령: ' + cmd);
+}
+
+// 쇼핑몰 자동 로그인: 크롬 비밀번호 관리자에 저장된 계정으로 — 비밀번호는 싯다르타·서버를 거치지 않음
+// 로그인 칸을 실제로 눌러(크롬이 저장된 아이디·비밀번호를 채우게) 로그인 상태 유지에 체크하고 로그인 버튼을 누름
+const LOGIN = {
+  gm: { url: 'https://signinssl.gmarket.co.kr/login/login', id: '#typeMemberInputId', pw: '#typeMemberInputPassword', keep: null, btn: '#btn_memberLogin' },
+  st: { url: 'https://login.11st.co.kr/auth/front/login.tmall', id: '#memId', pw: '#memPwd', keep: '#lbAutoLogin', btn: '#loginButton' }
+};
+async function clickAt(tabId, sel) {
+  const r = await evalIn(tabId, `(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};})()`);
+  if (!r) return false;
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+  return true;
+}
+async function shopLogin(t, site) {
+  const L = LOGIN[site]; if (!L) return { ok: false, err: 'site' };
+  await chrome.tabs.update(t.id, { url: L.url }); await S(300); await waitDone(t.id, 30000); await attach(t.id).catch(() => {});
+  for (let i = 0; i < 30; i++) { if (await evalIn(t.id, `!!document.querySelector(${JSON.stringify(L.id)})`).catch(() => false)) break; await S(300); }
+  if (!await clickAt(t.id, L.id)) return { ok: false, err: 'form' };
+  let filled = false;
+  for (let i = 0; i < 12 && !filled; i++) { await S(400); filled = await evalIn(t.id, `(()=>{const a=document.querySelector(${JSON.stringify(L.id)}),b=document.querySelector(${JSON.stringify(L.pw)});return !!(a&&b&&a.value&&b.value);})()`).catch(() => false); if (!filled && i === 4) await clickAt(t.id, L.pw).catch(() => {}); }
+  if (!filled) return { ok: false, err: 'no-saved' }; // 크롬에 저장된 계정이 없음 → 선생님이 한 번 로그인하며 '비밀번호 저장'
+  if (L.keep) await evalIn(t.id, `(()=>{const k=document.querySelector(${JSON.stringify(L.keep)});if(k&&!k.checked){const l=document.querySelector('label[for="'+k.id+'"]');(l||k).click();}return true;})()`).catch(() => {});
+  await S(300); await clickAt(t.id, L.btn);
+  for (let i = 0; i < 30; i++) { await S(500); const u = (await chrome.tabs.get(t.id)).url || ''; if (!/login|signin/i.test(u)) return { ok: true, url: u }; }
+  return { ok: false, err: 'stay', alerts: await evalIn(t.id, 'window.__sdtAlerts||[]').catch(() => []) };
 }

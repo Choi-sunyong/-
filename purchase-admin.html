@@ -78,7 +78,7 @@ body.dragging,body.dragging *{user-select:none!important}
 .tb td.xn{position:relative}
 .tb .dx{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);visibility:hidden;white-space:nowrap;border:0;background:#F2F2F7;color:#6E6E73;border-radius:6px;font-size:11.5px;padding:2px 7px;cursor:pointer;font-family:inherit;text-decoration:none}
 .tb tr:hover .dx,.tb .dx.un{visibility:visible}.tb tr:hover td.xn .nn{visibility:hidden}.tb .dx:hover{background:#FDECEC;color:#D70015}
-.tb td.spn{position:relative;padding-left:64px;padding-right:64px} /* 나누기 버튼 자리를 양쪽에 같이 둬서 배송비 줄과 가운데가 맞게 */.tb .dx.sp2{left:auto;right:6px;transform:translateY(-50%)}
+.tb td.spn{position:relative;padding-left:64px;padding-right:64px} /* 나누기 버튼 자리를 양쪽에 같이 둬서 배송비 줄과 가운데가 맞게 */.tb .dx.sp2{left:auto;right:6px;transform:translateY(-50%)}.tb .dx.sp1{left:6px;transform:translateY(-50%)}
 .tb tr.dr td{color:#C7C7CC;text-decoration:line-through;background:#FAFAFC}.tb tr.dr .dx{text-decoration:none}
 .tb s.fo{display:block;color:#AEAEB2;font-size:12px}.tb .fx{display:inline-block;color:#D70015;font-weight:700;text-decoration:none}.tb .fxn{display:inline-block;font-size:12px;color:#D70015;font-weight:600;text-decoration:none}
 .sh{display:flex;justify-content:space-between;align-items:center;margin:24px 4px 8px;font-size:15px;font-weight:700}
@@ -356,6 +356,10 @@ function paEstMark(ids){if(!paCur)return;const v=paDocVals[paCur.id]=paDocVals[p
 function paFixGet(){return ((paCur&&paDocVals[paCur.id])||{}).fix||{};}
 function paFixSet(url,unit,from){if(!paCur)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{};v.fix=Object.assign({},v.fix||{},{[url]:{unit,from}});paDocSave();}
 function paDropKey(l){return [String(l.link||'').split('#')[0],l.name,l.ship?'ship:'+l.shop:'',JSON.stringify(l.opts||{})].join('|');}
+// 물품 한 줄씩 선생님이 직접 '완료' 표시 (장바구니에 담긴 줄과 같은 모양) → 담기·견적서에서 빠짐
+const paLnKey=l=>l.dk||(String(l.name)+'|'+String(l.link||''));
+function paLnDone(sid,l){const v=paCur&&paDocVals[paCur.id];return !!(v&&v.lnDone&&(v.lnDone[sid]||[]).includes(paLnKey(l)));}
+function paLnDoneSet(sid,k,on){if(!paCur||!k)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},d=v.lnDone=Object.assign({},v.lnDone||{}),a=new Set(d[sid]||[]);on?a.add(k):a.delete(k);d[sid]=[...a];paDocSave();paRenderMain();}
 function paDropSet(sid,dk,on){if(!paCur||!dk)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},d=v.drop=Object.assign({},v.drop||{}),a=new Set(d[sid]||[]);on?a.add(dk):a.delete(dk);d[sid]=[...a];paDocSave();paRenderMain();}
 const paSplitKey=l=>String(l.link||'').split('#')[0]||('nm:'+l.name);
 function paSplitSet(sid,key,on){if(!paCur||!key)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},d=v.split=Object.assign({},v.split||{}),a=new Set(d[sid]||[]);on?a.add(key):a.delete(key);if(a.size)d[sid]=[...a];else delete d[sid];paDocSave();paRenderMain();}
@@ -408,7 +412,8 @@ function paTableShop(lines,warn,flush,o){
   lines=paSorted(lines);const tot=lines.reduce((a,l)=>a+l.qty*l.price,0);
   const DR=(o&&o.dropped)||[],shops=[...new Set(lines.map(l=>l.shop||'기타').concat(DR.map(l=>l.shop||'기타')))];let n=0;
   const row=(l,first,span)=>{const t=[warn?warn(l):'',paCartDiff(l)].filter(Boolean).join(', ');const num=l.ship?'':String(++n);
-    return `<tr${paInCart(l)?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm${o&&o.sid&&!l.ship?' spn':''}">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp2" data-split="${paEsc(o.sid)}" data-sk="${paEsc(paSplitKey(l))}" data-on="${o.part===2?0:1}">${o.part===2?'합치기':'나누기'}</button>`:''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
+    const dn=!!(o&&o.sid&&!l.ship&&paLnDone(o.sid,l));
+    return `<tr${paInCart(l)||dn?' class="in"':''}>${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no${o&&o.sid?' xn':''}"><span class="nn">${num}</span>${o&&o.sid?`<button type="button" class="dx" data-drop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">빼기</button>`:''}</td><td class="nm${o&&o.sid&&!l.ship?' spn':''}">${l.link?`<a href="${paEsc(l.link)}" target="_blank" rel="noopener">${paEsc(l.name)}</a>`:`<span>${paEsc(l.name)}</span>`}${t?`<span class="w">${paEsc(t)}</span>`:''}${l.price0!=null?`<span class="fxn">학생 입력 오류, 단가 ${paWon(l.price0)} → ${paWon(l.price)}</span>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp1" data-lndone="${paEsc(o.sid)}" data-lk="${paEsc(paLnKey(l))}" data-on="${dn?0:1}">${dn?'완료 취소':'완료'}</button>`:''}${o&&o.sid&&!l.ship?`<button type="button" class="dx sp2" data-split="${paEsc(o.sid)}" data-sk="${paEsc(paSplitKey(l))}" data-on="${o.part===2?0:1}">${o.part===2?'합치기':'나누기'}</button>`:''}</td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${l.price0!=null?`<s class="fo">${paWon(l.price0)}</s><span class="fx">${paWon(l.price)}</span>`:paWon(l.price)}</td><td class="am mn">${l.price0!=null?`<s class="fo">${paWon(l.qty*l.price0)}</s><span class="fx">${paWon(l.qty*l.price)}</span>`:paWon(l.qty*l.price)}</td></tr>`;};
   const drow=(l,first,span)=>`<tr class="dr">${first?`<td class="shc" rowspan="${span}">${paEsc(l.shop||'기타')}</td>`:''}<td class="no xn"><button type="button" class="dx un" data-undrop="${paEsc(o.sid)}" data-dk="${paEsc(l.dk||'')}">되돌리기</button></td><td class="nm"><span>${paEsc(l.name)}</span></td><td class="sp">${paEsc(paSpec(l))}</td><td>${l.qty}${paEsc(l.unit)}</td><td class="mn">${paWon(l.price)}</td><td class="am mn">${paWon(l.qty*l.price)}</td></tr>`;
   return `<table class="tb ${flush?'flush':'out'}"><colgroup><col style="width:9%"><col style="width:6%"><col style="width:30%"><col style="width:19%"><col style="width:9%"><col style="width:12%"><col style="width:15%"></colgroup>
   <thead><tr><th>구입처</th><th>순번</th><th>품명</th><th>옵션</th><th>수량</th>${paSortTh('price','단가')}${paSortTh('amt','금액')}</tr></thead><tbody>`+
@@ -604,7 +609,7 @@ const paRunOk=new Set(),paRunSkip=new Set(),paAddLog=[]; // paRunSkip: 옵션 �
  // 이번 실행에서 담기에 성공한 상품 (장바구니 확인이 어긋나도 또 담지 않음)
 async function paCartRun(ck){ // 반환: {n, ok} 또는 null(멈춤)
   const sdt=paSdt(),web=(c,a)=>sdt.web(c,a),key='shop-'+ck,shopName=ck==='gm'?'G마켓':'11번가';
-  const lines=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>(l.shop||'기타')===shopName&&!l.ship);
+  const lines=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).filter(l=>(l.shop||'기타')===shopName&&!l.ship);
   const by={};lines.forEach(l=>{const u=paGoodsUrl(ck,l.link);const g=by[u]=by[u]||{url:u,name:l.name,opts:[],qty:0,exp:0};const k=Object.keys(l.opts||{});
     if(k.length)k.forEach(n=>g.opts.push({n,q:l.opts[n]}));else g.qty+=l.qty;g.exp+=l.qty*l.price;});
   const G=Object.values(by),todo=G.filter(g=>!paRunOk.has(g.url)&&!paRunSkip.has(g.url)); // 공용 장바구니라 원래 있던 줄은 남의 것일 수 있음 → 이번 신청 물품은 늘 새로 담고, 같은 실행에서 두 번은 안 담음
@@ -835,7 +840,7 @@ async function paEstimateSt(web,key,ids){
 async function paEstimate(ck){
   await paHold();if(paPg.stop)return false;
   const sdt=paSdt(),web=(c,a)=>sdt.web(c,a),key='est-'+ck,shopName=ck==='gm'?'G마켓':'11번가';
-  const L=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>l.shop===shopName&&!l.ship);if(!L.length)return true;
+  const L=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).filter(l=>l.shop===shopName&&!l.ship);if(!L.length)return true;
   const ids=[...new Set(L.map(l=>paGoodsId(ck,paGoodsUrl(ck,l.link))).filter(Boolean))];
   paMsg(shopName+' 견적서');
   if(ck==='st')return paEstimateSt(web,key,ids);
@@ -949,7 +954,7 @@ let paRunRows=null; // 이번 실행에서 새로 생긴 장바구니 줄 {gm:[�
 const paRowsKey=()=>[...paSel].sort().join(',');
 function paRowsGet(){return (((paCur&&paDocVals[paCur.id])||{}).cartRows||{})[paRowsKey()]||null;}
 function paRowsSet(v){if(!paCur)return;const d=paDocVals[paCur.id]=paDocVals[paCur.id]||{};d.cartRows=Object.assign({},d.cartRows||{});if(v)d.cartRows[paRowsKey()]=v;else delete d.cartRows[paRowsKey()];paDocSave();}
-const paMyGoods=ck=>{const shop=ck==='gm'?'G마켓':'11번가';return new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&l.shop===shop).map(l=>paGoodsId(ck,paGoodsUrl(ck,l.link))).filter(Boolean));};
+const paMyGoods=ck=>{const shop=ck==='gm'?'G마켓':'11번가';return new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).filter(l=>!l.ship&&l.shop===shop).map(l=>paGoodsId(ck,paGoodsUrl(ck,l.link))).filter(Boolean));};
 // 시작 전: 장바구니 줄 기록 + 지난번에 이 신청으로 담았던 줄만 뺌 (남의 줄은 안 건드림)
 async function paCartPrep(cks){paSnap=paSnap||{};const prev=paRowsGet()||{};
   for(const ck of (cks||['gm','st'])){const shop=ck==='gm'?'G마켓':'11번가';if(!paMyGoods(ck).size)continue;
@@ -971,13 +976,13 @@ async function paRequest(){
     paMsg('크롬 연결 중');if(!await paBrEnsure()){paMsg('크롬 연결 안 됨, 싯다르타 품의 확장 확인',true);return;}
     {const v=await paBrCall('ver',{},8000).catch(()=>'');if(paExtOld(v)){paMsg('품의 확장 새 판 받기',true);window.open('/downloads/sdt-pumui.zip','_blank');return;}}
     await paCredLoad();
-    {const K=paDocTarget(paEntries()).flatMap(e=>e.lines).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link);
+    {const K=paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l))).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link);
      paMsg('상품 주소 확인 중');await paLkResolve(K);if(paPg.stop)return;
      const no=[...new Set(K)].filter(u=>!paGoodsId('gm',paGoodsUrl('gm',u))).length;if(no){paMsg('G마켓 상품 주소 확인 안 됨 '+no+'개',true);return;}}
     while(paSyncing&&!paPg.stop)await new Promise(z=>setTimeout(z,300));
     // 한 쇼핑몰씩 끝까지: 11번가 담기→확인→견적서 후 탭을 닫고 G마켓으로
     const order=['st','gm'].filter(ck=>paMyGoods(ck).size),all={};paRowsSet(null);
-    paPg.need=Math.max(1,new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&(l.shop==='G마켓'||l.shop==='11번가')).map(l=>l.link)).size);
+    paPg.need=Math.max(1,new Set(paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).filter(l=>!l.ship&&(l.shop==='G마켓'||l.shop==='11번가')).map(l=>l.link)).size);
     let e1=true,e2=true;const skip=[];const span=95/Math.max(1,order.length);
     for(let i=0;i<order.length;i++){const ck=order[i],sh=ck==='gm'?'G마켓':'11번가',p0=5+span*i;
       if(!await paCartPrep([ck]))return;if(paPg.stop)return;
@@ -986,9 +991,9 @@ async function paRequest(){
       if(nw&&nw.miss.length){for(const m of nw.miss)for(const u of [...paRunOk])if(paGoodsId(m.ck,u)===m.g)paRunOk.delete(u);
         if(!await paCartRun(ck))return;paMsg(sh+' 장바구니 확인 중');nw=await paCartNew([ck]);if(paPg.stop)return;}
       if(!nw){paMsg(sh+' 장바구니를 못 읽음',true);return;}
-      paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).filter(l=>!l.ship&&l.shop===sh).forEach(l=>{const u=paGoodsUrl(ck,l.link);if(!nw.miss.some(m=>m.g===paGoodsId(ck,u)))paCartSt[u]=Object.assign({},paCartSt[u],{ok:true});});paCartSave();
+      paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).filter(l=>!l.ship&&l.shop===sh).forEach(l=>{const u=paGoodsUrl(ck,l.link);if(!nw.miss.some(m=>m.g===paGoodsId(ck,u)))paCartSt[u]=Object.assign({},paCartSt[u],{ok:true});});paCartSave();
       await paHold();if(paPg.stop)return;
-      for(const m of nw.miss){const l=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines)).find(l=>l.shop===sh&&!l.ship&&paGoodsId(ck,paGoodsUrl(ck,l.link))===m.g);skip.push({ck,g:m.g,name:l?l.name:m.g});}
+      for(const m of nw.miss){const l=paMerge(paDocTarget(paEntries()).flatMap(e=>e.lines.filter(l=>!paLnDone(e.sid,l)))).find(l=>l.shop===sh&&!l.ship&&paGoodsId(ck,paGoodsUrl(ck,l.link))===m.g);skip.push({ck,g:m.g,name:l?l.name:m.g});}
       if(nw.miss.length>=paMyGoods(ck).size){for(const k of ['shop-','clean-','est-'])await paSdt().web('close',{key:k+ck}).catch(()=>{});continue;} // 한 곳도 못 담았으면 그 쇼핑몰은 선생님이 직접 → 다음 쇼핑몰로
       all[ck]=nw.rows[ck]||[];paRunRows=Object.assign({},all);paRowsSet(paRunRows);
       paPgSet(p0+span*0.6,p0+span);const ok=await paEstimate(ck);if(ck==='st')e1=ok;else e2=ok;if(!ok)break;
@@ -1287,6 +1292,7 @@ async function paCreate(){
 document.addEventListener('click',e=>{
   const t=e.target;
   if(t.closest('.nmi')||t.closest('.tp-row'))return;
+  const lnb=t.closest('[data-lndone]');if(lnb){paLnDoneSet(lnb.dataset.lndone,lnb.dataset.lk,lnb.dataset.on==='1');return;}
   const spb=t.closest('[data-split]');if(spb){paSplitSet(spb.dataset.split,spb.dataset.sk,spb.dataset.on==='1');return;}
   const dp=t.closest('[data-drop]');if(dp){paDropSet(dp.dataset.drop,dp.dataset.dk,true);return;}
   const ud=t.closest('[data-undrop]');if(ud){paDropSet(ud.dataset.undrop,ud.dataset.dk,false);return;}

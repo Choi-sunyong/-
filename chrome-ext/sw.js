@@ -18,7 +18,19 @@ chrome.runtime.onMessage.addListener((m, snd) => {
   })();
 });
 chrome.alarms.create('kick', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => loop());
+chrome.alarms.onAlarm.addListener(() => { loop(); selfCheck(); });
+// 자동 업데이트(나이스 출결 자동입력과 같은 방식): 이 폴더의 파일이 바뀌면(Claude가 PC에 새 판을 넣으면) 스스로 다시 불러옴
+// 쇼핑몰에서 하는 일(담기·견적서 스크립트)은 처음부터 싯다르타 품의 화면이 매번 최신을 보내므로 따로 받을 필요 없음
+let selfSig = null;
+async function selfCheck() {
+  try {
+    let sig = '';
+    for (const f of ['manifest.json', 'sw.js', 'hook.js']) { const t = await (await fetch(chrome.runtime.getURL(f), { cache: 'no-store' })).text(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; sig += f + ':' + h + '|'; }
+    if (selfSig === null) { selfSig = sig; return; }
+    if (sig !== selfSig && !running) chrome.runtime.reload();
+  } catch (e) {}
+}
+selfCheck();
 chrome.runtime.onStartup.addListener(() => loop());
 
 async function loop() {

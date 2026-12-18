@@ -5,9 +5,9 @@ const OK = /^https:\/\/([\w-]+\.)*(gmarket\.co\.kr|gmkt\.kr|11st\.co\.kr)(:\d+)?
 const S = ms => new Promise(r => setTimeout(r, ms));
 const rpc = (fn, body) => fetch(`${SB}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : null);
 const HOOK = "window.__sdtAlerts=window.__sdtAlerts||[];window.alert=function(m){window.__sdtAlerts.push(String(m))};window.confirm=function(m){window.__sdtAlerts.push(String(m));return true};window.print=function(){};";
-let st = null, running = false; // st: {sess,tok,tabs:{key:tabId},win}
-const save = () => chrome.storage.session.set({ st });
-async function load() { if (!st) st = (await chrome.storage.session.get('st')).st || null; return st; }
+let st = null, running = false, busy = false; // busy: 명령 하나를 실행하는 중 // st: {sess,tok,tabs:{key:tabId},win}
+const save = () => chrome.storage.local.set({ st });
+async function load() { if (!st) st = (await chrome.storage.local.get('st')).st || null; return st; }
 
 chrome.runtime.onMessage.addListener((m, snd) => {
   if (m && m.t === 'pair') (async () => {
@@ -27,10 +27,11 @@ async function selfCheck() {
     let sig = '';
     for (const f of ['manifest.json', 'sw.js', 'hook.js']) { const t = await (await fetch(chrome.runtime.getURL(f), { cache: 'no-store' })).text(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; sig += f + ':' + h + '|'; }
     if (selfSig === null) { selfSig = sig; return; }
-    if (sig !== selfSig && !running) chrome.runtime.reload();
+    if (sig !== selfSig && !busy) chrome.runtime.reload(); // 명령 사이 쉬는 틈에 새 판으로 (연결은 저장돼 있어 다시 이어짐)
   } catch (e) {}
 }
 selfCheck();
+loop(); // 새 판으로 다시 불러와도 저장된 연결로 바로 이어서
 chrome.runtime.onStartup.addListener(() => loop());
 
 async function loop() {
@@ -39,10 +40,10 @@ async function loop() {
     while (await load()) {
       await chrome.runtime.getPlatformInfo(); // 확장이 잠들지 않게
       const c = await rpc('pa_br_next', { p_sess: st.sess, p_tok: st.tok }).catch(() => null);
-      if (c && c.dead) { await detachAll(); st = null; await chrome.storage.session.remove('st'); break; }
+      if (c && c.dead) { await detachAll(); st = null; await chrome.storage.local.remove('st'); break; }
       if (!c) { const idle = Date.now() - (st.last || 0); if (idle > 15 * 60000) break; await S(idle > 30000 ? 2000 : 250); continue; } // 쉬는 중엔 2초마다만 // 15분 동안 명령이 없으면 쉼 (다음 연결 때 다시)
       st.last = Date.now();
-      let res; try { res = await run(c.cmd, c.args || {}); } catch (e) { res = { __err: String(e && e.message || e) }; }
+      let res; busy = true; try { res = await run(c.cmd, c.args || {}); } catch (e) { res = { __err: String(e && e.message || e) }; } finally { busy = false; }
       await rpc('pa_br_done', { p_sess: st.sess, p_tok: st.tok, p_id: c.id, p_result: res === undefined ? null : res }).catch(() => {});
       await save();
     }

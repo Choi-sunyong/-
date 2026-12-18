@@ -472,13 +472,20 @@ const paSdt=()=>window.sdt||(()=>{try{return window.parent&&window.parent.sdt;}c
 // G마켓 앱 공유 짧은 주소(link.gmarket.co.kr/…)에는 상품번호가 없어 장바구니에서 못 알아봄 → PC 프로그램 창으로 한 번 열어 실제 주소를 알아내고 기억
 let paLkMap=(()=>{try{return JSON.parse(localStorage.getItem('pa_lk')||'{}')||{};}catch(e){return {};}})(),paLkP=null;
 const paLkShort=u=>/^https?:\/\/(link\.gmarket\.co\.kr|([\w-]+\.)*gmkt\.kr)\//i.test(String(u||''));
-async function paLkResolve(links){while(paLkP)await paLkP.catch(()=>{});
-  const L=[...new Set(links)].filter(u=>paLkShort(u)&&!paLkMap[u]),sdt=paSdt();if(!L.length||!sdt||!sdt.web)return;
-  paLkP=(async()=>{const key='link-gm';try{for(const u of L){if(paCartBusy)await paHold();if(paPg.stop&&paPg.alive)break;
-      try{let a=((await sdt.web('open',{key,url:u.replace(/^http:/i,'https:'),show:false}))||{}).url||'';
-        for(let t=0;t<16;t++){const g=paGoodsUrl('gm',a);if(/goodscode=\d/.test(g)){paLkMap[u]=g;break;}await new Promise(z=>setTimeout(z,500));a=await sdt.web('url',{key});}}catch(e){}}
+const paTO=(p,ms)=>Promise.race([Promise.resolve(p).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),ms))]); // 응답 없으면 기다리지 않음
+async function paLkResolve(links){for(let t=0;paLkP&&t<120;t++)await paTO(paLkP,500);
+  const L=[...new Set(links)].filter(u=>paLkShort(u)&&!paLkMap[u]),sdt=paSdt();if(!L.length)return;
+  paLkP=(async()=>{const key='link-gm';let tok='';try{tok=(await paSb.auth.getSession()).data.session?.access_token||'';}catch(e){}
+    try{let i=0;for(const u of L){if(paCartBusy){paMsg('상품 주소 확인 '+(++i)+'/'+L.length);await paHold();}if(paPg.stop&&paPg.alive)break;
+      // 1) 서버가 짧은 주소를 풀어 줌 (빠름)
+      const d=await paTO(fetch('/api/product?url='+encodeURIComponent(u),{headers:tok?{Authorization:'Bearer '+tok}:{}}).then(r=>r.json()),9000);
+      const g=d&&paGoodsUrl('gm',String(d.final||''));if(g&&/goodscode=\d/.test(g)){paLkMap[u]=g;continue;}
+      // 2) 안 되면 PC 프로그램 창으로 열어 봄 (최대 12초)
+      if(!sdt||!sdt.web)continue;
+      let a=String(((await paTO(sdt.web('open',{key,url:u.replace(/^http:/i,'https:'),show:false}),8000))||{}).url||'');
+      for(let t=0;t<8;t++){const g2=paGoodsUrl('gm',a);if(/goodscode=\d/.test(g2)){paLkMap[u]=g2;break;}await new Promise(z=>setTimeout(z,500));a=String((await paTO(sdt.web('url',{key}),2000))||'');}}
     try{localStorage.setItem('pa_lk',JSON.stringify(paLkMap));}catch(e){}
-  }finally{await sdt.web('close',{key}).catch(()=>{});}})();
+  }finally{if(sdt&&sdt.web)await paTO(sdt.web('close',{key}),2000);}})();
   try{await paLkP;}finally{paLkP=null;}}
 function paGoodsUrl(ck,u){u=String(u||'');let m;if(ck==='gm'&&paLkMap[u])return paLkMap[u];
   if(ck==='gm'){if((m=u.match(/goods[cC]ode=(\d+)/))||(m=u.match(/\/product\/(\d+)/))||(m=u.match(/\/vi\/(\d+)/)))return 'https://item.gmarket.co.kr/Item?goodscode='+m[1];}

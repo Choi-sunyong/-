@@ -17086,6 +17086,7 @@ function renderBulkRecordClassBody(clsName){
   document.querySelectorAll('.bk-memo').forEach(t=>bkMemoFit(t.id.slice(7)));
   renderCareerStatsPanel(clsName);
   bkQnWire(clsName);
+  bkReattachProg();
 }
 // 학습지 일괄 넣기: 반 학생마다 제출한 학습지를 지금 고른 항목의 메모에 넣음(이미 든 건 건너뜀, 마감한 학생 제외)
 async function bkWsFill(clsName){
@@ -17681,6 +17682,7 @@ function bkNewSet(clsName){try{return new Set(JSON.parse(localStorage.getItem(bk
 function bkNewPut(clsName,id,on){const st=bkNewSet(clsName);if(on)st.add(id);else st.delete(id);try{localStorage.setItem(bkNewKey(clsName),JSON.stringify([...st]));}catch(e){}}
 function bkMarkSeen(clsName,id){bkNewPut(clsName,id,false);document.getElementById('bkNew_'+id)?.remove();}
 function bulkSaveResult(clsName,studentId,v){
+  if(bkActive.has(studentId)||document.getElementById('bulkResTa_'+studentId)?.readOnly)return; // 생성 중인 칸(비워 둔 상태)은 저장하지 않음
   if(bkNewSet(clsName).has(studentId))bkMarkSeen(clsName,studentId);
   const c=classes.find(c=>c.name===clsName);const s=c?.students.find(st=>st.id===studentId);if(!s)return;
   const target=getClassRecordTarget(clsName);if(!target)return;
@@ -18985,7 +18987,7 @@ async function sdTasteLearn(s){
   try{
     sdTasteData=null;await sdTasteGet(); // 다른 화면·기기에서 바뀐 취향 목록을 덮어쓰지 않게 서버 최신본부터
     const jobs=[];
-    const scan=(json,isSet)=>{let d={};try{d=JSON.parse(json||'{}');}catch(e){}Object.keys(d).forEach(k=>{const p=d[k]?.triPick;if(!p||(p.learned&&!p.learnedFor))return;const tab=isSet?'setech':k;const fin=String(getResultFor(s,tab,isSet?k:null)||'').trim();if(p.learnedFor===fin)return;jobs.push({tab,sub:isSet?k:null,p,fin});});};
+    const scan=(json,isSet)=>{let d={};try{d=JSON.parse(json||'{}');}catch(e){}Object.keys(d).forEach(k=>{const p=d[k]?.triPick;if(!p||(p.learned&&!p.learnedFor))return;const tab=isSet?'setech':k;const fin=String(getResultFor(s,tab,isSet?k:null)||'').trim();if(!fin||p.learnedFor===fin)return;jobs.push({tab,sub:isSet?k:null,p,fin});});};
     scan(s.setech,true);scan(s.changye,false);
     if(!jobs.length)return;
     const byTab={};
@@ -20295,6 +20297,13 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   if(typeof showToast==='function')showToast(`${stopped?'중지':'완료'} · ${bulkGenState.done}명 생성${bulkGenState.fail?` · 실패 ${bulkGenState.fail}명`:''}`);
   try{renderSb();}catch(e){}
   if(bulkRecordModeCls!==clsName){if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else renderMain();}
+}
+// 표를 새로 그렸을 때(다른 탭 다녀옴 등) 지금 만드는 학생 칸에 진행 표시를 이어서 다시 띄움
+function bkReattachProg(){
+  bkActive.forEach((a,sid)=>{const ta=document.getElementById('bulkResTa_'+sid);if(!ta||ta.closest('td')?.querySelector('.bk-prog'))return;
+    ta.readOnly=true;ta.value='';ta.classList.add('bk-gen-wait');ta.closest('tr')?.classList.add('bk-gen-now');
+    const v=ta.style.display==='none'&&ta.nextElementSibling?ta.nextElementSibling:ta;
+    const pb=bkProgStart(v,a.name,a.label,a.pbs[a.pbs.length-1]||a.base,()=>a.btn);if(pb)a.pbs.push(pb);});
 }
 // 일괄 생성 결과를 학생별 작성의 생성 기록(versions)에 남김 — pushTabVersion과 같은 모양(학생을 직접 받는 버전)
 async function bkPushVersion(s,tabType,subject,text){

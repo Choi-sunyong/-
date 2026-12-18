@@ -1,0 +1,98 @@
+// 싯다르타 품의: 싯다르타 화면이 보낸 명령(열기·스크립트 실행·화면 내용 읽기)을 선생님 크롬 탭에서 실행
+// 연락은 싯다르타 서버(Supabase)의 명령 표로만 — 세션 번호+비밀 토큰이 맞아야 명령을 받음
+const SB = 'https://uxycuvpzsyfvsbwnrexv.supabase.co', KEY = 'sb_publishable_1aMfdIKdr6sUwI0vshYKXw_e9qVrPJj';
+const OK = /^https:\/\/([\w-]+\.)*(gmarket\.co\.kr|gmkt\.kr|11st\.co\.kr)(:\d+)?(\/|$)/i;
+const S = ms => new Promise(r => setTimeout(r, ms));
+const rpc = (fn, body) => fetch(`${SB}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : null);
+const HOOK = "window.__sdtAlerts=window.__sdtAlerts||[];window.alert=function(m){window.__sdtAlerts.push(String(m))};window.confirm=function(m){window.__sdtAlerts.push(String(m));return true};window.print=function(){};";
+let st = null, running = false; // st: {sess,tok,tabs:{key:tabId},win}
+const save = () => chrome.storage.session.set({ st });
+async function load() { if (!st) st = (await chrome.storage.session.get('st')).st || null; return st; }
+
+chrome.runtime.onMessage.addListener((m, snd) => {
+  if (m && m.t === 'pair') (async () => {
+    await load(); const keep = st && st.sess === m.sess ? st.tabs : {};
+    st = { sess: m.sess, tok: m.tok, tabs: keep, win: snd.tab ? snd.tab.windowId : null, last: Date.now() }; await save();
+    if (snd.tab) chrome.tabs.remove(snd.tab.id).catch(() => {}); // 연결용으로 열린 탭은 닫음
+    loop();
+  })();
+});
+chrome.alarms.create('kick', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(() => loop());
+chrome.runtime.onStartup.addListener(() => loop());
+
+async function loop() {
+  if (running) return; running = true;
+  try {
+    while (await load()) {
+      await chrome.runtime.getPlatformInfo(); // 확장이 잠들지 않게
+      const c = await rpc('pa_br_next', { p_sess: st.sess, p_tok: st.tok }).catch(() => null);
+      if (c && c.dead) { await detachAll(); st = null; await chrome.storage.session.remove('st'); break; }
+      if (!c) { const idle = Date.now() - (st.last || 0); if (idle > 15 * 60000) break; await S(idle > 30000 ? 2000 : 250); continue; } // 쉬는 중엔 2초마다만 // 15분 동안 명령이 없으면 쉼 (다음 연결 때 다시)
+      st.last = Date.now();
+      let res; try { res = await run(c.cmd, c.args || {}); } catch (e) { res = { __err: String(e && e.message || e) }; }
+      await rpc('pa_br_done', { p_sess: st.sess, p_tok: st.tok, p_id: c.id, p_result: res === undefined ? null : res }).catch(() => {});
+      await save();
+    }
+  } finally { running = false; }
+}
+
+const att = new Set();
+async function attach(tabId) {
+  if (att.has(tabId)) return;
+  try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(String(e.message))) throw e; }
+  att.add(tabId);
+  await chrome.debugger.sendCommand({ tabId }, 'Page.enable');
+  await chrome.debugger.sendCommand({ tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source: HOOK });
+  await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: HOOK }).catch(() => {});
+}
+chrome.debugger.onDetach.addListener(s => att.delete(s.tabId));
+chrome.debugger.onEvent.addListener((s, method) => { if (method === 'Page.javascriptDialogOpening') chrome.debugger.sendCommand({ tabId: s.tabId }, 'Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
+async function detachAll() { for (const t of [...att]) await chrome.debugger.detach({ tabId: t }).catch(() => {}); att.clear(); }
+chrome.tabs.onRemoved.addListener(id => { att.delete(id); if (st) for (const k in st.tabs) if (st.tabs[k] === id) delete st.tabs[k]; });
+// 페이지가 새 창(견적서 등)을 열면 그 탭을 '키:popup'으로 기억
+chrome.tabs.onCreated.addListener(t => { if (!st || !t.openerTabId) return; for (const k in st.tabs) if (st.tabs[k] === t.openerTabId && !k.endsWith(':popup')) { st.tabs[k + ':popup'] = t.id; save(); } });
+
+const tabOf = async key => { const id = st.tabs[key]; if (id == null) return null; try { return await chrome.tabs.get(id); } catch (e) { delete st.tabs[key]; return null; } };
+function waitDone(tabId, ms) {
+  return new Promise(res => { let done = false; const fin = () => { if (done) return; done = true; chrome.tabs.onUpdated.removeListener(on); clearTimeout(to); res(); };
+    const on = (id, ch) => { if (id === tabId && ch.status === 'complete') fin(); }; chrome.tabs.onUpdated.addListener(on);
+    const to = setTimeout(fin, ms); chrome.tabs.get(tabId).then(t => { if (t.status === 'complete' && !t.pendingUrl) setTimeout(() => chrome.tabs.get(tabId).then(t2 => { if (t2.status === 'complete') fin(); }).catch(fin), 300); }).catch(fin); });
+}
+async function evalIn(tabId, expr) {
+  await attach(tabId);
+  const r = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true });
+  if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || '스크립트 오류');
+  return r.result ? r.result.value : undefined;
+}
+async function run(cmd, a) {
+  const key = String(a.key || 'shop');
+  if (cmd === 'open') {
+    if (!OK.test(String(a.url || ''))) throw new Error('허용되지 않은 주소예요.');
+    let t = await tabOf(key);
+    if (t) await chrome.tabs.update(t.id, { url: a.url, ...(a.show ? { active: true } : {}) });
+    else { t = await chrome.tabs.create({ url: a.url, active: !!a.show, ...(st.win ? { windowId: st.win } : {}) }).catch(() => chrome.tabs.create({ url: a.url, active: !!a.show })); st.tabs[key] = t.id; }
+    if (a.show) chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    await S(300); await waitDone(t.id, 45000); await attach(t.id).catch(() => {});
+    if (a.wait) await S(+a.wait);
+    const t2 = await chrome.tabs.get(t.id); return { url: t2.url, title: t2.title };
+  }
+  const t = await tabOf(key);
+  if (cmd === 'close') { if (t) await chrome.tabs.remove(t.id).catch(() => {}); delete st.tabs[key]; return !!t; }
+  if (cmd === 'has') return !!t;
+  if (!t) throw new Error('창이 닫혔어요.');
+  if (cmd === 'info') return { url: t.url, title: t.title, popup: !!(await tabOf(key + ':popup')) };
+  if (cmd === 'url') return t.url;
+  if (cmd === 'show') { await chrome.tabs.update(t.id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }).catch(() => {}); return true; }
+  if (cmd === 'hide') return true;
+  if (cmd === 'exec') {
+    if (!OK.test(t.url || '')) throw new Error('허용되지 않은 주소예요.');
+    const u = new URL(t.url); if (/^(signin|login|pay|order|checkout|settle)/i.test(u.hostname) || /(^|[\/_.=&?-])(login|signin|order|pay|checkout|settle)/i.test(u.pathname + u.search.replace(/method=getCart\w*/i, ''))) throw new Error('이 화면에서는 실행할 수 없어요.');
+    return await evalIn(t.id, String(a.js || ''));
+  }
+  if (cmd === 'html') { // 견적서 PDF는 싯다르타 PC 프로그램이 만듦 → 지금 화면 내용(주소 기준 포함)만 넘김
+    if (a.wait) await S(+a.wait);
+    return await evalIn(t.id, "(()=>{const d=document.documentElement.cloneNode(true);d.querySelectorAll('script').forEach(s=>s.remove());const h=d.querySelector('head')||d;const b=document.createElement('base');b.href=location.href;h.prepend(b);return '<!DOCTYPE html>'+d.outerHTML;})()");
+  }
+  throw new Error('모르는 명령: ' + cmd);
+}

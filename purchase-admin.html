@@ -468,7 +468,39 @@ function paRenderMain(){
    대상: 품의서와 같음(선택한 학생, 없으면 대기 중인 학생). 배송비 줄은 건너뜀. 결제는 하지 않음. */
 let paCartBusy=false;const paCartSt={};const paCartMsg={t:'',bad:false};
 function paMsg(t,bad){paCartMsg.t=t;paCartMsg.bad=!!bad;if(paView==='stu')paRenderMain();}
-const paSdt=()=>window.sdt||(()=>{try{return window.parent&&window.parent.sdt;}catch(e){return null;}})();
+const paSdtRaw=()=>window.sdt||(()=>{try{return window.parent&&window.parent.sdt;}catch(e){return null;}})();
+// 쇼핑몰 일은 선생님 크롬(싯다르타 품의 확장)에서 — 싯다르타 PC 프로그램은 PDF 만들기·파일 옮기기만
+// 연락: 싯다르타가 명령 표(pa_br_cmd)에 적으면 크롬 확장이 실행하고 결과를 적음
+let paBr=(()=>{try{return JSON.parse(localStorage.getItem('pa_br')||'null');}catch(e){return null;}})();
+async function paBrCall(cmd,args,ms){if(!paBr)throw new Error('크롬 연결 안 됨');
+  const ins=await paSb.from('pa_br_cmd').insert({sess:paBr.id,user_id:paUser.id,cmd,args:args||{}}).select('id').single();
+  if(ins.error)throw new Error('크롬 연결 오류');const id=ins.data.id,t0=Date.now();
+  for(;;){await new Promise(z=>setTimeout(z,250));const q=await paSb.from('pa_br_cmd').select('status,result').eq('id',id).single();
+    if(q.data&&q.data.status==='done'){const v=q.data.result;if(v&&typeof v==='object'&&v.__err)throw new Error(v.__err);return v;}
+    if(Date.now()-t0>(ms||90000)){paSb.from('pa_br_cmd').delete().eq('id',id).then(()=>{});throw new Error('크롬 응답 없음');}}}
+// 연결: 크롬에서 연결 주소를 열면 확장이 받아서 깨어남 (실행할 때마다 한 번, 탭은 확장이 바로 닫음)
+async function paBrEnsure(){
+  if(!paBr){const tok=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const r=await paSb.from('pa_br_sess').insert({user_id:paUser.id,token:tok}).select('id').single();if(r.error)return false;
+    paBr={id:r.data.id,tok};try{localStorage.setItem('pa_br',JSON.stringify(paBr));}catch(e){}}
+  const t0=new Date(Date.now()-1000).toISOString();
+  window.open('https://www.gmarket.co.kr/robots.txt#sdtbridge='+paBr.id+'.'+paBr.tok,'_blank');
+  for(let t=0;t<50;t++){await new Promise(z=>setTimeout(z,500));const q=await paSb.from('pa_br_sess').select('seen_at').eq('id',paBr.id).maybeSingle();
+    if(!q.data){paBr=null;try{localStorage.removeItem('pa_br');}catch(e){}return paBrEnsure();} // 세션이 지워졌으면 새로
+    if(q.data.seen_at&&q.data.seen_at>t0)return true;}
+  return false;}
+// 견적서 PDF: 크롬 화면 내용을 받아 싯다르타 PC 프로그램이 PDF로 저장
+async function paPdfLocal(html,a){const s=paSdtRaw();if(!s||!s.web||!html)return null;const k='pdfgen';
+  for(const u of ['https://www.11st.co.kr/robots.txt','https://www.gmarket.co.kr/robots.txt']){try{await s.web('open',{key:k,url:u,show:false});
+    const ok=await s.web('exec',{key:k,js:'(()=>{document.open();document.write('+JSON.stringify(html)+');document.close();return true})()'});
+    if(ok){const f=await s.web('pdf',{key:k,dir:a.dir,keep:a.keep,name:a.name,wait:Math.max(2000,+a.wait||0)});await s.web('close',{key:k}).catch(()=>{});return f;}}catch(e){}}
+  return null;}
+async function paWebChrome(c,a){a=a||{};
+  if(c==='credGet')return {};if(c==='login')return {ok:false,err:'no-cred'}; // 크롬에 로그인돼 있는 그대로 씀
+  if(['credSet','estDown','vmSend','dump','reveal'].includes(c)){const s=paSdtRaw();return s&&s.web?s.web(c,a):null;}
+  if(c==='pdf'){const html=await paBrCall('html',{key:a.key,wait:a.wait});return paPdfLocal(html,a);}
+  return paBrCall(c,a);}
+const paSdt=()=>{const s=paSdtRaw();return s?Object.assign({},s,{web:paWebChrome}):null;};
 // G마켓 앱 공유 짧은 주소(link.gmarket.co.kr/…)에는 상품번호가 없어 장바구니에서 못 알아봄 → PC 프로그램 창으로 한 번 열어 실제 주소를 알아내고 기억
 let paLkMap=(()=>{try{return JSON.parse(localStorage.getItem('pa_lk')||'{}')||{};}catch(e){return {};}})(),paLkP=null;
 const paLkShort=u=>/^https?:\/\/(link\.gmarket\.co\.kr|([\w-]+\.)*gmkt\.kr)\//i.test(String(u||''));
@@ -698,6 +730,7 @@ async function paPinDel(x){ // 지우면 그 학생 제출도 같이 지워지�
 async function paPinCopy(){const L=paPin.cls&&!paPin.q?paPin.rows.filter(r=>r.cls===paPin.cls):paPin.rows;
   const t=L.map(r=>`${r.no}\t${r.name}\t${r.pin||''}`).join('\n');try{await navigator.clipboard.writeText(t);paToast(L.length+'명 복사');}catch(e){paToast('복사 실패');}}
 async function paCartSync(force){
+  if(!force||!paCartBusy)return;
   const sdt=paSdt();if(!sdt||!sdt.web||(paCartBusy&&!force)||paSyncing||!paCur)return;paSyncing=true;
   try{
     const ents=paEntries();let ch=false;await paLkResolve(ents.flatMap(e=>e.lines).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link));
@@ -854,7 +887,7 @@ async function paHold(){while(paPg.paused&&!paPg.stop)await new Promise(r=>setTi
 // 중지: 진행 중 버튼을 누르면 멈추고 쇼핑몰 창을 닫음 (장바구니에 이미 담긴 건 그대로)
 async function paStop(){if(!paCartBusy||paPg.stop)return;paPg.stop=true;paPg.paused=false;paCartBusy=false;paMsg('종료',true); // 화면은 바로 끝난 상태로
   const sdt=paSdt();
-  if(sdt&&sdt.web)for(const k of ['shop-gm','shop-st','est-gm','est-st','est-gm:popup','est-st:popup','est-gm-doc','est-st-doc','sync-gm','sync-st','link-gm'])try{await sdt.web('close',{key:k});}catch(e){}}
+  if(sdt&&sdt.web)for(const k of ['shop-gm','shop-st','est-gm','est-st','est-gm:popup','est-st:popup','est-gm-doc','est-st-doc','sync-gm','sync-st','link-gm','clean-gm','clean-st'])try{await sdt.web('close',{key:k});}catch(e){}}
 function paPgSet(v,cap){paPg.v=Math.max(paPg.v,Math.min(100,v));paPg.cap=Math.max(paPg.v,Math.min(99,cap??paPg.cap));paPgRun();}
 function paPgRun(){if(paPg.t)return;paPg.t=setInterval(()=>{
   if(!paCartBusy){clearInterval(paPg.t);paPg.t=null;return;}
@@ -923,6 +956,7 @@ async function paRequest(){
   const sdt=paSdt();if(!sdt||!sdt.web){paToast('싯다르타 PC 프로그램 1.5.3 이상 필요');return;}
   if(paCartBusy||!paSel.size)return;if(paPg.alive){paToast('정리 중');return;}paPg.alive=true;paCartBusy=true;paPg.stop=false;paPg.paused=false;paPg.v=0;paPg.shown=0;paPg.cap=5;paPg.done=0;paRunOk.clear();paAddLog.length=0;paSnap=null;paRunRows=null;paPgRun();paSel.forEach(k=>paOpenStu.add(k));paRenderMain();
   try{
+    paMsg('크롬 연결 중');if(!await paBrEnsure()){paMsg('크롬 연결 안 됨, 싯다르타 품의 확장 확인',true);return;}
     {const K=paDocTarget(paEntries()).flatMap(e=>e.lines).filter(l=>l.shop==='G마켓'&&!l.ship).map(l=>l.link);
      paMsg('상품 주소 확인 중');await paLkResolve(K);if(paPg.stop)return;
      const no=[...new Set(K)].filter(u=>!paGoodsId('gm',paGoodsUrl('gm',u))).length;if(no){paMsg('G마켓 상품 주소 확인 안 됨 '+no+'개',true);return;}}

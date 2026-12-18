@@ -46,7 +46,7 @@ body.dragging,body.dragging *{user-select:none!important}
 .stu .wn{color:#C93400;font-size:13px;margin-left:8px;font-weight:500}
 .sub{background:#FAFAFC;border-top:1px solid rgba(60,60,67,.08)}
 .sub{padding:0}
-.tact{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 0}.tact .btn{height:34px;padding:0 14px;font-size:14px}
+.tact{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px 0}.tact .btn{height:34px;padding:0 14px;font-size:14px}.tact .tl,.tact .tr2{display:flex;align-items:center;gap:8px}.tact .vs{width:1px;height:18px;background:#D2D2D7;margin:0 2px}.ech{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:17px;background:#F2F2F7;color:#8E8E93;font-size:14px;font-weight:600}.ech b{color:#0066CC;font-weight:700}.ech.on{background:#EEF5FD;color:#0066CC}.ech .x{display:none;border:0;background:none;color:#8E8E93;cursor:pointer;font-size:12px;padding:0 0 0 2px}.ech.on:hover .x{display:inline}.ech .x:hover{color:#D70015}.sub.drop{outline:2px dashed #0071E3;outline-offset:-4px}
 .cap2{margin:24px 4px 8px;font-size:13px;color:#8E8E93;font-weight:700}
 .hold{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 16px;font-size:16px}.hold .hn{white-space:nowrap}.hold .hm{flex:1;min-width:0;color:#6E6E73;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hold .btn{height:34px;padding:0 14px;font-size:14px}
 .pill.fx{background:#FFF1DC;color:#B25E00}.pill.rj{background:#FDECEC;color:#D93025}
@@ -392,6 +392,51 @@ function paEstDone(sid){return !!(((paCur&&paDocVals[paCur.id])||{}).est||{})[si
 function paEstMark(ids){if(!paCur)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{};v.est=Object.assign({},v.est||{});ids.forEach(k=>v.est[k]=Date.now());paDocSave();}
 function paFixGet(){return ((paCur&&paDocVals[paCur.id])||{}).fix||{};}
 function paFixSet(url,unit,from){if(!paCur)return;const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{};v.fix=Object.assign({},v.fix||{},{[url]:{unit,from}});paDocSave();}
+/* ---------- 견적서 올리기: 선생님이 직접 담고 뽑은 견적서 PDF(kordoc로 읽음) → 그 쇼핑몰 줄을 견적서와 똑같이 (무조건 할인 전 금액) ---------- */
+// 견적서(kordoc 마크다운) → {ck, items:[{id,name,opt,qty,unit}], ship, goods}
+function paEstFromMd(md,DP){DP=DP||DOMParser;
+  const ck=/십일번가|11번가/.test(md)?'st':/지마켓|G마켓|gmarket/i.test(md)?'gm':null;if(!ck)return null;
+  const doc=new DP().parseFromString('<!doctype html><html><body>'+md+'</body></html>','text/html');
+  const tbl=[...doc.querySelectorAll('table')].find(t=>/상품명/.test((t.querySelector('tr')||{}).textContent||''));if(!tbl)return null;
+  const num=t=>+String(t||'').replace(/[^\d]/g,'')||0,txt=c=>String(c&&c.textContent||'').replace(/\s+/g,' ').trim();
+  const lines=c=>String(c.innerHTML||'').split(/<br\s*\/?>/i).map(s=>s.replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim()).filter(Boolean);
+  const rows=[...tbl.querySelectorAll('tr')],nameCol=ck==='st'?2:1;
+  const join=c=>lines(c).join(' '); /* 줄바꿈 자리의 띄어쓰기는 알 수 없어 한 칸 — 쇼핑몰 상품명과 띄어쓰기만 다르면 상품명으로 바꿈 */
+  const items=[];
+  for(let i=0;i<rows.length;i++){const c=rows[i].children;if(!c.length||!/^\d+$/.test(txt(c[0])))continue;
+    if(ck==='st'&&c.length>=8){const full=join(c[2]),p=full.split(/\s+\/\s+/);const qty=num(txt(c[3]));items.push({id:txt(c[1]),name:p[0],opt:p.slice(1).join(' / '),qty,unit:qty?Math.round(num(txt(c[4]))/qty):0});}
+    else if(ck==='gm'&&c.length>=7){const qty=num(txt(c[3])),span=+(c[0].getAttribute('rowspan')||1),opt=[];for(let k=1;k<span&&rows[i+k];k++)opt.push(join(rows[i+k].children[0]));
+      items.push({id:'',name:join(c[1]),opt:opt.filter(Boolean).join(' / '),qty,unit:qty?Math.round(num(txt(c[4]))/qty):0});i+=span-1;}}
+  const sm=ck==='st'?md.match(/배송비\s*\(\s*선결제\s*\)\s*([\d,]+)\s*원/):md.match(/배송비\s*\n+\s*([\d,]+)\s*원/);
+  const ship=sm?num(sm[1]):0,goods=items.reduce((a,x)=>a+x.qty*x.unit,0);
+  return items.length?{ck,items,ship,goods}:null;}
+
+const paNs=t=>String(t||'').replace(/\s+/g,'').toLowerCase();
+function paEstApply(lines,UP){for(const ck of ['st','gm']){const E=UP&&UP[ck];if(!E||!E.items||!E.items.length)continue;const shop=ck==='st'?'11번가':'G마켓';
+  const old=lines.filter(l=>l.shop===shop&&!l.ship);for(let i=lines.length-1;i>=0;i--)if(lines[i].shop===shop)lines.splice(i,1);
+  const g={};E.items.forEach(x=>{let m=null;if(x.id)m=old.find(l=>paGoodsId('st',l.link)===x.id);
+      if(!m){const a=paNs(x.name);m=old.find(l=>{const b=paNs(l.name);return b&&a&&(a===b||a.startsWith(b.slice(0,12))||b.startsWith(a.slice(0,12)));});}
+      if(!m){const tq=E.items.filter(y=>paNs(y.name)===paNs(x.name)).reduce((t,y)=>t+y.qty,0);m=old.find(l=>l.qty===tq&&Math.abs(l.price-x.unit)<=x.unit*0.25);} /* 품명이 달라도 같은 수량·비슷한 단가면 같은 물품 (단위·링크를 이어받음) */
+      const real=m&&paNs(m.name)===paNs(x.name)?m.name:x.name; /* 띄어쓰기만 다르면 쇼핑몰 상품명 그대로 */
+      const k=paNs(x.name)+'|'+x.unit;const o=g[k]=g[k]||{name:real,link:m?m.link:'',shop,unit:(m&&m.unit)||'개',price:x.unit,qty:0,opts:{},est:1,who:m&&m.who};
+      o.qty+=x.qty;if(x.opt)o.opts[x.opt]=(o.opts[x.opt]||0)+x.qty;});
+  Object.values(g).forEach(o=>{if(Object.keys(o.opts).length&&Object.values(o.opts).reduce((a,v)=>a+v,0)!==o.qty)o.opts={};lines.push(o);});
+  if(+E.ship)lines.push({name:'배송비',link:'',shop,unit:'식',price:+E.ship,qty:1,opts:{},ship:true,of:shop,est:1});}}
+async function paEstUpload(sid,files){if(!paCur||!sid)return;const tok=(await paSb.auth.getSession()).data.session?.access_token;if(!tok){paToast('로그인 필요');return;}
+  const v=paDocVals[paCur.id]=paDocVals[paCur.id]||{},all=v.estUp=Object.assign({},v.estUp||{}),mine=all[sid]=Object.assign({},all[sid]||{});const got=[];
+  for(const f of [...files].filter(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf')){paToast('견적서 읽는 중');
+    try{const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(f);});
+      const r=await fetch('/api/kordoc',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({op:'parse',b64})});const j=await r.json();
+      const E=j&&j.markdown?paEstFromMd(j.markdown):null;if(!E){paToastLong(f.name+', 견적서를 못 읽음');continue;}
+      mine[E.ck]=Object.assign(E,{file:f.name,at:Date.now()});got.push((E.ck==='st'?'11번가':'G마켓')+' '+paWon(E.goods+E.ship));}catch(e){paToastLong(f.name+', '+String(e.message||e).slice(0,60));}}
+  if(got.length){paDocSave();paRenderMain();paToast(got.join(', '));}}
+function paEstDel(sid,ck){const v=paCur&&paDocVals[paCur.id];if(!v||!v.estUp||!v.estUp[sid])return;const m=Object.assign({},v.estUp[sid]);delete m[ck];v.estUp=Object.assign({},v.estUp,{[sid]:m});paDocSave();paRenderMain();}
+let paEstSid=null;
+function paEstPick(sid){paEstSid=sid;let i=document.getElementById('paEstIn');if(!i){i=document.createElement('input');i.type='file';i.id='paEstIn';i.accept='application/pdf,.pdf';i.multiple=true;i.hidden=true;document.body.appendChild(i);
+  i.addEventListener('change',()=>{const f=[...i.files];i.value='';if(f.length&&paEstSid)paEstUpload(paEstSid,f);});}i.click();}
+document.addEventListener('dragover',e=>{const s=e.target.closest&&e.target.closest('[data-esid]');if(!s||!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();document.querySelectorAll('.sub.drop').forEach(x=>x!==s&&x.classList.remove('drop'));s.classList.add('drop');});
+document.addEventListener('dragleave',e=>{const s=e.target.closest&&e.target.closest('[data-esid]');if(s&&!s.contains(e.relatedTarget))s.classList.remove('drop');});
+document.addEventListener('drop',e=>{const s=e.target.closest&&e.target.closest('[data-esid]');if(!s)return;e.preventDefault();s.classList.remove('drop');const f=[...(e.dataTransfer&&e.dataTransfer.files||[])];if(f.length)paEstUpload(s.dataset.esid,f);});
 function paDropKey(l){return [String(l.link||'').split('#')[0],l.name,l.ship?'ship:'+l.shop:'',JSON.stringify(l.opts||{})].join('|');}
 // 물품 한 줄씩 선생님이 직접 '완료' 표시 (장바구니에 담긴 줄과 같은 모양) → 담기·견적서에서 빠짐
 const paLnKey=l=>l.dk||(String(l.name)+'|'+String(l.link||''));
@@ -432,13 +477,14 @@ function paEntries(){
   return Object.values(by).flatMap(({stu,sub})=>{const lines=paLinesOf(sub).map(l=>{Object.assign(l,{who:stu.name});
         const ck=l.shop==='G마켓'?'gm':l.shop==='11번가'?'st':'',f=!l.ship&&ck&&FX[paGoodsUrl(ck,l.link)];
         if(f&&+l.price===+f.from&&+f.unit!==+l.price){l.price0=l.price;l.price=+f.unit;}return l;});
-      const sid0=String(sub.student_id),SP=new Set((V0.split||{})[sid0]||[]); // 품의 나누기: 옮긴 상품 링크(배송비 포함) → 같은 학생 둘째 품의(sid-2)
+      const sid0=String(sub.student_id),UPs=(V0.estUp||{})[sid0]||{};paEstApply(lines,UPs);
+      const SP=new Set((V0.split||{})[sid0]||[]); // 품의 나누기: 옮긴 상품 링크(배송비 포함) → 같은 학생 둘째 품의(sid-2)
       const parts=[{sid:sid0,lines:lines.filter(l=>!SP.has(paSplitKey(l)))}];
       if(SP.size){const L2=lines.filter(l=>SP.has(paSplitKey(l)));if(L2.length)parts.push({sid:sid0+'-2',lines:L2});}
       const DR=new Set(((V0.drop||{})[sid0])||[]);
       return parts.map(pt=>{const ls=pt.lines;
       const ES=(V0.ship||{})[pt.sid]||{}; // 견적서 배송비가 있으면 그 구입처 배송비는 견적서 값으로
-      Object.keys(ES).forEach(sh=>{if(!ES[sh]||!(ES[sh].ship||ES[sh].known))return;for(let i=ls.length-1;i>=0;i--)if(ls[i].ship&&ls[i].shop===sh)ls.splice(i,1);
+      Object.keys(ES).forEach(sh=>{if(UPs[sh==='11번가'?'st':sh==='G마켓'?'gm':'_'])return;if(!ES[sh]||!(ES[sh].ship||ES[sh].known))return;for(let i=ls.length-1;i>=0;i--)if(ls[i].ship&&ls[i].shop===sh)ls.splice(i,1);
         if(+ES[sh].ship)ls.push({name:'배송비',link:'',shop:sh,unit:'식',price:+ES[sh].ship,qty:1,opts:{},ship:true,of:'',who:stu.name});});
       const keep=[],dropped=[];
       ls.forEach(l=>{l.dk=paDropKey(l);(DR.has(l.dk)?dropped:keep).push(l);});
@@ -514,7 +560,8 @@ function paRenderMain(){
     ents.forEach((e,i)=>{const open=paOpenStu.has(e.sid),sel=paSel.has(e.sid),dn=D.has(e.sid),nw=e.lines.filter(r=>warn(r)).length;
       h+=(i?'<div class="sep" style="margin-left:0"></div>':'')+`<div class="stu${open?' open':''}${dn?' done':''}" data-stu="${paEsc(e.sid)}" role="button" tabindex="0"><button type="button" class="ck${sel?' on':''}" data-ck="${paEsc(e.sid)}" aria-label="선택">${sel?'✓':''}</button><span>${/^\d{5}$/.test(paKey(e.stu))?paEsc(paKey(e.stu))+' ':''}<input class="nmi" data-nm="${paEsc(e.base||e.sid)}" value="${paEsc(e.stu.name)}" size="${Math.max(2,String(e.stu.name).length+1)}" aria-label="이름" autocomplete="off" spellcheck="false"><i class="tp-bar"></i><input class="tp-row" data-tp="${paEsc(e.sid)}" value="${paEsc(((paDocVals[w.id]||{}).topics||{})[e.sid]||e.topic||'')}" placeholder="주제" aria-label="조 이름 또는 주제" autocomplete="off" spellcheck="false">${nw?`<span class="wn">확인 ${nw}</span>`:''}${e.pend?`<button type="button" class="pill rq" data-rq="${paEsc(e.base||e.sid)}">수정 요청</button>`:''}</span><span class="c">${e.lines.filter(l=>!l.ship).length}종</span><span class="a">${paWon(e.total)}원</span>${dn?`<button type="button" class="pill ok" data-undo="${paEsc(e.sid)}">품의 완료</button>`:(paEstDone(e.sid)&&!(paCartBusy&&paSel.has(e.sid)))?`<span class="pa-pls"><button type="button" class="pill est" data-estd="${paEsc(e.sid)}">견적서</button><button type="button" class="pill xl" data-xl="${paEsc(e.sid)}">품목 엑셀</button><button type="button" class="pill dn" data-dodone="${paEsc(e.sid)}">품의 완료</button></span>`:`<button type="button" class="pill req${paCartBusy&&paSel.has(e.sid)?' pg':''}${paCartBusy&&paSel.has(e.sid)&&paPg.paused?' paused':''}" data-req="${paEsc(e.sid)}"${paCartBusy&&paSel.has(e.sid)?` style="--p:${paPg.shown}%"`:''}${paCartBusy&&!paSel.has(e.sid)?' disabled':''}>${paCartBusy&&paSel.has(e.sid)?`<span class="pgx">${Math.floor(paPg.shown)}%</span><span class="pgs"><b data-pg="pause">${paPg.paused?'▶ 계속':'Ⅱ 중지'}</b><i></i><b data-pg="end">■ 종료</b></span>`:'품의 신청'}</button>`}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C7C7CC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>`;
       if(open){const d=paDocList([e],true)[0];
-        h+='<div class="sub">'+`<div class="tact"><button type="button" class="btn" data-ta="fix" data-tsid="${paEsc(e.base||e.sid)}">수정 요청</button><button type="button" class="btn" data-ta="reject" data-tsid="${paEsc(e.base||e.sid)}">거절</button><button type="button" class="btn red" data-ta="del" data-tsid="${paEsc(e.base||e.sid)}">삭제</button></div>`+(d?`<div class="pq"><input class="pq-t" data-ti="${paEsc(e.sid)}" value="${paEsc(d.title)}" aria-label="제목" autocomplete="off" spellcheck="false"><div class="pq-body" data-body="${paEsc(e.sid)}">${paBodyHtml(d.body,e.sid,d.topic)}</div></div>`:'')+paTableShop(e.lines,warn,true,{sid:e.base||e.sid,dropped:e.dropped,part:e.part})+(e.part===0?`<div class="pdz" data-pdz="${paEsc(e.base||e.sid)}" data-pdrop="${paEsc(e.base||e.sid)}" data-pp="2" hidden>품의 2</div>`:'')+'</div>';}
+        const bs=e.base||e.sid,UP=((paDocVals[w.id]||{}).estUp||{})[bs]||{},shs=['11번가','G마켓'].filter(sh=>e.lines.some(l=>l.shop===sh&&!l.ship));
+        h+=`<div class="sub" data-esid="${paEsc(bs)}">`+`<div class="tact"><div class="tl"><button type="button" class="btn" data-eup="${paEsc(bs)}">견적서 올리기</button>${shs.map(sh=>{const ck=sh==='11번가'?'st':'gm',u=UP[ck];return `<span class="ech${u?' on':''}">${sh}${u?`<b>${paWon((+u.goods||0)+(+u.ship||0))}</b><button type="button" class="x" data-edel="${paEsc(bs)}" data-eck="${ck}" aria-label="견적서 빼기">✕</button>`:''}</span>`;}).join('')}</div><div class="tr2"><button type="button" class="btn" data-xl="${paEsc(e.sid)}">품목 엑셀</button><button type="button" class="btn" data-bcopy="${paEsc(e.sid)}">본문 복사</button><i class="vs"></i><button type="button" class="btn" data-ta="fix" data-tsid="${paEsc(bs)}">수정 요청</button><button type="button" class="btn" data-ta="reject" data-tsid="${paEsc(bs)}">거절</button><button type="button" class="btn red" data-ta="del" data-tsid="${paEsc(bs)}">삭제</button></div></div>`+(d?`<div class="pq"><input class="pq-t" data-ti="${paEsc(e.sid)}" value="${paEsc(d.title)}" aria-label="제목" autocomplete="off" spellcheck="false"><div class="pq-body" data-body="${paEsc(e.sid)}">${paBodyHtml(d.body,e.sid,d.topic)}</div></div>`:'')+paTableShop(e.lines,warn,true,{sid:e.base||e.sid,dropped:e.dropped,part:e.part})+(e.part===0?`<div class="pdz" data-pdz="${paEsc(e.base||e.sid)}" data-pdrop="${paEsc(e.base||e.sid)}" data-pp="2" hidden>품의 2</div>`:'')+'</div>';}
     });
     h+='</div>';
   }else if(paView==='shop'){
@@ -1436,6 +1483,9 @@ document.addEventListener('click',e=>{
   const un=t.closest('[data-undo]');if(un){paSetDone([un.dataset.undo],false);return;}
   const ed=t.closest('[data-estd]');if(ed){if(paCartBusy)return;paSel.clear();paSel.add(ed.dataset.estd);paRequest();return;}
   const xl=t.closest('[data-xl]');if(xl){paEduXlsDown(xl.dataset.xl);return;}
+  const eu=t.closest('[data-eup]');if(eu){paEstPick(eu.dataset.eup);return;}
+  const edl=t.closest('[data-edel]');if(edl){paEstDel(edl.dataset.edel,edl.dataset.eck);return;}
+  const bc=t.closest('[data-bcopy]');if(bc){const d=paDocList(paEntries().filter(x=>x.sid===bc.dataset.bcopy),true)[0];if(d)paClip(d.title+'\n\n'+d.body,'본문 복사');return;}
   const dd=t.closest('[data-dodone]');if(dd){paSetDone([dd.dataset.dodone],true);return;}
   const mk=t.closest('[data-mkdone]');if(mk){if(paCartBusy)return;paSel.clear();paSel.add(mk.dataset.mkdone);paRequest();return;}
   const pgb=t.closest('[data-pg]');if(pgb){pgb.dataset.pg==='end'?paStop():paPause();return;}

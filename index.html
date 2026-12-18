@@ -14793,7 +14793,7 @@ function sdStudentHtml(o){
         <label class="sd2-field"><span>희망 진로</span><input autocomplete="off" id="careerGoalInp" value="${escHtml(getCareerInfo(s).goal||'')}" oninput="autoSaveCareerGoal(this.value)" ${dis}></label>
         ${sdAttChipHtml(s,tabType,sub,done)}
         ${histN?`<details class="sd2-more"><summary>누가 기록 ${histN}건${done?'':`<button class="sd2-link" style="margin-left:auto;" onclick="event.preventDefault();sdMergeNotesToMemo('${tabType}',${tabSub})">메모로 합치기</button>`}</summary>${histHtml}</details>`:''}
-        ${tabType==='setech'?`<details class="sd2-more"><summary>학업 성취도</summary>${renderSetechScoreBlock(s,label)}</details>`:''}
+        ${tabType==='setech'?`<details class="sd2-more"${localStorage.getItem('sdScoreOpen')==='1'?' open':''} ontoggle="try{localStorage.setItem('sdScoreOpen',this.open?'1':'0')}catch(e){}"><summary>학업 성취도</summary>${renderSetechScoreBlock(s,label)}</details>`:''}
       </section>
       <section class="card sd2-card" ondragover="event.preventDefault();this.classList.add('sd2-drop');" ondragleave="this.classList.remove('sd2-drop');" ondrop="this.classList.remove('sd2-drop');onMultiRefDrop(event)">
         ${sdWsLinkBoxHtml()}
@@ -15317,20 +15317,13 @@ function setechScorePromptLine(s,label){
 }
 
 function renderSetechScoreBlock(s,label){
+  // 학생 화면 '학업 성취도' 접는 칸 안: 제목은 접는 칸 제목으로 갈음하고, 점수 한 줄과 초기화 버튼을 나란히 (2026-12-18)
   const g=computeSetechGrade(label,s.id);
-  return`
-    <div style="margin-top:12px;border-top:1px solid #e0e0ee;padding-top:12px;">
-      <div class="card-hd">${recIc('chart')}학업 성취도 (정량평가 · 시험 점수 기반)</div>
-      ${g&&g.abs?`<div style="font-size:12px;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
-        <b>성취도 ${g.grade}</b> · 합계 ${Number(g.total).toFixed(1)}점 <span style="color:#aaa;">(수행 ${g.perf}/${g.perfMax||70} + 지필 ${g.exam}×${g.examW||0.3})</span>
-      </div>
-      <button class="btn-sm" onclick="clearExamScore(${s.id},'${label}')" style="font-size:12px;padding:6px 12px;color:#cf1322;">이 학생 점수 초기화</button>`
-      :g?`<div style="font-size:12px;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
-        <b>${g.grade}등급</b> · ${label} 수강생 ${g.n}명 중 ${g.rank}위 <span style="color:#aaa;">(원점수 합 ${g.total.toFixed(1)}점 — 생기부에는 직접 언급되지 않음)</span>
-      </div>
-      <button class="btn-sm" onclick="clearExamScore(${s.id},'${label}')" style="font-size:12px;padding:6px 12px;color:#cf1322;">이 학생 점수 초기화</button>`
-      :`<p style="font-size:12px;color:#aaa;">아직 이 과목 시험 점수가 없어요. 사이드바의 성적표 업로드에서 과목별로 일괄 업로드하면 전체 수강생 대비 상대 등급이 자동으로 계산돼요.</p>`}
-    </div>`;
+  const rst=`<button class="btn-sm" onclick="clearExamScore(${s.id},'${label}')" style="font-size:12px;padding:7px 12px;color:#cf1322;flex:none;">점수 초기화</button>`;
+  const box=h=>`<div style="display:flex;align-items:center;gap:10px;padding-bottom:4px;"><div style="flex:1;min-width:0;font-size:13px;line-height:1.5;color:#1a1a2e;background:#f8f8ff;border:1px solid #e0e0ee;border-radius:10px;padding:10px 14px;">${h}</div>${rst}</div>`;
+  return g&&g.abs?box(`<b>성취도 ${g.grade}</b> · 합계 ${Number(g.total).toFixed(1)}점 <span style="color:#aaa;">(수행 ${g.perf}/${g.perfMax||70} + 지필 ${g.exam}×${g.examW||0.3})</span>`)
+    :g?box(`<b>${g.grade}등급</b> · ${label} 수강생 ${g.n}명 중 ${g.rank}위 <span style="color:#aaa;">(원점수 합 ${g.total.toFixed(1)}점)</span>`)
+    :`<p style="font-size:12px;color:#aaa;margin:0 0 4px;">시험 점수 없음</p>`;
 }
 
 async function clearExamScore(studentId,label){
@@ -16577,6 +16570,9 @@ function sdWsToggle(i,tabType,view){
   // 저장소 파일을 불러오는 연결형 학습지(<html data-sdt-src=...>)는 그 파일 최신본을 받아서 띄움 (student.html과 같은 방식)
   const m=/data-sdt-src=["'](\/[^"'<>]+)["']/.exec(String(x.w.custom_html).slice(0,600));
   if(!m){f.srcdoc=x.w.custom_html;return;}
+  // 토론장은 실시간 모니터처럼 파일 주소로 바로 띄움(받아 온 글로 띄우면 빈 칸으로 보이던 문제, 2026-12-18). 다른 연결 학습지는 게임 문제를 붙여 받아 둔 것으로
+  if(wsIsArena(x.w)){f.src=m[1]+(m[1].includes('?')?'&':'?')+'v='+Date.now();return;}
+  if(x.w._monHtml){f.srcdoc=x.w._monHtml;return;}
   fetch(m[1]+(m[1].includes('?')?'&':'?')+'v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{if(document.body.contains(f))f.srcdoc=t;}).catch(()=>{if(document.body.contains(f))f.srcdoc='<p style="font:14px sans-serif;color:#dc2626;padding:24px;">학습지 파일을 불러오지 못했어요.</p>';});
 }
 // 이 학생 학습지 전부를 메모에 한 번에 (이미 들어 있는 건 건너뜀)

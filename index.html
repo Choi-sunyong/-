@@ -8871,6 +8871,7 @@ function recLastRestore(){
   if(st.rv)recReviewSub=st.rv;studentViewMode=!!st.view;
 }
 function mountRecordsScreen(){
+  if(bkHostOn){bkPendMount=true;const a2=document.getElementById('app2Content');if(a2){a2.innerHTML='<div class="bk" style="padding:24px;"></div>';if(bkCurSp)a2.firstChild.appendChild(bkCurSp.el);}return;}
   try{recLastRestore();}catch(e){}
   document.getElementById('app2Content').innerHTML=`
   <div class="app rec-v2 rec-v3" id="app">
@@ -14580,6 +14581,7 @@ document.addEventListener('keydown',e=>{
 });
 
 function renderMain(){
+  if(bkHostOn&&!bkGenRM){bkPendRM=true;return;}
   const topBar=document.getElementById('topBar'),body=document.getElementById('mBody');
   if(!topBar||!body)return;
   if(wsScreenActive){renderWorksheetsScreen();return;}
@@ -20053,6 +20055,8 @@ function tabHasContentFor(s,tabType,subject){
   return!!((d.memo&&d.memo.trim())||(d.keywords||[]).length);
 }
 let bulkGenState=null;
+// 일괄 생성 중 다른 메뉴(도구상자 품의 등)에 다녀와도 끊기지 않게: 학생 하나를 숨은 화면에서 만드는 동안(bkHostOn) 선생님 쪽 화면 그리기는 미뤘다가 끝나면 다시 그림
+let bkHostOn=false,bkGenRM=false,bkPendMount=false,bkPendRM=false,bkCurSp=null;
 function bulkGenLog(msg,type=''){
   if(!bulkGenState)return;
   bulkGenState.log.push({t:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}),msg,type});
@@ -20149,13 +20153,13 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     // 생성 함수가 학생 화면의 칸(목표 바이트·문두 등)을 읽으므로, 그 화면을 보이지 않는 곳에 그려서 씀 — 진행은 이 표에서 보임
     const realTop=document.getElementById('topBar'),realBody=document.getElementById('mBody');
     const host=document.createElement('div');host.style.display='none';host.innerHTML='<div id="topBar"></div><div id="mBody"></div>';
-    if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);
+    if(realTop)realTop.id='topBar__bg';if(realBody)realBody.id='mBody__bg';document.body.appendChild(host);bkHostOn=true;bkCurSp=sp;
     selCls=clsName;selStu=s.id;selTab=tabType;if(tabType==='setech')selSubject=subject;studentViewMode=false;
     const tk=++sdGenTicketN;
     let err='',stopped=false;
     const genP=(async()=>{
       try{
-        renderMain();
+        bkGenRM=true;try{renderMain();}finally{bkGenRM=false;}
         await new Promise(r=>setTimeout(r,30));
         sdGenTicket=tk;const gp=tabType==='haengdong'?generate():generateTab(tabType,label);sdGenTicket=0;await gp;
         const ra=host.querySelector('#tabResArea,#resArea');
@@ -20169,6 +20173,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     if(out==='__stop'){stopped=true;sdGenCanceled.add(tk);}else err=out;
     host.remove();if(realTop)realTop.id='topBar';if(realBody)realBody.id='mBody';
     selCls=prev.selCls;selStu=prev.selStu;selTab=prev.selTab;selSubject=prev.selSubject;studentViewMode=prev.studentViewMode;
+    bkHostOn=false;bkSyncBack(sp,clsName);
     ta=document.getElementById(`bulkResTa_${s.id}`);const tr2=ta?.closest('tr');
     await bkProgEnd(bkPb,!stopped&&!err);
     if(ta)ta.classList.remove('bk-gen-wait');
@@ -20192,7 +20197,7 @@ async function runBulkGenerate(clsName,tabType,subject,label){
     setBtn();
   }
   const stopped=bulkGenState.stop;
-  bulkGenState.status='done';bulkGenState.stop=false;setBtn();
+  bulkGenState.status='done';bulkGenState.stop=false;bkHostOn=false;bkCurSp=null;setBtn();
   tbl()?.classList.remove('bk-running');
   bkSplitClose(sp);
   // 새로 만든 결과만 자동 검토 (오른쪽 아래 검토 배지로 진행·결과)
@@ -20201,8 +20206,17 @@ async function runBulkGenerate(clsName,tabType,subject,label){
   setTimeout(()=>document.querySelectorAll('tr.bk-gen-done').forEach(x=>x.classList.remove('bk-gen-done')),1500);
   bulkGenLog(`일괄 생성 ${stopped?'중지':'완료'}: ${bulkGenState.done}/${bulkGenState.total}명`,'ok');
   if(typeof showToast==='function')showToast(`${stopped?'중지':'완료'} · ${bulkGenState.done}명 생성${bulkGenState.fail?` · 실패 ${bulkGenState.fail}명`:''}`);
-  renderSb();
+  try{renderSb();}catch(e){}
   if(bulkRecordModeCls!==clsName){if(quickNoteModeCls===clsName)renderQuickNoteClassBody(clsName);else renderMain();}
+}
+// 숨은 화면에서 학생 하나를 다 만든 뒤: 그동안 미룬 화면을 그리고, 일괄 기록 화면으로 돌아와 있으면 진행 화면을 다시 붙임
+function bkSyncBack(sp,clsName){
+  if(bkPendMount){bkPendMount=false;bkPendRM=false;if(topNav==='records')try{mountRecordsScreen();}catch(e){}}
+  else if(bkPendRM){bkPendRM=false;try{renderMain();}catch(e){}}
+  if(!sp||sp.el.isConnected||topNav!=='records'||bulkRecordModeCls!==clsName)return;
+  const wrap=document.querySelector('.bk table')?.closest('.bk-wrap');if(!wrap)return;
+  wrap.style.display='none';wrap.before(sp.el);sp.wrap=wrap;
+  try{const b=document.getElementById('bulkGenStartBtn');if(b)b.textContent=bkBtnText();}catch(e){}
 }
 // 중지: 바로 멈춤 — 쓰던 학생은 원래 결과로 두고, 그 학생의 진행 중 생성은 결과를 버림
 function bkStop(){
